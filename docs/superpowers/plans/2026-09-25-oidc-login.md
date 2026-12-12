@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Replace the Auth0-specific login with one generic "Login with {name}" OIDC flow (Authorization Code + PKCE via `oidc-client-ts`). It must work against ctcc's Zitadel with cyoda-go, and against Auth0 on Cloud.
+**Goal:** Replace the Auth0-specific login with one generic "Login with {name}" OIDC flow (Authorization Code + PKCE via `oidc-client-ts`). It must work against the test stack's Zitadel with cyoda-go, and against Auth0 on Cloud.
 
 **Architecture:**
 
@@ -62,7 +62,7 @@
 | `apps/saas-app/src/components/AppLayout.tsx` (modify) | Synchronous route guard. |
 | `apps/saas-app/src/components/LeftSideMenu.tsx` (modify) | OIDC-aware logout. |
 | `apps/saas-app/src/App.tsx`, `main.tsx`, `routes/index.tsx` (modify) | Remove `Auth0Provider`; register the refresher; add the callback route. |
-| `scripts/zitadel/create-dashboard-oidc-app.sh` (new) | Registers the dashboard's public client in ctcc Zitadel. |
+| `scripts/zitadel/create-dashboard-oidc-app.sh` (new) | Registers the dashboard's public client in local Zitadel. |
 | `e2e/oidc-login.spec.ts` (new) | Checks which login methods the login page renders. |
 
 ---
@@ -2262,7 +2262,7 @@ VITE_APP_OIDC_EXTRA_PARAMS=audience=https://cloud.cyoda.com/api&organization=<yo
 VITE_APP_OIDC_LOGOUT_URL=https://auth.cyoda.net/v2/logout?client_id=<your-auth0-spa-client-id>&returnTo=http%3A%2F%2Flocalhost%3A5173%2Flogin
 # VITE_APP_OIDC_SCOPES=openid profile email offline_access
 #
-# ctcc Zitadel + cyoda-go: run scripts/zitadel/create-dashboard-oidc-app.sh and
+# local Zitadel + cyoda-go: run scripts/zitadel/create-dashboard-oidc-app.sh and
 # paste its output into apps/saas-app/.env.development.local instead.
 ```
 
@@ -2347,7 +2347,7 @@ Expected: no output (valid syntax).
   - Rename section 5 to `**OIDC Login Configuration** (optional)` and list the six `VITE_APP_OIDC_*` prompts.
   - Replace lines 101-105 with the six `VITE_APP_OIDC_*` vars, one line each with a short description.
 - **`README.md` (lines 166-171):** replace the Auth0 paragraph with:
-  > The app logs in either with username/password (Cyoda Cloud test/dev) or with any OIDC provider via `VITE_APP_OIDC_*` in `apps/saas-app/.env` — Auth0 for Cyoda Cloud, Zitadel for the ctcc cyoda-go stack. See [`apps/saas-app/README.md`](./apps/saas-app/README.md#oidc-login).
+  > The app logs in either with username/password (Cyoda Cloud test/dev) or with any OIDC provider via `VITE_APP_OIDC_*` in `apps/saas-app/.env` — Auth0 for Cyoda Cloud, Zitadel for the local test stack cyoda-go stack. See [`apps/saas-app/README.md`](./apps/saas-app/README.md#oidc-login).
 
   On line 202, replace `Auth0` with `oidc-client-ts`.
 - **`apps/saas-app/README.md`:**
@@ -2365,15 +2365,15 @@ Expected: no output (valid syntax).
 - **`ENV_FILES_GUIDE.md`:**
   - Replace lines 72-74 with the `VITE_APP_OIDC_*` Auth0 example from Step 1.
   - Line 142: "Auth0 values" becomes "OIDC values".
-  - Add a section `## OIDC login against ctcc (Zitadel + cyoda-go)`:
-    1. start the ctcc stack;
+  - Add a section `## OIDC login against the local test stack (Zitadel + cyoda-go)`:
+    1. start the local test stack;
     2. run `scripts/zitadel/create-dashboard-oidc-app.sh`;
     3. paste its output into `apps/saas-app/.env.development.local`;
     4. run `pnpm dev --port 5180 --strictPort`, because 5173 is often taken by a Docker container;
     5. open exactly `http://localhost:5180` and log in as `analyst` / `Password1!`.
 - **`PORTS.md`:**
   - Line 50: "Auth0 callback URLs" becomes "OIDC redirect URIs".
-  - Add after the table: "`5180` is used ad hoc for OIDC testing against the ctcc stack (`pnpm dev --port 5180 --strictPort`); it is the default `DASHBOARD_URL` of `scripts/zitadel/create-dashboard-oidc-app.sh`."
+  - Add after the table: "`5180` is used ad hoc for OIDC testing against the local test stack (`pnpm dev --port 5180 --strictPort`); it is the default `DASHBOARD_URL` of `scripts/zitadel/create-dashboard-oidc-app.sh`."
 
 - [ ] **Step 4: Mock server and connection script**
 
@@ -2491,7 +2491,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ---
 
-### Task 9: ctcc Zitadel registration script
+### Task 9: local Zitadel registration script
 
 **Files:**
 - Create: `scripts/zitadel/create-dashboard-oidc-app.sh` (executable)
@@ -2503,33 +2503,33 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```bash
 #!/usr/bin/env bash
 # Registers the Cyoda dashboard as a public OIDC client (auth code + PKCE, no secret)
-# named "cyoda-dashboard" under the ctcc Zitadel project "ctcc-app", and prints the
+# named "cyoda-dashboard" under the local Zitadel project "test-app", and prints the
 # VITE_APP_OIDC_* lines to paste into apps/saas-app/.env.development.local.
 #
 # Idempotent: an existing cyoda-dashboard app is reused and its OIDC config updated,
 # so a changed DASHBOARD_URL takes effect. Zitadel answers an unchanged update with a
 # "No changes" precondition error (COMMAND-1m88i), which counts as success.
 #
-# Requires the ctcc stack running and ctcc's infra/zitadel/seed.sh already run.
+# Requires the local test stack running and the test stack's infra/zitadel/seed.sh already run.
 #
 # Env:
-#   CTCC_DIR           ctcc-management checkout   (default: ../ctcc-management next to this repo)
-#   CTCC_ZITADEL_BASE  Zitadel base URL           (default: http://auth.localtest.me:8081)
+#   STACK_DIR           test-stack checkout   (default: ../test-stack next to this repo)
+#   STACK_ZITADEL_BASE  Zitadel base URL           (default: http://auth.localtest.me:8081)
 #   DASHBOARD_URL      dashboard origin           (default: http://localhost:5180)
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-CTCC_DIR="${CTCC_DIR:-$REPO_ROOT/../ctcc-management}"
-Z="${CTCC_ZITADEL_BASE:-http://auth.localtest.me:8081}"; Z="${Z%/}"
+STACK_DIR="${STACK_DIR:-$REPO_ROOT/../test-stack}"
+Z="${STACK_ZITADEL_BASE:-http://auth.localtest.me:8081}"; Z="${Z%/}"
 DASHBOARD_URL="${DASHBOARD_URL:-http://localhost:5180}"
 while [[ $DASHBOARD_URL == */ ]]; do DASHBOARD_URL="${DASHBOARD_URL%/}"; done
 APP_NAME="cyoda-dashboard"
 
 command -v jq >/dev/null || { echo "ERROR: jq is required" >&2; exit 1; }
 
-PAT_FILE="$CTCC_DIR/infra/zitadel/machinekey/ctcc-seeder.pat"
+PAT_FILE="$STACK_DIR/infra/zitadel/machinekey/test-seeder.pat"
 if [ ! -s "$PAT_FILE" ]; then
-  echo "ERROR: $PAT_FILE is empty/missing — run ctcc's infra/zitadel/seed.sh first (or set CTCC_DIR)" >&2
+  echo "ERROR: $PAT_FILE is empty/missing — run the test stack's infra/zitadel/seed.sh first (or set STACK_DIR)" >&2
   exit 1
 fi
 PAT=$(cat "$PAT_FILE")
@@ -2537,9 +2537,9 @@ PAT=$(cat "$PAT_FILE")
 api() { curl -s -H "Authorization: Bearer $PAT" -H 'Content-Type: application/json' "$@"; }
 
 PID=$(api -X POST "$Z/management/v1/projects/_search" -d '{}' \
-  | jq -r '.result[]? | select(.name=="ctcc-app") | .id' | head -n1)
+  | jq -r '.result[]? | select(.name=="test-app") | .id' | head -n1)
 if [ -z "$PID" ] || [ "$PID" = "null" ]; then
-  echo "ERROR: project ctcc-app not found at $Z (run ctcc's infra/zitadel/seed.sh first)" >&2
+  echo "ERROR: project test-app not found at $Z (run the test stack's infra/zitadel/seed.sh first)" >&2
   exit 1
 fi
 
@@ -2606,9 +2606,9 @@ EOF
 Run: `chmod +x scripts/zitadel/create-dashboard-oidc-app.sh && bash -n scripts/zitadel/create-dashboard-oidc-app.sh`
 Expected: no output.
 
-- [ ] **Step 2: Run it twice against ctcc**
+- [ ] **Step 2: Run it twice against the local test stack**
 
-The ctcc stack must be up (`curl -s http://auth.localtest.me:8081/.well-known/openid-configuration | jq -r .issuer` prints `http://auth.localtest.me:8081`).
+The local test stack must be up (`curl -s http://auth.localtest.me:8081/.well-known/openid-configuration | jq -r .issuer` prints `http://auth.localtest.me:8081`).
 
 Run: `scripts/zitadel/create-dashboard-oidc-app.sh`
 Expected: stderr says `created cyoda-dashboard app <id>`, and stdout has the five env lines with a non-empty `VITE_APP_OIDC_CLIENT_ID`.
@@ -2620,14 +2620,14 @@ Expected: stderr says `reused cyoda-dashboard app <id> (config updated for http:
 
 ```bash
 git add scripts/zitadel/create-dashboard-oidc-app.sh
-git commit -m "chore(scripts): register the dashboard as a public OIDC client in ctcc Zitadel
+git commit -m "chore(scripts): register the dashboard as a public OIDC client in local Zitadel
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
 
-### Task 10: Verification and manual smoke test against ctcc
+### Task 10: Verification and manual smoke test against the local test stack
 
 **Files:** none are changed, unless a smoke step fails. In that case, fix the issue in the task that owns the code and re-run.
 
@@ -2643,7 +2643,7 @@ pnpm exec eslint packages/http-api-react/src apps/saas-app/src packages/ui-lib-r
 
 Expected: all tests pass, and neither type-check nor lint reports errors. Do not run the monorepo-wide `pnpm test:run`.
 
-- [ ] **Step 2: Configure and start the dashboard for ctcc**
+- [ ] **Step 2: Configure and start the dashboard for the local test stack**
 
 Paste the Task 9 script output into `apps/saas-app/.env.development.local`. Keep its existing `VITE_APP_API_BASE` / proxy settings for cyoda-go on `:8082`. Also remove any leftover `VITE_APP_AUTH0_*` lines from that file and from `apps/saas-app/.env`.
 

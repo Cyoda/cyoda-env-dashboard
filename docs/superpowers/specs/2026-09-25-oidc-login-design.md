@@ -1,7 +1,7 @@
 # Generic OIDC login: design spec
 
 > **Branch:** `feat/oidc-login`, off `main`.
-> **Test target:** ctcc stack (`../ctcc-management`). cyoda-go 0.8.4 runs on `http://localhost:8082`, Zitadel on `http://auth.localtest.me:8081`.
+> **Test target:** local test stack (`../test-stack`). cyoda-go 0.8.4 runs on `http://localhost:8082`, Zitadel on `http://auth.localtest.me:8081`.
 > **Revision 4:**
 > - Rev 2 incorporated the first independent review: dead Refine providers, five axios interceptors, Auth0 leftovers, logout ordering, cross-tab refresh, `returnTo`, default route.
 > - Rev 3 incorporates the second review: the logout contract given how redirects actually behave, the retry-401 loop guard, sign-in-only extra params, log level, smoke test that really exercises refresh, more Auth0 leftovers, and the trust model.
@@ -9,13 +9,13 @@
 
 ## 1. Summary
 
-Replace the Auth0-specific login (`@auth0/auth0-react`) with one provider-agnostic "Login with {name}" flow built on `oidc-client-ts`. It uses Authorization Code + PKCE with a public client. Auth0 becomes one OIDC configuration and ctcc's Zitadel another. The IdP access token is sent as the cyoda bearer token.
+Replace the Auth0-specific login (`@auth0/auth0-react`) with one provider-agnostic "Login with {name}" flow built on `oidc-client-ts`. It uses Authorization Code + PKCE with a public client. Auth0 becomes one OIDC configuration and the test stack's Zitadel another. The IdP access token is sent as the cyoda bearer token.
 
-Motivation: cyoda-go has no `/auth/login` or `/auth/token`, so the password form can't work against it. cyoda-go does accept JWTs from a registered federated OIDC provider. ctcc registers Zitadel through `scripts/register-oidc-provider.sh`, so browser OIDC login is how the dashboard connects to cyoda-go.
+Motivation: cyoda-go has no `/auth/login` or `/auth/token`, so the password form can't work against it. cyoda-go does accept JWTs from a registered federated OIDC provider. the local test stack registers Zitadel through `scripts/register-oidc-provider.sh`, so browser OIDC login is how the dashboard connects to cyoda-go.
 
 Success criteria:
 
-- With the ctcc stack running and the dashboard in Go mode, a user can click "Login with Zitadel", sign in as a ctcc user and land in the dashboard. cyoda-go API calls succeed with the resulting token.
+- With the local test stack running and the dashboard in Go mode, a user can click "Login with Zitadel", sign in as a user of that stack and land in the dashboard. cyoda-go API calls succeed with the resulting token.
 - When an access token expires, the next 401 triggers a refresh-token grant and the request succeeds without the user noticing. This covers every token-bearing axios instance in `@cyoda/http-api-react`.
 - Logout ends the local session. Where the provider supports it, logout also ends the IdP session.
 - Existing Cloud deployments keep working with Auth0 once their env vars are renamed.
@@ -40,8 +40,8 @@ Success criteria:
   - `packages/cli/commands/setup.mjs`
   - `.devcontainer/devcontainer.json`
   - READMEs and `ENV_FILES_GUIDE.md`
-- `scripts/zitadel/create-dashboard-oidc-app.sh`, which registers the dashboard as a Zitadel public client in the ctcc stack.
-- Unit tests, an e2e test for login-page rendering, and a manual Playwright MCP smoke run against ctcc.
+- `scripts/zitadel/create-dashboard-oidc-app.sh`, which registers the dashboard as a Zitadel public client in the local test stack.
+- Unit tests, an e2e test for login-page rendering, and a manual Playwright MCP smoke run against the local test stack.
 
 ### Out of scope
 
@@ -51,7 +51,7 @@ Success criteria:
 - Post-login return to the originally requested page (`returnTo`). After login the user always lands on the default route.
 - Cross-tab refresh locking (`navigator.locks`). §5.4 covers the common race more cheaply.
 - UI gating by roles from token claims.
-- Changes to ctcc-management.
+- Changes to test-stack.
 - Personal env files (`apps/saas-app/.env.patrick`).
 - The logout path in `packages/processing-manager-react` `Header.tsx` (only navigates). Processing Manager isn't available in Go mode.
 - The deprecated packages `packages/cobi-react` and `packages/cyoda-sass-react`.
@@ -60,10 +60,10 @@ Success criteria:
 
 These are build-time Vite env vars. OIDC is on only when both `ISSUER` and `CLIENT_ID` are set; otherwise no button is rendered.
 
-| Var | Required | Default | Example (ctcc Zitadel) | Notes |
+| Var | Required | Default | Example (local Zitadel) | Notes |
 |---|---|---|---|---|
 | `VITE_APP_OIDC_ISSUER` | yes | — | `http://auth.localtest.me:8081` | Discovery via `{issuer}/.well-known/openid-configuration`. Use the provider's `issuer` value exactly (e.g. Auth0's has a trailing slash). The value becomes part of the stored-user key, so changing it logs users out. |
-| `VITE_APP_OIDC_CLIENT_ID` | yes | — | `3401…@ctcc` | Public client: PKCE, no secret. |
+| `VITE_APP_OIDC_CLIENT_ID` | yes | — | `3401…@test` | Public client: PKCE, no secret. |
 | `VITE_APP_OIDC_DISPLAY_NAME` | no | `SSO` | `Zitadel` | Button label: "Login with {name}". |
 | `VITE_APP_OIDC_SCOPES` | no | `openid profile email offline_access` | `openid profile email offline_access urn:zitadel:iam:org:project:roles` | Space-separated. Refresh tokens require `offline_access`. |
 | `VITE_APP_OIDC_EXTRA_PARAMS` | no | — | Auth0: `audience=https://cloud.cyoda.com/api&organization=org_…` | Query-string format. It's parsed with `URLSearchParams` and passed as `signinRedirect({ extraQueryParams })`. It is deliberately **not** a `UserManager` setting: `createSignoutRequest` falls back to `settings.extraQueryParams`, which would add these params to the end-session URL. |
@@ -204,7 +204,7 @@ Other files:
 | `playwright.config.ts` `baseURL` / `webServer.url` hard-coded to `http://localhost:3000`, but Vite serves 5173 | use `process.env.BASE_URL ?? 'http://localhost:5173'` for both |
 | `packages/cli/commands/setup.mjs` Auth0 prompts | replace with `VITE_APP_OIDC_*` prompts (issuer, client ID, display name, extra params) |
 | Tracked templates: root `.env.template` (drop the hard-coded `dev-ex6r-yqc` values) and `apps/saas-app/.env.template` | migrate to `VITE_APP_OIDC_*` per §3 |
-| Docs: `.devcontainer/README.md`, `README.md`, `apps/saas-app/README.md`, `packages/cli/README.md`, `PORTS.md` | migrate Auth0 mentions to OIDC; `PORTS.md` also documents port 5180 for ctcc OIDC testing (the Zitadel script's default `DASHBOARD_URL`) |
+| Docs: `.devcontainer/README.md`, `README.md`, `apps/saas-app/README.md`, `packages/cli/README.md`, `PORTS.md` | migrate Auth0 mentions to OIDC; `PORTS.md` also documents port 5180 for the local test stack OIDC testing (the Zitadel script's default `DASHBOARD_URL`) |
 | `.devcontainer/devcontainer.json` (Auth0 appears only in comments) | update the comments |
 | `tools/backend-mock-server/server.mjs` mock `/api/auth/login/auth0` endpoint | delete |
 | `apps/saas-app/test-backend-connection.sh` Auth0 section | delete |
@@ -273,30 +273,30 @@ Two cases remain:
 
 We accept both, and `navigator.locks` stays out of scope.
 
-## 6. ctcc Zitadel setup
+## 6. local Zitadel setup
 
-`scripts/zitadel/create-dashboard-oidc-app.sh` is new and lives in this repo. It's modelled on ctcc's `infra/zitadel/create-oidc-app.sh`.
+`scripts/zitadel/create-dashboard-oidc-app.sh` is new and lives in this repo. It's modelled on the test stack's `infra/zitadel/create-oidc-app.sh`.
 
 **Inputs:**
 
-- `CTCC_DIR`, default `../ctcc-management`
-- the PAT at `$CTCC_DIR/infra/zitadel/machinekey/ctcc-seeder.pat`
-- `CTCC_ZITADEL_BASE`, default `http://auth.localtest.me:8081`
+- `STACK_DIR`, default `../test-stack`
+- the PAT at `$STACK_DIR/infra/zitadel/machinekey/test-seeder.pat`
+- `STACK_ZITADEL_BASE`, default `http://auth.localtest.me:8081`
 - `DASHBOARD_URL`, default `http://localhost:5180`, with trailing slashes trimmed
 
 **Steps:**
 
-1. Find project `ctcc-app`. If the project or the PAT is missing, fail with a clear message telling the user to run ctcc's `seed.sh` first.
+1. Find project `test-app`. If the project or the PAT is missing, fail with a clear message telling the user to run the test stack's `seed.sh` first.
 2. If an app named `cyoda-dashboard` already exists, reuse it; a public client has no secret to capture. Update its OIDC config (`PUT /management/v1/projects/{projectId}/apps/{appId}/oidc_config`) with the settings below so that a changed `DASHBOARD_URL` takes effect, and read its client ID from `oidcConfig.clientId`. When the config is unchanged, Zitadel may answer with a "No changes" precondition error (`COMMAND-1m88i`). The script treats that as success, so re-runs are idempotent. Otherwise create it with:
    - `appType: OIDC_APP_TYPE_USER_AGENT`, `authMethodType: OIDC_AUTH_METHOD_TYPE_NONE`
-   - `responseTypes: [OIDC_RESPONSE_TYPE_CODE]`, `grantTypes: [OIDC_GRANT_TYPE_AUTHORIZATION_CODE, OIDC_GRANT_TYPE_REFRESH_TOKEN]` (full enum names, as in ctcc's `create-oidc-app.sh`)
+   - `responseTypes: [OIDC_RESPONSE_TYPE_CODE]`, `grantTypes: [OIDC_GRANT_TYPE_AUTHORIZATION_CODE, OIDC_GRANT_TYPE_REFRESH_TOKEN]` (full enum names, as in the test stack's `create-oidc-app.sh`)
    - `redirectUris: ["$DASHBOARD_URL/oidc/callback"]`, `postLogoutRedirectUris: ["$DASHBOARD_URL/login"]`
    - `accessTokenType: OIDC_TOKEN_TYPE_JWT`, `accessTokenRoleAssertion: true`, `idTokenRoleAssertion: true`, `idTokenUserinfoAssertion: true`, `devMode: true`
 3. Print the `VITE_APP_OIDC_*` lines for the user to paste into `apps/saas-app/.env.development.local`. The script doesn't edit env files.
 
-**Checked while writing this spec:** Zitadel's token endpoint answers the CORS preflight for `Origin: http://localhost:5180` with a 204 and echoes `Access-Control-Allow-Origin`, so the browser can exchange the code directly. ctcc registers Zitadel with cyoda without `expectedAudiences`, and ctcc's own probe uses an analyst token against `/api/model/`.
+**Checked while writing this spec:** Zitadel's token endpoint answers the CORS preflight for `Origin: http://localhost:5180` with a 204 and echoes `Access-Control-Allow-Origin`, so the browser can exchange the code directly. the local test stack registers Zitadel with cyoda without `expectedAudiences`, and the test stack's own probe uses an analyst token against `/api/model/`.
 
-To run the dashboard for ctcc testing: `pnpm dev --port 5180 --strictPort`. Port 5173 is taken by a Docker container.
+To run the dashboard against the local test stack: `pnpm dev --port 5180 --strictPort`. Port 5173 is taken by a Docker container.
 
 ## 7. Error handling
 
@@ -365,10 +365,10 @@ Unit tests use vitest and are run as targeted files only, plus lint and type-che
 E2E: `e2e/oidc-login.spec.ts` replaces `auth0-login.spec.ts`. It checks rendering only and doesn't drive a real IdP:
 - The password form is expected only when the dev server isn't in Go mode.
 - The "Login with {name}" button is expected only when the dev server's env configures OIDC.
-- The expectations are read from `VITE_FEATURE_FLAG_IS_CYODA_GO` / `VITE_APP_OIDC_*`, loaded in the Playwright process with `loadEnv('development', path.resolve(__dirname, '../apps/saas-app'), 'VITE_')`. The base URL comes from `BASE_URL`, defaulting to `http://localhost:5173`; for the ctcc setup it's `BASE_URL=http://localhost:5180`. Because of `reuseExistingServer`, an already-running dev server may have been started with a different env than the one the test reads. The test documents this, and in that case the test run must be pointed at a fresh server.
+- The expectations are read from `VITE_FEATURE_FLAG_IS_CYODA_GO` / `VITE_APP_OIDC_*`, loaded in the Playwright process with `loadEnv('development', path.resolve(__dirname, '../apps/saas-app'), 'VITE_')`. The base URL comes from `BASE_URL`, defaulting to `http://localhost:5173`; for the local test stack setup it's `BASE_URL=http://localhost:5180`. Because of `reuseExistingServer`, an already-running dev server may have been started with a different env than the one the test reads. The test documents this, and in that case the test run must be pointed at a fresh server.
 - The test is skipped when there's nothing to assert.
 
-Manual smoke run with Playwright MCP, saving screenshots under `.playwright-mcp/`. Precondition: the ctcc stack is up and the dashboard runs at exactly `http://localhost:5180` in Go mode.
+Manual smoke run with Playwright MCP, saving screenshots under `.playwright-mcp/`. Precondition: the local test stack is up and the dashboard runs at exactly `http://localhost:5180` in Go mode.
 
 1. The login page shows only "Login with Zitadel".
 2. Sign in as `analyst` / `Password1!`. The user lands on `/workflows`.
