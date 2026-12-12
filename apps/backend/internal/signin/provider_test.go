@@ -198,6 +198,12 @@ func TestFinish(t *testing.T) {
 		{name: "wrong issuer", setup: func(tp *testkit.Provider) { tp.Claims["iss"] = "https://evil.example" }, want: ErrRefused},
 		{name: "expired", setup: func(tp *testkit.Provider) { tp.Claims["exp"] = past }, want: ErrRefused},
 		{name: "foreign signature", setup: func(tp *testkit.Provider) { tp.ForeignSignature = true }, want: ErrRefused},
+		{name: "key endpoint 503", setup: func(tp *testkit.Provider) { tp.JWKSStatus = 503 }, want: ErrUnavailable},
+		{name: "key endpoint 500", setup: func(tp *testkit.Provider) { tp.JWKSStatus = 500 }, want: ErrUnavailable},
+		{name: "key endpoint 429", setup: func(tp *testkit.Provider) { tp.JWKSStatus = 429 }, want: ErrUnavailable},
+		{name: "key endpoint drops the connection", setup: func(tp *testkit.Provider) { tp.JWKSHangUp = true }, want: ErrUnavailable},
+		{name: "key endpoint 404", setup: func(tp *testkit.Provider) { tp.JWKSStatus = 404 }, want: ErrRefused},
+		{name: "unknown key id after a good fetch", setup: func(tp *testkit.Provider) { tp.UnknownKeyID = true }, want: ErrRefused},
 		{name: "no subject", setup: func(tp *testkit.Provider) { delete(tp.Claims, "sub") }, want: ErrRefused},
 		{name: "claim missing", setup: func(tp *testkit.Provider) { tp.Claims["role"] = "dev" }, want: ErrNotAuthorized},
 		{name: "claim absent", setup: func(tp *testkit.Provider) { delete(tp.Claims, "role") }, want: ErrNotAuthorized},
@@ -334,6 +340,66 @@ func TestRecheck(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
+	t.Run("key endpoint down after keys were cached, new key id", func(t *testing.T) {
+		p, tp, _ := setup(t)
+		if _, err := p.Finish(ctx, attempt("n"), tp.Code("n")); err != nil {
+			t.Fatal(err)
+		}
+		tp.UnknownKeyID, tp.JWKSStatus = true, 503 // a rotation while the key endpoint is out
+		_, err := p.Recheck(ctx, "alice", tp.NewRefreshToken())
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("new key id, key endpoint answers", func(t *testing.T) {
+		p, tp, _ := setup(t)
+		if _, err := p.Finish(ctx, attempt("n"), tp.Code("n")); err != nil {
+			t.Fatal(err)
+		}
+		tp.UnknownKeyID = true
+		_, err := p.Recheck(ctx, "alice", tp.NewRefreshToken())
+		if !errors.Is(err, ErrRefused) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("signature that fails while the key endpoint is out cannot be judged", func(t *testing.T) {
+		// go-oidc refetches keys before giving up on a signature; with that
+		// fetch failing there is no verdict, and nobody gains access from it.
+		p, tp, _ := setup(t)
+		if _, err := p.Finish(ctx, attempt("n"), tp.Code("n")); err != nil {
+			t.Fatal(err)
+		}
+		tp.ForeignSignature, tp.JWKSStatus = true, 503
+		_, err := p.Recheck(ctx, "alice", tp.NewRefreshToken())
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("forged signature with the key endpoint answering is refused", func(t *testing.T) {
+		p, tp, _ := setup(t)
+		if _, err := p.Finish(ctx, attempt("n"), tp.Code("n")); err != nil {
+			t.Fatal(err)
+		}
+		tp.ForeignSignature = true
+		_, err := p.Recheck(ctx, "alice", tp.NewRefreshToken())
+		if !errors.Is(err, ErrRefused) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	for _, c := range []struct {
+		name   string
+		status int
+		hangUp bool
+	}{{"503", 503, false}, {"500", 500, false}, {"429", 429, false}, {"dropped connection", 0, true}} {
+		t.Run("key endpoint "+c.name, func(t *testing.T) {
+			p, tp, _ := setup(t)
+			tp.JWKSStatus, tp.JWKSHangUp = c.status, c.hangUp
+			_, err := p.Recheck(ctx, "alice", tp.NewRefreshToken())
+			if !errors.Is(err, ErrUnavailable) {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
 	for _, c := range []struct {
 		status int
 		want   error
@@ -522,5 +588,28 @@ func TestEndSessionURL(t *testing.T) {
 	p2 := New(newConfig(t, tp), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if got := p2.EndSessionURL(context.Background()); got != "" {
 		t.Fatalf("provider without an end-session endpoint: %q", got)
+	}
+}
+
+func TestDiscoveryWaitEndsWithTheRequest(t *testing.T) {
+	p, _, _ := setup(t)
+	p.sem <- struct{}{} // another caller is in the middle of discovery
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, _, err := p.Begin(ctx, "/"); done <- err }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("err = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a caller whose request ended is still waiting")
+	}
+	cancelled, stop := context.WithCancel(context.Background())
+	stop()
+	<-p.sem // free now: an already cancelled request still must not proceed
+	if _, _, err := p.Begin(cancelled, "/"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err = %v", err)
 	}
 }

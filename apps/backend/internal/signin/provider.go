@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -49,9 +50,54 @@ type Provider struct {
 	cfg  *config.Config
 	log  *slog.Logger
 	http *http.Client // never follows redirects: a token request must not be replayed elsewhere
+	keys *fetchWatch
 
-	mu   sync.Mutex
+	// sem is a lock a waiting caller can give up on when its context ends.
+	sem  chan struct{}
 	disc *discovery // only a successful discovery is kept
+}
+
+// fetchWatch counts failed fetches of the provider's signing keys. go-oidc
+// folds the cause into error text, and an outage of the key endpoint is not a
+// bad token.
+type fetchWatch struct {
+	next     http.RoundTripper
+	mu       sync.Mutex
+	url      string
+	failures atomic.Int64
+}
+
+func (w *fetchWatch) watch(u string) { w.mu.Lock(); w.url = u; w.mu.Unlock() }
+
+func (w *fetchWatch) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := w.next.RoundTrip(r)
+	w.mu.Lock()
+	isKeys := w.url != "" && r.URL.String() == w.url
+	w.mu.Unlock()
+	if isKeys && (err != nil || resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500) {
+		w.failures.Add(1)
+	}
+	return resp, err
+}
+
+// keySet reports, through a flag in the verification context, when a
+// signature failed while the key endpoint could not be read.
+type keySet struct {
+	inner oidc.KeySet
+	watch *fetchWatch
+}
+
+type keyOutageKey struct{}
+
+func (k keySet) VerifySignature(ctx context.Context, jwt string) ([]byte, error) {
+	before := k.watch.failures.Load()
+	payload, err := k.inner.VerifySignature(ctx, jwt)
+	if err != nil && k.watch.failures.Load() != before {
+		if f, ok := ctx.Value(keyOutageKey{}).(*atomic.Bool); ok {
+			f.Store(true)
+		}
+	}
+	return payload, err
 }
 
 type discovery struct {
@@ -63,8 +109,10 @@ type discovery struct {
 
 // New does not touch the network: the provider may start after the dashboard.
 func New(c *config.Config, log *slog.Logger) *Provider {
-	return &Provider{cfg: c, log: log, http: &http.Client{
+	w := &fetchWatch{next: http.DefaultTransport}
+	return &Provider{cfg: c, log: log, keys: w, sem: make(chan struct{}, 1), http: &http.Client{
 		Timeout:       httpTimeout,
+		Transport:     w,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 }
@@ -73,26 +121,39 @@ func (p *Provider) redirectURL() string {
 	return strings.TrimRight(p.cfg.PublicURL.String(), "/") + "/auth/callback"
 }
 
-func (p *Provider) discover() (*discovery, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+func (p *Provider) discover(ctx context.Context) (*discovery, error) {
+	if ctx.Err() != nil {
+		return nil, unavailable("request ended before discovery")
+	}
+	select {
+	case p.sem <- struct{}{}:
+		defer func() { <-p.sem }()
+	case <-ctx.Done():
+		return nil, unavailable("request ended while waiting for discovery")
+	}
 	if p.disc != nil {
 		return p.disc, nil
 	}
 	// go-oidc keeps this context for its later key fetches, so it must outlive
 	// any one request.
-	ctx := oidc.ClientContext(context.Background(), p.http)
-	prov, err := oidc.NewProvider(ctx, p.cfg.OIDC.Issuer)
+	bg := oidc.ClientContext(context.Background(), p.http)
+	prov, err := oidc.NewProvider(bg, p.cfg.OIDC.Issuer)
 	if err != nil {
 		return nil, unavailable("discovery failed")
 	}
 	var meta struct {
 		EndSession  string   `json:"end_session_endpoint"`
+		JWKSURI     string   `json:"jwks_uri"`
+		Algs        []string `json:"id_token_signing_alg_values_supported"`
 		AuthMethods []string `json:"token_endpoint_auth_methods_supported"`
 	}
 	if err := prov.Claims(&meta); err != nil {
 		return nil, unavailable("discovery document unreadable")
 	}
+	if meta.JWKSURI == "" {
+		return nil, unavailable("discovery document has no jwks_uri")
+	}
+	p.keys.watch(meta.JWKSURI)
 	ep := prov.Endpoint()
 	// Fixed here because the library's own detection retries a failed token
 	// request in the other style, and a code or refresh token is good once.
@@ -106,11 +167,23 @@ func (p *Provider) discover() (*discovery, error) {
 			ClientID: p.cfg.OIDC.ClientID, ClientSecret: p.cfg.OIDC.ClientSecret,
 			Endpoint: ep, RedirectURL: p.redirectURL(), Scopes: p.cfg.OIDC.Scopes,
 		},
-		verifier:    prov.Verifier(&oidc.Config{ClientID: p.cfg.OIDC.ClientID}),
+		verifier: oidc.NewVerifier(p.cfg.OIDC.Issuer, keySet{oidc.NewRemoteKeySet(bg, meta.JWKSURI), p.keys},
+			&oidc.Config{ClientID: p.cfg.OIDC.ClientID, SupportedSigningAlgs: signingAlgs(meta.Algs)}),
 		userInfoURL: prov.UserInfoEndpoint(),
 		endSession:  meta.EndSession,
 	}
 	return p.disc, nil
+}
+
+// signingAlgs keeps the asymmetric algorithms the provider lists; none means go-oidc's default, RS256.
+func signingAlgs(listed []string) []string {
+	var out []string
+	for _, a := range listed {
+		if strings.HasPrefix(a, "RS") || strings.HasPrefix(a, "PS") || strings.HasPrefix(a, "ES") || a == "EdDSA" {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 func (p *Provider) withClient(ctx context.Context) context.Context {
@@ -134,7 +207,7 @@ type Attempt struct {
 
 // Begin returns the address to send the browser to and the attempt to remember.
 func (p *Provider) Begin(ctx context.Context, returnTo string) (string, Attempt, error) {
-	d, err := p.discover()
+	d, err := p.discover(ctx)
 	if err != nil {
 		return "", Attempt{}, err
 	}
@@ -159,7 +232,7 @@ func (p *Provider) Finish(ctx context.Context, a Attempt, code string) (Person, 
 	if code == "" {
 		return Person{}, refused("no authorization code")
 	}
-	d, err := p.discover()
+	d, err := p.discover(ctx)
 	if err != nil {
 		return Person{}, err
 	}
@@ -186,8 +259,12 @@ func (p *Provider) Finish(ctx context.Context, a Attempt, code string) (Person, 
 
 // verify checks signature, issuer, audience and expiry, and returns the claims.
 func (p *Provider) verify(ctx context.Context, d *discovery, raw string) (claims map[string]any, sub, nonce string, err error) {
-	t, err := d.verifier.Verify(p.withClient(ctx), raw)
+	var outage atomic.Bool
+	t, err := d.verifier.Verify(context.WithValue(p.withClient(ctx), keyOutageKey{}, &outage), raw)
 	if err != nil {
+		if outage.Load() {
+			return nil, "", "", unavailable("signing keys cannot be fetched")
+		}
 		return nil, "", "", refused("ID token not valid")
 	}
 	// OpenID Core 3.1.3.7: with several audiences the token must name us as the authorized party.
@@ -252,7 +329,7 @@ func (p *Provider) Recheck(ctx context.Context, sub, refreshToken string) (strin
 	if refreshToken == "" {
 		return "", refused("no refresh token")
 	}
-	d, err := p.discover()
+	d, err := p.discover(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -324,7 +401,7 @@ func (p *Provider) userInfo(ctx context.Context, d *discovery, accessToken, sub 
 // "" when the provider has no such endpoint or cannot be reached. It carries no
 // ID token hint, which would put a provider token in a browser address.
 func (p *Provider) EndSessionURL(ctx context.Context) string {
-	d, err := p.discover()
+	d, err := p.discover(ctx)
 	if err != nil || d.endSession == "" {
 		return ""
 	}

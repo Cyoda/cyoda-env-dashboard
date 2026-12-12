@@ -50,6 +50,10 @@ type Provider struct {
 	NoUserInfo         bool // discovery lists no userinfo_endpoint
 	ForeignSignature   bool // ID tokens are signed with a key the provider does not publish
 	Down               bool // every endpoint answers 503
+	UnknownKeyID       bool // ID tokens name a key id the provider does not publish
+	JWKSHangUp         bool // the key endpoint drops the connection
+	// JWKSStatus, when not zero, is the status the key endpoint answers.
+	JWKSStatus int
 
 	// TokenStatus, when not zero, makes the token endpoint answer that status
 	// after recording the request. TokenError becomes the "error" member; the
@@ -195,6 +199,20 @@ func (p *Provider) discovery(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Provider) jwks(w http.ResponseWriter, r *http.Request) {
+	p.mu.Lock()
+	hangUp, status := p.JWKSHangUp, p.JWKSStatus
+	p.mu.Unlock()
+	if hangUp {
+		c, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			c.Close()
+		}
+		return
+	}
+	if status != 0 {
+		w.WriteHeader(status)
+		return
+	}
 	pub := p.key.PublicKey
 	writeJSON(w, 200, map[string]any{"keys": []map[string]string{{
 		"kty": "RSA", "use": "sig", "alg": "RS256", "kid": SigningKeyID,
@@ -380,7 +398,11 @@ func (p *Provider) idToken(nonce string) string {
 		key = p.other
 	}
 	enc := base64.RawURLEncoding
-	h, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": SigningKeyID})
+	kid := SigningKeyID
+	if p.UnknownKeyID {
+		kid = "rotated"
+	}
+	h, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": kid})
 	b, _ := json.Marshal(c)
 	signing := enc.EncodeToString(h) + "." + enc.EncodeToString(b)
 	sum := sha256.Sum256([]byte(signing))
