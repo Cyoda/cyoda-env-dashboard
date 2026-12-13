@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -393,6 +394,78 @@ func TestErrorsCarryNoAnswerBody(t *testing.T) {
 	c.Close()
 	_, err := tk.For(ctx, "alice")
 	if err == nil || strings.Contains(err.Error(), testkit.CyodaClientSecret) || strings.Contains(err.Error(), "eyJ") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// rawServer answers every connection with the given bytes and hangs up.
+func rawServer(t *testing.T, answer string) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				buf := make([]byte, 64<<10)
+				_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+				_, _ = conn.Read(buf)
+				_, _ = conn.Write([]byte(answer))
+			}()
+		}
+	}()
+	return "http://" + l.Addr().String()
+}
+
+func TestErrorsCarryNoAnswerBytes(t *testing.T) {
+	const leak = "SECRET-TOKEN"
+	answers := map[string]string{
+		"no status line":   `{"access_token":"` + leak + `"}`,
+		"malformed header": "HTTP/1.1 200 OK\r\nBad Header " + leak + "\r\n\r\n",
+		"bad Location":     "HTTP/1.1 302 Found\r\nLocation: http://[" + leak + "\r\nContent-Length: 0\r\n\r\n",
+	}
+	for name, answer := range answers {
+		t.Run(name, func(t *testing.T) {
+			c := testkit.NewCyoda(t)
+			base, _ := url.Parse(rawServer(t, answer))
+			logs := &logBuf{}
+			tk, err := NewTokens(TokensConfig{
+				BaseURL: base, Tenant: testkit.CyodaTenant, Issuer: testkit.CyodaIssuer,
+				CredentialsFile: c.CredentialsFile, Log: slog.New(slog.NewJSONHandler(logs, nil)),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = tk.For(context.Background(), "alice")
+			if !errors.Is(err, ErrUnreachable) {
+				t.Fatalf("want ErrUnreachable, got %v", err)
+			}
+			if strings.Contains(err.Error(), leak) || strings.Contains(logs.b.String(), leak) {
+				t.Fatalf("the answer is repeated: %v", err)
+			}
+		})
+	}
+}
+
+func TestExpiredContextStaysRecognisable(t *testing.T) {
+	c := testkit.NewCyoda(t)
+	tk, _ := newTokens(t, c, newClock())
+	// A server that never answers; the 10-second attempt limit is too long to wait,
+	// so the caller's own deadline ends the wait.
+	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	t.Cleanup(func() { l.Close() })
+	base, _ := url.Parse("http://" + l.Addr().String())
+	tk.endpoint = base.String() + "/api/tenants/acme/oauth/token"
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := tk.For(ctx, "alice"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("got %v", err)
 	}
 }

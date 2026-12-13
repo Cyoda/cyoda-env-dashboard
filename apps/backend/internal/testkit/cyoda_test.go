@@ -18,7 +18,7 @@ func plantToken(t *testing.T, c *Cyoda, sub string) string {
 	return tok
 }
 
-func do(t *testing.T, method, url, token, body string) (*http.Response, string) {
+func do(t *testing.T, method, url, token, body string, rawHeader ...string) (*http.Response, string) {
 	t.Helper()
 	req, err := http.NewRequest(method, url, strings.NewReader(body))
 	if err != nil {
@@ -26,6 +26,9 @@ func do(t *testing.T, method, url, token, body string) (*http.Response, string) 
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if len(rawHeader) == 2 {
+		req.Header.Set(rawHeader[0], rawHeader[1])
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -48,6 +51,9 @@ func TestCyodaDataCalls(t *testing.T) {
 	}
 	if res, _ := do(t, "GET", c.URL+"/api/entity/x", "nope", ""); res.StatusCode != 401 {
 		t.Fatalf("unknown token: %d", res.StatusCode)
+	}
+	if res, _ := do(t, "GET", c.URL+"/api/entity/x", "", "", "Authorization", tok); res.StatusCode != 401 {
+		t.Fatalf("token without Bearer prefix: %d", res.StatusCode)
 	}
 	if len(c.Calls()) != 0 {
 		t.Fatal("a refused call is not recorded")

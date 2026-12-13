@@ -193,9 +193,10 @@ func (c *Cyoda) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Cyoda) data(w http.ResponseWriter, r *http.Request) {
-	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	c.mu.Lock()
 	sub, known := c.tokens[token]
+	known = known && bearer
 	h := c.handler
 	c.mu.Unlock()
 	if !known || token == "" {

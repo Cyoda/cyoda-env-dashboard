@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -201,9 +202,7 @@ func (t *Tokens) attempt(ctx context.Context, c Credentials, sub string) (string
 
 	res, err := t.client.Do(req)
 	if err != nil {
-		// net/http errors hold the URL, which holds no secret, but the
-		// request body is never part of them.
-		return "", time.Time{}, fmt.Errorf("%w: %v", ErrUnreachable, err)
+		return "", time.Time{}, transportError(err)
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxAnswerBytes))
@@ -228,6 +227,22 @@ func (t *Tokens) attempt(ctx context.Context, c Credentials, sub string) (string
 		return "", time.Time{}, fmt.Errorf("%w: token endpoint answered status %d", ErrUnreachable, res.StatusCode)
 	default:
 		return "", time.Time{}, fmt.Errorf("%w: token endpoint answered status %d", ErrCredentials, res.StatusCode)
+	}
+}
+
+// transportError gives a fixed reason. net/http quotes bytes of a malformed
+// answer in some errors, so the raw error is never formatted.
+func transportError(err error) error {
+	var op *net.OpError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%w: timed out (%w)", ErrUnreachable, context.DeadlineExceeded)
+	case errors.Is(err, context.Canceled):
+		return fmt.Errorf("%w: cancelled (%w)", ErrUnreachable, context.Canceled)
+	case errors.As(err, &op):
+		return fmt.Errorf("%w: connection failed: %s %v", ErrUnreachable, op.Op, op.Err)
+	default:
+		return fmt.Errorf("%w: no valid HTTP answer", ErrUnreachable)
 	}
 }
 
