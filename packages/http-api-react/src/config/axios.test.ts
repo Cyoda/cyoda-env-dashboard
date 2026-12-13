@@ -5,7 +5,11 @@ const redirectToLogin = vi.hoisted(() => vi.fn());
 vi.mock('./redirect', () => ({ redirectToLogin }));
 vi.mock('../utils/errors', () => ({ HelperErrors: { handler: vi.fn() } }));
 
-import instance, { axiosPlatform } from './axios';
+// A fresh module per test: the once-only redirect latch must not leak between tests.
+async function load() {
+  vi.resetModules();
+  return import('./axios');
+}
 
 function answering(status: number, seen: InternalAxiosRequestConfig[] = []): AxiosAdapter {
   return async (config) => {
@@ -22,11 +26,13 @@ describe('main axios instance', () => {
     localStorage.clear();
   });
 
-  it('calls /api on the same origin', () => {
+  it('calls /api on the same origin', async () => {
+    const { default: instance } = await load();
     expect(instance.defaults.baseURL).toBe('/api');
   });
 
   it('sends no Authorization header, even with an old token in storage', async () => {
+    const { default: instance, axiosPlatform } = await load();
     localStorage.setItem('cyoda_auth', JSON.stringify({ token: 'old-token' }));
     const seen: InternalAxiosRequestConfig[] = [];
     await instance.get('/entity', { adapter: answering(200, seen) });
@@ -36,6 +42,7 @@ describe('main axios instance', () => {
   });
 
   it('goes to the login page once when several calls answer 401', async () => {
+    const { default: instance, axiosPlatform } = await load();
     const calls = await Promise.allSettled([
       instance.get('/a', { adapter: answering(401) }),
       instance.get('/b', { adapter: answering(401) }),
@@ -47,6 +54,7 @@ describe('main axios instance', () => {
   });
 
   it.each([502, 503])('does not go to the login page on %i', async (status) => {
+    const { default: instance } = await load();
     await expect(instance.get('/a', { adapter: answering(status) })).rejects.toBeTruthy();
     expect(redirectToLogin).not.toHaveBeenCalled();
   });

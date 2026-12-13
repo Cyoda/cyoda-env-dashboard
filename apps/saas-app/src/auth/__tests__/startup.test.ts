@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useGlobalUiSettingsStore } from '@cyoda/http-api-react';
 import { prepareBrowserState } from '../startup';
 
@@ -42,5 +42,29 @@ describe('prepareBrowserState', () => {
     expect(localStorage.getItem('saas-app-theme')).toBe('{"state":{"mode":"light"},"version":0}');
     expect(localStorage.getItem('cyoda-sass-app-storage')).toBe('{"state":{"isToggledMenu":true},"version":0}');
     expect(JSON.parse(localStorage.getItem(UI_KEY)!).state).toEqual({ entityType: 'BUSINESS', isEnabledTechView: false });
+  });
+
+  describe('restore from the back-forward cache', () => {
+    const originalLocation = window.location;
+    const reload = vi.fn();
+
+    beforeEach(() => {
+      reload.mockReset();
+      Object.defineProperty(window, 'location', { value: { reload }, writable: true });
+    });
+    afterEach(() => {
+      Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
+    });
+
+    const pageshow = (persisted: boolean) =>
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }));
+
+    it('reloads on a persisted pageshow and not on an ordinary one', () => {
+      prepareBrowserState();
+      pageshow(false);
+      expect(reload).not.toHaveBeenCalled();
+      pageshow(true);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
   });
 });

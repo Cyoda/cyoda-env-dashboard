@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { Button, Card, Alert, Spin } from 'antd';
 import { safeReturnTo, startLogin } from '../auth/session';
@@ -27,13 +27,6 @@ const Login: React.FC = () => {
   const reason = searchParams.get('reason') ?? '';
   const notice = Object.prototype.hasOwnProperty.call(REASON_NOTICES, reason) ? REASON_NOTICES[reason] : undefined;
   const returnTo = safeReturnTo(searchParams.get('returnTo'));
-
-  // A back-forward-cache restore after starting the redirect must not leave the button spinning.
-  useEffect(() => {
-    const reset = () => setStarting(false);
-    window.addEventListener('pageshow', reset);
-    return () => window.removeEventListener('pageshow', reset);
-  }, []);
 
   if (!isLoading && session?.person) {
     return <Navigate to={returnTo ?? '/workflows'} replace />;

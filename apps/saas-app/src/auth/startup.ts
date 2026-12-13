@@ -14,6 +14,23 @@ export function prepareBrowserState(): void {
     .forEach((key) => localStorage.removeItem(key));
 
   resetTechnicalView();
+  reloadWhenRestoredFromCache();
+}
+
+/**
+ * A page restored from the back-forward cache keeps its old state, including a
+ * logout or an expired session, and would show that session's data without
+ * asking again. Reloading makes it ask the backend.
+ */
+function reloadWhenRestoredFromCache(): void {
+  window.addEventListener('pageshow', reloadIfPersisted);
+}
+
+// A named function, so adding it again is a no-op.
+function reloadIfPersisted(event: PageTransitionEvent): void {
+  if (event.persisted) {
+    window.location.reload();
+  }
 }
 
 function resetTechnicalView(): void {

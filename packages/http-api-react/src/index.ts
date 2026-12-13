@@ -30,6 +30,6 @@ export * from './components';
 export { default as axios, axiosPublic, axiosPlatform, axiosProcessing, axiosGrafana, axiosAI } from './config/axios';
 
 // Export login-redirect control (used while ending a session)
-export { redirectToLogin, suppressLoginRedirect, resumeLoginRedirect, isLoginRedirectSuppressed } from './config/redirect';
+export { redirectToLogin, suppressLoginRedirect, isLoginRedirectSuppressed } from './config/redirect';
 export type { LoginReason } from './config/redirect';
 
