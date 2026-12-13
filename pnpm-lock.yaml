@@ -111,21 +111,15 @@ importers:
       '@cyoda/http-api-react':
         specifier: workspace:*
         version: link:../../packages/http-api-react
-      '@cyoda/processing-manager-react':
-        specifier: workspace:*
-        version: link:../../packages/processing-manager-react
-      '@cyoda/reporting-react':
-        specifier: workspace:*
-        version: link:../../packages/reporting-react
       '@cyoda/statemachine-react':
         specifier: workspace:*
         version: link:../../packages/statemachine-react
-      '@cyoda/tasks-react':
-        specifier: workspace:*
-        version: link:../../packages/tasks-react
       '@cyoda/ui-lib-react':
         specifier: workspace:*
         version: link:../../packages/ui-lib-react
+      '@monaco-editor/react':
+        specifier: ^4.7.0
+        version: 4.7.0(monaco-editor@0.54.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@tanstack/react-query':
         specifier: ^5.62.7
         version: 5.96.2(react@18.3.1)
@@ -135,6 +129,9 @@ importers:
       axios:
         specifier: ^1.7.9
         version: 1.15.0
+      monaco-editor:
+        specifier: ^0.54.0
+        version: 0.54.0
       react:
         specifier: ^18.3.1
         version: 18.3.1
