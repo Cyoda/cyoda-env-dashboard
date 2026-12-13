@@ -188,7 +188,7 @@ type Attempt struct{ State, Nonce, Verifier, ReturnTo string; Expires time.Time 
 func (p *Provider) Begin(ctx context.Context, returnTo string) (authURL string, a Attempt, err error)
 type Person struct{ Sub, DisplayName, RefreshToken string }
 func (p *Provider) Finish(ctx context.Context, a Attempt, code string) (Person, error)
-func (p *Provider) Recheck(ctx context.Context, sub, refreshToken string) (newRefreshToken string, err error)
+func (p *Provider) Recheck(ctx context.Context, sub, refreshToken string) (newRefreshToken string, err error) // also set with ErrUnavailable once the refresh itself succeeded
 func (p *Provider) EndSessionURL(ctx context.Context) string // "" if the provider has none
 
 package testkit
@@ -277,7 +277,7 @@ type Limits struct{ Idle, Max, Recheck time.Duration }
 type Session struct{ Sub, DisplayName string }
 type Verdict int
 const ( Allowed Verdict = iota; Refused; Unknown )
-type Check func(ctx context.Context, sub, refreshToken string) (v Verdict, newRefreshToken string)
+type Check func(ctx context.Context, sub, refreshToken string) (v Verdict, newRefreshToken string) // "" keeps the stored one
 func Open(ctx context.Context, databaseURL string, key [32]byte, l Limits, now func() time.Time) (*Store, error)
 func (s *Store) Create(ctx context.Context, sub, displayName, refreshToken string) (cookie string, err error)
 func (s *Store) Current(ctx context.Context, cookie string, check Check) (*Session, error)
@@ -301,7 +301,7 @@ Table `dashboard_session`: `id_hash bytea primary key`, `sub`, `display_name`, `
 | --- | --- | --- |
 | `Allowed` | `checked_at=now`, `recheck_at=now+Recheck`, new refresh token | session |
 | `Refused` | deleted | `ErrEnded` |
-| `Unknown` | `recheck_at=now+min(15s, Recheck)` | session while `now < checked_at+2×Recheck`, then `ErrUnknown` |
+| `Unknown` | `recheck_at=now+min(15s, Recheck)`, new refresh token if one is returned | session while `now < checked_at+2×Recheck`, then `ErrUnknown` |
 
 While `recheck_at` is ahead but `checked_at+2×Recheck` has passed, answer `ErrUnknown` without calling `check`, so an outage does not make every request wait for the provider.
 
@@ -317,7 +317,7 @@ func TestTwoInstancesRefreshOnce(t *testing.T) {
 	// want: check called exactly once, 20 sessions returned, stored refresh token is the rotated one
 }
 func TestCancelledRequestStillSavesTheRotatedToken(t *testing.T) {
-	// cancel ctx inside check, check returns Allowed, "rotated"
+	// cancel ctx inside check, check returns Allowed, "rotated"; the same with Unknown, "rotated"
 	// want: the next due Current passes "rotated" to check
 }
 func TestLogoutDuringARecheckStaysLoggedOut(t *testing.T) // Delete starts while check runs; afterwards Current -> ErrNotFound
