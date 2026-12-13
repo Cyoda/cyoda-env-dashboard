@@ -45,12 +45,15 @@ describe('AppHeader', () => {
   });
 
   it('calls no processing API from the header', () => {
+    // The old header polled through axios, which uses XMLHttpRequest in jsdom.
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, 'open');
     render(
       <MemoryRouter initialEntries={['/processing-ui']}>
         <AppHeader />
       </MemoryRouter>,
     );
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(xhrOpen).not.toHaveBeenCalled();
   });
 });

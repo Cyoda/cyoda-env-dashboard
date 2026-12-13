@@ -69,50 +69,6 @@
       align-items: center;
       height: 100%;
       gap: 24px;
-
-      .processing-features {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        font-size: 14px;
-        color: var(--refine-text-secondary);
-
-        .consistency-time {
-          white-space: nowrap;
-          color: var(--refine-text-secondary);
-          font-size: 14px;
-        }
-
-        .delimiter {
-          color: rgba(255, 255, 255, 0.3);
-        }
-
-        .live-update-toggle,
-        .proxy-mode-toggle {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-
-          span {
-            white-space: nowrap;
-          }
-        }
-
-        .info-icon {
-          cursor: pointer;
-          color: var(--refine-text-tertiary);
-          transition: color var(--refine-transition-base);
-
-          &:hover {
-            color: var(--refine-primary);
-          }
-        }
-      }
-
-      .entity-type-section {
-        display: flex;
-        align-items: center;
-      }
     }
   }
 }
@@ -143,53 +99,6 @@
     }
   }
 }
-
-// Global styling for EntityTypeSwitch component
-.entity-type-switch {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-
-  .entity-type-label {
-    font-size: 11px;
-    color: var(--refine-text-tertiary);
-    font-weight: 500;
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-
-  .ant-radio-group {
-    .ant-radio-button-wrapper {
-      background: transparent;
-      border-color: rgba(255, 255, 255, 0.15);
-      color: var(--refine-text-secondary);
-      font-size: 13px;
-      padding: 4px 14px;
-      height: 32px;
-      line-height: 22px;
-      transition: all var(--refine-transition-base);
-
-      &:hover {
-        color: var(--refine-primary);
-        border-color: var(--refine-primary);
-      }
-
-      &.ant-radio-button-wrapper-checked {
-        background: var(--refine-primary);
-        border-color: var(--refine-primary);
-        color: #fff;
-        font-weight: 500;
-
-        &:hover {
-          background: var(--refine-primary-dark);
-          border-color: var(--refine-primary-dark);
-        }
-      }
-    }
-  }
-}
-
 
 .saas-app-header .session-info {
   display: flex;
