@@ -52,8 +52,13 @@ type Provider struct {
 	Down               bool // every endpoint answers 503
 	UnknownKeyID       bool // ID tokens name a key id the provider does not publish
 	JWKSHangUp         bool // the key endpoint drops the connection
+	JWKSCutBody        bool // the key endpoint sends its header, part of the body, then drops the connection
+	UserInfoCutBody    bool // the same for the userinfo endpoint
 	// JWKSStatus, when not zero, is the status the key endpoint answers.
 	JWKSStatus int
+	// JWKSDelay and DiscoveryDelay hold the answer back before it is sent.
+	JWKSDelay, DiscoveryDelay time.Duration
+	DiscoveryCalls            int
 
 	// TokenStatus, when not zero, makes the token endpoint answer that status
 	// after recording the request. TokenError becomes the "error" member; the
@@ -175,6 +180,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func (p *Provider) discovery(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
+	p.DiscoveryCalls++
+	delay := p.DiscoveryDelay
+	p.mu.Unlock()
+	time.Sleep(delay)
+	p.mu.Lock()
 	defer p.mu.Unlock()
 	d := map[string]any{
 		"issuer":                                p.URL,
@@ -200,8 +210,13 @@ func (p *Provider) discovery(w http.ResponseWriter, r *http.Request) {
 
 func (p *Provider) jwks(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
-	hangUp, status := p.JWKSHangUp, p.JWKSStatus
+	hangUp, status, cut, delay := p.JWKSHangUp, p.JWKSStatus, p.JWKSCutBody, p.JWKSDelay
 	p.mu.Unlock()
+	time.Sleep(delay)
+	if cut {
+		cutBody(w)
+		return
+	}
 	if hangUp {
 		c, _, err := w.(http.Hijacker).Hijack()
 		if err == nil {
@@ -366,6 +381,10 @@ func (p *Provider) userinfo(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.UserInfoCalls++
+	if p.UserInfoCutBody {
+		cutBody(w)
+		return
+	}
 	if p.UserInfoStatus != 0 {
 		w.WriteHeader(p.UserInfoStatus)
 		return
@@ -411,4 +430,15 @@ func (p *Provider) idToken(nonce string) string {
 		panic(fmt.Sprint("testkit: signing failed: ", err))
 	}
 	return signing + "." + enc.EncodeToString(sig)
+}
+
+// cutBody promises a longer body than it sends, then drops the connection.
+func cutBody(w http.ResponseWriter) {
+	c, buf, err := w.(http.Hijacker).Hijack()
+	if err != nil {
+		return
+	}
+	_, _ = buf.WriteString("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 4000\r\n\r\n{\"keys\":[")
+	_ = buf.Flush()
+	c.Close()
 }

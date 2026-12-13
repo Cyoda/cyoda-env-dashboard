@@ -1,6 +1,7 @@
 package signin
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -35,7 +36,7 @@ var (
 
 const (
 	attemptLifetime = 10 * time.Minute
-	httpTimeout     = 10 * time.Second
+	httpTimeout     = 5 * time.Second // per request; a whole recheck gets 15 seconds
 	maxAnswerBytes  = 1 << 20
 )
 
@@ -50,51 +51,77 @@ type Provider struct {
 	cfg  *config.Config
 	log  *slog.Logger
 	http *http.Client // never follows redirects: a token request must not be replayed elsewhere
-	keys *fetchWatch
+	keys *keyTransport
 
-	// sem is a lock a waiting caller can give up on when its context ends.
-	sem  chan struct{}
-	disc *discovery // only a successful discovery is kept
-}
-
-// fetchWatch counts failed fetches of the provider's signing keys. go-oidc
-// folds the cause into error text, and an outage of the key endpoint is not a
-// bad token.
-type fetchWatch struct {
-	next     http.RoundTripper
 	mu       sync.Mutex
-	url      string
-	failures atomic.Int64
+	disc     *discovery // only a successful discovery is kept
+	inflight *discoveryRun
 }
 
-func (w *fetchWatch) watch(u string) { w.mu.Lock(); w.url = u; w.mu.Unlock() }
+// discoveryRun is one discovery that every caller arriving meanwhile shares.
+type discoveryRun struct {
+	done chan struct{}
+	d    *discovery
+	err  error
+}
 
-func (w *fetchWatch) RoundTrip(r *http.Request) (*http.Response, error) {
-	resp, err := w.next.RoundTrip(r)
+// keyFetchError marks a failed read of the provider's signing keys: the
+// transport failed, the answer was cut short, or the status says "try later".
+// go-oidc passes it up with %w, so it survives to the key set wrapper. A
+// answer that arrived whole and is merely unusable is not one.
+type keyFetchError struct{ error }
+
+func (e keyFetchError) Unwrap() error { return e.error }
+
+// keyTransport reads the answer of the key address completely, so a failure
+// in the body surfaces as a typed error that every caller sharing the fetch sees.
+type keyTransport struct {
+	next http.RoundTripper
+	mu   sync.Mutex
+	url  string
+}
+
+func (w *keyTransport) watch(u string) { w.mu.Lock(); w.url = u; w.mu.Unlock() }
+
+func (w *keyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	w.mu.Lock()
 	isKeys := w.url != "" && r.URL.String() == w.url
 	w.mu.Unlock()
-	if isKeys && (err != nil || resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500) {
-		w.failures.Add(1)
+	resp, err := w.next.RoundTrip(r)
+	if !isKeys {
+		return resp, err
 	}
-	return resp, err
+	if err != nil {
+		return nil, keyFetchError{err}
+	}
+	if s := resp.StatusCode; s == http.StatusRequestTimeout || s == http.StatusTooManyRequests || s >= 500 {
+		resp.Body.Close()
+		return nil, keyFetchError{fmt.Errorf("key endpoint answered %d", s)}
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes))
+	resp.Body.Close()
+	if err != nil {
+		return nil, keyFetchError{err}
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return resp, nil
 }
 
-// keySet reports, through a flag in the verification context, when a
-// signature failed while the key endpoint could not be read.
-type keySet struct {
-	inner oidc.KeySet
-	watch *fetchWatch
-}
+// keySet flags, through the verification context, a signature that could not
+// be judged because the keys could not be read, or the caller's request ended
+// while waiting for them.
+type keySet struct{ inner oidc.KeySet }
 
 type keyOutageKey struct{}
 
 func (k keySet) VerifySignature(ctx context.Context, jwt string) ([]byte, error) {
-	before := k.watch.failures.Load()
 	payload, err := k.inner.VerifySignature(ctx, jwt)
-	if err != nil && k.watch.failures.Load() != before {
-		if f, ok := ctx.Value(keyOutageKey{}).(*atomic.Bool); ok {
-			f.Store(true)
+	if err != nil {
+		var fe keyFetchError
+		if errors.As(err, &fe) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			if f, ok := ctx.Value(keyOutageKey{}).(*atomic.Bool); ok {
+				f.Store(true)
+			}
 		}
 	}
 	return payload, err
@@ -109,8 +136,8 @@ type discovery struct {
 
 // New does not touch the network: the provider may start after the dashboard.
 func New(c *config.Config, log *slog.Logger) *Provider {
-	w := &fetchWatch{next: http.DefaultTransport}
-	return &Provider{cfg: c, log: log, keys: w, sem: make(chan struct{}, 1), http: &http.Client{
+	w := &keyTransport{next: http.DefaultTransport}
+	return &Provider{cfg: c, log: log, keys: w, http: &http.Client{
 		Timeout:       httpTimeout,
 		Transport:     w,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -121,19 +148,45 @@ func (p *Provider) redirectURL() string {
 	return strings.TrimRight(p.cfg.PublicURL.String(), "/") + "/auth/callback"
 }
 
+// discover runs at most one discovery at a time. Every caller, the one that
+// starts it included, waits for its result or for the end of its own request,
+// whichever is first; the discovery itself finishes in the background.
 func (p *Provider) discover(ctx context.Context) (*discovery, error) {
 	if ctx.Err() != nil {
 		return nil, unavailable("request ended before discovery")
 	}
+	p.mu.Lock()
+	if p.disc != nil {
+		d := p.disc
+		p.mu.Unlock()
+		return d, nil
+	}
+	run := p.inflight
+	if run == nil {
+		run = &discoveryRun{done: make(chan struct{})}
+		p.inflight = run
+		go func() {
+			d, err := p.runDiscovery()
+			p.mu.Lock()
+			if err == nil {
+				p.disc = d
+			}
+			p.inflight = nil
+			p.mu.Unlock()
+			run.d, run.err = d, err
+			close(run.done)
+		}()
+	}
+	p.mu.Unlock()
 	select {
-	case p.sem <- struct{}{}:
-		defer func() { <-p.sem }()
+	case <-run.done:
+		return run.d, run.err
 	case <-ctx.Done():
 		return nil, unavailable("request ended while waiting for discovery")
 	}
-	if p.disc != nil {
-		return p.disc, nil
-	}
+}
+
+func (p *Provider) runDiscovery() (*discovery, error) {
 	// go-oidc keeps this context for its later key fetches, so it must outlive
 	// any one request.
 	bg := oidc.ClientContext(context.Background(), p.http)
@@ -162,17 +215,16 @@ func (p *Provider) discover(ctx context.Context) (*discovery, error) {
 		!slices.Contains(meta.AuthMethods, "client_secret_basic") {
 		ep.AuthStyle = oauth2.AuthStyleInParams
 	}
-	p.disc = &discovery{
+	return &discovery{
 		oauth: &oauth2.Config{
 			ClientID: p.cfg.OIDC.ClientID, ClientSecret: p.cfg.OIDC.ClientSecret,
 			Endpoint: ep, RedirectURL: p.redirectURL(), Scopes: p.cfg.OIDC.Scopes,
 		},
-		verifier: oidc.NewVerifier(p.cfg.OIDC.Issuer, keySet{oidc.NewRemoteKeySet(bg, meta.JWKSURI), p.keys},
+		verifier: oidc.NewVerifier(p.cfg.OIDC.Issuer, keySet{oidc.NewRemoteKeySet(bg, meta.JWKSURI)},
 			&oidc.Config{ClientID: p.cfg.OIDC.ClientID, SupportedSigningAlgs: signingAlgs(meta.Algs)}),
 		userInfoURL: prov.UserInfoEndpoint(),
 		endSession:  meta.EndSession,
-	}
-	return p.disc, nil
+	}, nil
 }
 
 // signingAlgs keeps the asymmetric algorithms the provider lists; none means go-oidc's default, RS256.
@@ -267,14 +319,15 @@ func (p *Provider) verify(ctx context.Context, d *discovery, raw string) (claims
 		}
 		return nil, "", "", refused("ID token not valid")
 	}
-	// OpenID Core 3.1.3.7: with several audiences the token must name us as the authorized party.
-	if len(t.Audience) > 1 {
-		var azp struct {
-			AZP string `json:"azp"`
-		}
-		if t.Claims(&azp) != nil || azp.AZP != p.cfg.OIDC.ClientID {
-			return nil, "", "", refused("ID token authorized party is not this client")
-		}
+	// OpenID Core 3.1.3.7: when the token names an authorized party, it must be us.
+	var azp struct {
+		AZP string `json:"azp"`
+	}
+	if t.Claims(&azp) != nil {
+		return nil, "", "", refused("ID token claims unreadable")
+	}
+	if azp.AZP != "" && azp.AZP != p.cfg.OIDC.ClientID {
+		return nil, "", "", refused("ID token authorized party is not this client")
 	}
 	if t.Subject == "" {
 		return nil, "", "", refused("ID token has no subject")
@@ -324,7 +377,9 @@ func (p *Provider) classify(what string, err error) error {
 // Recheck uses the refresh token and confirms the person still has the access
 // claim. It returns the refresh token to keep: the rotated one, or the old one
 // when the provider sent none. The request carries no scope, which OAuth 2.0
-// defines as the scope originally granted.
+// defines as the scope originally granted. When the refresh succeeded but the
+// check then met an outage (ErrUnavailable), the new token is returned with the
+// error, because the old one no longer works.
 func (p *Provider) Recheck(ctx context.Context, sub, refreshToken string) (string, error) {
 	if refreshToken == "" {
 		return "", refused("no refresh token")
@@ -340,25 +395,31 @@ func (p *Provider) Recheck(ctx context.Context, sub, refreshToken string) (strin
 	if err != nil {
 		return "", p.classify("refresh", err)
 	}
+	// The provider has used up the old token. If the check cannot finish
+	// because the provider is out, the caller must still get the new one.
+	keep := func(err error) (string, error) {
+		if errors.Is(err, ErrUnavailable) {
+			return tok.RefreshToken, err
+		}
+		return "", err
+	}
+	var claims map[string]any
+	source := "userinfo"
 	if raw, _ := tok.Extra("id_token").(string); raw != "" {
-		claims, gotSub, _, err := p.verify(ctx, d, raw)
+		source = "new ID token"
+		c, gotSub, _, err := p.verify(ctx, d, raw)
 		if err != nil {
-			return "", err
+			return keep(err)
 		}
 		if gotSub != sub {
 			return "", refused("ID token is for another subject")
 		}
-		if !Admits(claims, p.cfg.Access.Claim, p.cfg.Access.Value) {
-			return "", notAuthorized("access claim missing from the new ID token")
-		}
-		return tok.RefreshToken, nil
-	}
-	claims, err := p.userInfo(ctx, d, tok.AccessToken, sub)
-	if err != nil {
-		return "", err
+		claims = c
+	} else if claims, err = p.userInfo(ctx, d, tok.AccessToken, sub); err != nil {
+		return keep(err)
 	}
 	if !Admits(claims, p.cfg.Access.Claim, p.cfg.Access.Value) {
-		return "", notAuthorized("access claim missing from userinfo")
+		return "", notAuthorized("access claim missing from the " + source)
 	}
 	return tok.RefreshToken, nil
 }
@@ -387,8 +448,12 @@ func (p *Provider) userInfo(ctx context.Context, d *discovery, accessToken, sub 
 	case s != http.StatusOK:
 		return nil, refused("userinfo answered %d", s)
 	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes))
+	if err != nil {
+		return nil, unavailable("userinfo answer cut short")
+	}
 	var claims map[string]any
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxAnswerBytes)).Decode(&claims); err != nil {
+	if err := json.Unmarshal(body, &claims); err != nil {
 		return nil, refused("userinfo answer is not a JSON object")
 	}
 	if got, _ := claims["sub"].(string); got != sub {

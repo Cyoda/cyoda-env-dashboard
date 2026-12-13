@@ -187,6 +187,10 @@ func TestFinish(t *testing.T) {
 		{name: "good"},
 		{name: "wrong nonce", nonce: "other", want: ErrRefused},
 		{name: "wrong audience", setup: func(tp *testkit.Provider) { tp.Claims["aud"] = "someone-else" }, want: ErrRefused},
+		{name: "several audiences, no authorized party", setup: func(tp *testkit.Provider) {
+			tp.Claims["aud"] = []string{testkit.ClientID, "other"}
+		}},
+		{name: "one audience, foreign authorized party", setup: func(tp *testkit.Provider) { tp.Claims["azp"] = "other" }, want: ErrRefused},
 		{name: "several audiences, wrong authorized party", setup: func(tp *testkit.Provider) {
 			tp.Claims["aud"] = []string{testkit.ClientID, "other"}
 			tp.Claims["azp"] = "other"
@@ -202,6 +206,7 @@ func TestFinish(t *testing.T) {
 		{name: "key endpoint 500", setup: func(tp *testkit.Provider) { tp.JWKSStatus = 500 }, want: ErrUnavailable},
 		{name: "key endpoint 429", setup: func(tp *testkit.Provider) { tp.JWKSStatus = 429 }, want: ErrUnavailable},
 		{name: "key endpoint drops the connection", setup: func(tp *testkit.Provider) { tp.JWKSHangUp = true }, want: ErrUnavailable},
+		{name: "key endpoint cut mid-body", setup: func(tp *testkit.Provider) { tp.JWKSCutBody = true }, want: ErrUnavailable},
 		{name: "key endpoint 404", setup: func(tp *testkit.Provider) { tp.JWKSStatus = 404 }, want: ErrRefused},
 		{name: "unknown key id after a good fetch", setup: func(tp *testkit.Provider) { tp.UnknownKeyID = true }, want: ErrRefused},
 		{name: "no subject", setup: func(tp *testkit.Provider) { delete(tp.Claims, "sub") }, want: ErrRefused},
@@ -592,24 +597,105 @@ func TestEndSessionURL(t *testing.T) {
 }
 
 func TestDiscoveryWaitEndsWithTheRequest(t *testing.T) {
-	p, _, _ := setup(t)
-	p.sem <- struct{}{} // another caller is in the middle of discovery
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	p, tp, _ := setup(t)
+	tp.DiscoveryDelay = 600 * time.Millisecond
+	short, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	done := make(chan error, 1)
-	go func() { _, _, err := p.Begin(ctx, "/"); done <- err }()
-	select {
-	case err := <-done:
-		if !errors.Is(err, ErrUnavailable) {
-			t.Fatalf("err = %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("a caller whose request ended is still waiting")
+	start := time.Now()
+	_, _, err := p.Begin(short, "/") // this caller starts the discovery
+	if !errors.Is(err, ErrUnavailable) || time.Since(start) > 400*time.Millisecond {
+		t.Fatalf("err = %v after %v", err, time.Since(start))
+	}
+	// A caller arriving during the run shares it instead of starting another.
+	if _, _, err := p.Begin(context.Background(), "/"); err != nil {
+		t.Fatal(err)
+	}
+	if tp.DiscoveryCalls != 1 {
+		t.Fatalf("discovery requests = %d, want 1", tp.DiscoveryCalls)
 	}
 	cancelled, stop := context.WithCancel(context.Background())
 	stop()
-	<-p.sem // free now: an already cancelled request still must not proceed
 	if _, _, err := p.Begin(cancelled, "/"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("an ended request went on: %v", err)
+	}
+}
+
+func TestKeyFetchFailuresAreUnavailable(t *testing.T) {
+	t.Run("request ends while keys are fetched", func(t *testing.T) {
+		p, tp, _ := setup(t)
+		tp.JWKSDelay = 700 * time.Millisecond
+		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer cancel()
+		_, err := p.Recheck(ctx, "alice", tp.NewRefreshToken())
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("connection cut after the header", func(t *testing.T) {
+		p, tp, _ := setup(t)
+		tp.JWKSCutBody = true
+		_, err := p.Recheck(context.Background(), "alice", tp.NewRefreshToken())
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("callers sharing one failed fetch all see the outage", func(t *testing.T) {
+		p, tp, _ := setup(t)
+		tp.JWKSStatus, tp.JWKSDelay = 503, 300*time.Millisecond
+		codes := []string{tp.Code("n"), tp.Code("n"), tp.Code("n")}
+		errs := make(chan error, len(codes))
+		for _, c := range codes {
+			go func() { _, err := p.Finish(context.Background(), attempt("n"), c); errs <- err }()
+		}
+		for range codes {
+			if err := <-errs; !errors.Is(err, ErrUnavailable) {
+				t.Errorf("err = %v", err)
+			}
+		}
+	})
+}
+
+func TestUserInfoCutMidBodyIsUnavailable(t *testing.T) {
+	p, tp, _ := setup(t)
+	tp.OmitRefreshIDToken, tp.UserInfoCutBody = true, true
+	_, err := p.Recheck(context.Background(), "alice", tp.NewRefreshToken())
+	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+func TestRotatedTokenSurvivesAnOutageAfterTheRefresh(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name   string
+		outage func(tp *testkit.Provider)
+		fix    func(tp *testkit.Provider)
+	}{
+		{"key endpoint", func(tp *testkit.Provider) { tp.JWKSStatus = 503 }, func(tp *testkit.Provider) { tp.JWKSStatus = 0 }},
+		{"userinfo", func(tp *testkit.Provider) { tp.OmitRefreshIDToken, tp.UserInfoStatus = true, 503 },
+			func(tp *testkit.Provider) { tp.UserInfoStatus = 0 }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p, tp, _ := setup(t)
+			old := tp.NewRefreshToken()
+			c.outage(tp)
+			next, err := p.Recheck(ctx, "alice", old)
+			if !errors.Is(err, ErrUnavailable) || next == "" || next == old || !tp.RefreshTokenValid(next) || tp.RefreshTokenValid(old) {
+				t.Fatalf("next = %q, err = %v", next, err)
+			}
+			c.fix(tp)
+			after, err := p.Recheck(ctx, "alice", next)
+			if err != nil || after == "" {
+				t.Fatalf("after recovery: %q, %v", after, err)
+			}
+		})
+	}
+	t.Run("refusal after the refresh returns no token", func(t *testing.T) {
+		p, tp, _ := setup(t)
+		tp.Claims["role"] = "dev"
+		next, err := p.Recheck(ctx, "alice", tp.NewRefreshToken())
+		if !errors.Is(err, ErrNotAuthorized) || next != "" {
+			t.Fatalf("next = %q, err = %v", next, err)
+		}
+	})
 }
