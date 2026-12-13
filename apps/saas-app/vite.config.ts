@@ -1,25 +1,25 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
+// The backend owns sign-in and talks to cyoda-go, so every build and dev
+// server is in cyoda-go mode whatever an old .env file says. Vite's loadEnv
+// lets variables already in process.env win over .env files, so this holds.
+process.env.VITE_FEATURE_FLAG_IS_CYODA_GO = 'true';
+
+// The dashboard backend, which serves /api and /auth in the same origin as the web build.
+const backendTarget = process.env.DASHBOARD_DEV_BACKEND ?? 'http://localhost:5180';
+
+const proxyToBackend = {
+  target: backendTarget,
+  changeOrigin: true,
+  secure: false,
+  // The backend checks that state-changing requests come from its own origin.
+  headers: { origin: backendTarget },
+};
+
 // https://vitejs.dev/config/
-export default defineConfig(({ mode }) => {
-  // Load env file from the app directory (same directory as this config file)
-  const envDir = __dirname;
-  const env = loadEnv(mode, envDir, '');
-
-  // Fail fast if required environment variables are not set
-  if (!env.VITE_APP_BASE_URL) {
-    throw new Error('VITE_APP_BASE_URL is not set in .env file. Please configure your environment variables.');
-  }
-
-  const backendTarget = env.VITE_APP_BASE_URL;
-  // For proxy: if VITE_APP_API_BASE is relative (/ or empty), use backendTarget + /api
-  // For direct: if VITE_APP_API_BASE is absolute URL, use it as-is
-  const apiTarget = (env.VITE_APP_API_BASE === '/' || !env.VITE_APP_API_BASE)
-    ? `${backendTarget}/api`
-    : env.VITE_APP_API_BASE;
-
+export default defineConfig(() => {
   return {
   plugins: [react()],
   define: {
@@ -62,104 +62,8 @@ export default defineConfig(({ mode }) => {
       ignored: ['!**/node_modules/@cyoda/**'],
     },
     proxy: {
-      // Proxy all /auth requests to backend API
-      '/auth': {
-        target: apiTarget,
-        changeOrigin: true,
-        secure: false,
-        rewrite: (path) => path.replace(/^\/auth/, '/auth'),
-        configure: (proxy, options) => {
-          proxy.on('error', (err, req, res) => {
-            console.log('Proxy error:', err.message);
-          });
-          if (env.VITE_PROXY_LOG === 'true') {
-            proxy.on('proxyReq', (proxyReq, req, res) => {
-              console.log('Proxying:', req.method, req.url, '→', options.target + req.url);
-            });
-            proxy.on('proxyRes', (proxyRes, req, res) => {
-              console.log('Response:', proxyRes.statusCode, req.method, req.url);
-            });
-          }
-        },
-      },
-      // Proxy all /platform-processing requests to real Cyoda backend server
-      // This must come BEFORE /api to match more specific paths first
-      '/platform-processing': {
-        target: apiTarget,
-        changeOrigin: true,
-        secure: false,
-        configure: (proxy, options) => {
-          proxy.on('error', (err, req, res) => {
-            console.log('Proxy error:', err.message);
-          });
-          if (env.VITE_PROXY_LOG === 'true') {
-            proxy.on('proxyReq', (proxyReq, req, res) => {
-              console.log('Proxying:', req.method, req.url, '→', options.target + req.url);
-            });
-            proxy.on('proxyRes', (proxyRes, req, res) => {
-              console.log('Response:', proxyRes.statusCode, req.method, req.url);
-            });
-          }
-        },
-      },
-      // Proxy all /platform-common requests to real Cyoda backend server
-      '/platform-common': {
-        target: apiTarget,
-        changeOrigin: true,
-        secure: false,
-        configure: (proxy, options) => {
-          proxy.on('error', (err, req, res) => {
-            console.log('Proxy error:', err.message);
-          });
-          if (env.VITE_PROXY_LOG === 'true') {
-            proxy.on('proxyReq', (proxyReq, req, res) => {
-              console.log('Proxying:', req.method, req.url, '→', options.target + req.url);
-            });
-            proxy.on('proxyRes', (proxyRes, req, res) => {
-              console.log('Response:', proxyRes.statusCode, req.method, req.url);
-            });
-          }
-        },
-      },
-      // Proxy all /api requests to real Cyoda backend server
-      '/api': {
-        target: backendTarget,
-        changeOrigin: true,
-        secure: false,
-        configure: (proxy, options) => {
-          proxy.on('error', (err, req, res) => {
-            console.log('Proxy error:', err.message);
-          });
-          if (env.VITE_PROXY_LOG === 'true') {
-            proxy.on('proxyReq', (proxyReq, req, res) => {
-              console.log('Proxying:', req.method, req.url, '→', options.target + req.url);
-            });
-            proxy.on('proxyRes', (proxyRes, req, res) => {
-              console.log('Response:', proxyRes.statusCode, req.method, req.url);
-            });
-          }
-        },
-      },
-      // Proxy all /platform-api requests to real Cyoda backend server
-      '/platform-api': {
-        target: backendTarget,
-        changeOrigin: true,
-        secure: false,
-        rewrite: (path) => path.replace(/^\/platform-api/, '/api/platform-api'),
-        configure: (proxy, options) => {
-          proxy.on('error', (err, req, res) => {
-            console.log('Proxy error:', err.message);
-          });
-          if (env.VITE_PROXY_LOG === 'true') {
-            proxy.on('proxyReq', (proxyReq, req, res) => {
-              console.log('Proxying:', req.method, req.url, '→', options.target + req.url);
-            });
-            proxy.on('proxyRes', (proxyRes, req, res) => {
-              console.log('Response:', proxyRes.statusCode, req.method, req.url);
-            });
-          }
-        },
-      },
+      '/api': proxyToBackend,
+      '/auth': proxyToBackend,
     },
   },
   build: {

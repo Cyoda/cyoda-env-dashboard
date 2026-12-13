@@ -19,11 +19,11 @@ vi.mock('@cyoda/http-api-react/utils/storage', () => ({
   HelperStorage: vi.fn().mockImplementation(() => storageMock),
 }));
 
-const oidcMock = vi.hoisted(() => ({
-  isOidcEnabled: vi.fn(() => false),
-  logout: vi.fn(async (): Promise<'redirecting' | 'local'> => 'local'),
-}));
-vi.mock('../../auth/oidcClient', () => oidcMock);
+const logoutMock = vi.hoisted(() => vi.fn());
+vi.mock('../../auth/session', () => ({ logout: logoutMock }));
+
+const messageMock = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock('antd', async (orig) => ({ ...(await orig<typeof import('antd')>()), message: messageMock }));
 
 const navigateMock = vi.hoisted(() => vi.fn());
 vi.mock('react-router-dom', async (orig) => ({
@@ -481,18 +481,13 @@ describe('LeftSideMenu', () => {
     });
   });
 
-  describe('OIDC logout', () => {
+  describe('Logout through the backend', () => {
     beforeEach(() => {
-      storageMock.get.mockReset().mockReturnValue({ token: 't', user: 'u', type: 'oidc' });
       storageMock.remove.mockReset();
       storageMock.clear.mockReset();
-      oidcMock.isOidcEnabled.mockReset().mockReturnValue(true);
-      oidcMock.logout.mockReset();
-      navigateMock.mockReset();
-    });
-
-    afterEach(() => {
-      oidcMock.isOidcEnabled.mockReturnValue(false);
+      logoutMock.mockReset();
+      messageMock.error.mockReset();
+      localStorage.setItem('saas-app-theme', 'light');
     });
 
     async function openLogoutModal() {
@@ -503,49 +498,33 @@ describe('LeftSideMenu', () => {
       return user;
     }
 
-    it('Logout calls oidc logout without clearAll', async () => {
-      oidcMock.logout.mockResolvedValue('redirecting');
+    it('logs out through the backend and follows its address', async () => {
+      logoutMock.mockResolvedValue(undefined);
       const user = await openLogoutModal();
       await user.click(screen.getByRole('button', { name: /^Logout$/ }));
-      await waitFor(() => expect(oidcMock.logout).toHaveBeenCalledWith());
-      expect(storageMock.remove).not.toHaveBeenCalled();
-      await waitFor(() =>
-        expect(screen.queryByText('Do you really want to logout?')).not.toBeVisible(),
-      );
-      expect(navigateMock).not.toHaveBeenCalledWith('/login');
-    });
-
-    it('Logout navigates to /login when the result is local', async () => {
-      oidcMock.logout.mockResolvedValue('local');
-      const user = await openLogoutModal();
-      await user.click(screen.getByRole('button', { name: /^Logout$/ }));
-      await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/login'));
+      await waitFor(() => expect(logoutMock).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(screen.queryByText('Do you really want to logout?')).not.toBeVisible());
+      expect(storageMock.clear).not.toHaveBeenCalled();
+      expect(localStorage.getItem('saas-app-theme')).toBe('light');
     });
 
-    it('Logout and clear calls oidc logout with clearAll', async () => {
-      oidcMock.logout.mockResolvedValue('local');
+    it('"log out and clear data" also clears local storage', async () => {
+      logoutMock.mockResolvedValue(undefined);
       const user = await openLogoutModal();
       await user.click(screen.getByRole('button', { name: /Logout and Clear Data/ }));
-      await waitFor(() => expect(oidcMock.logout).toHaveBeenCalledWith({ clearAll: true }));
-      await waitFor(() => expect(screen.queryByText('Do you really want to logout?')).not.toBeVisible());
+      await waitFor(() => expect(storageMock.clear).toHaveBeenCalled());
+      expect(logoutMock).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem('saas-app-theme')).toBeNull();
     });
 
-    it('Logout and clear navigates to /login when the result is local', async () => {
-      oidcMock.logout.mockResolvedValue('local');
+    it('says so and stays signed in when logging out fails', async () => {
+      logoutMock.mockRejectedValue(new Error('503'));
       const user = await openLogoutModal();
       await user.click(screen.getByRole('button', { name: /Logout and Clear Data/ }));
-      await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/login'));
-    });
-
-    it('Logout and clear does not navigate when the result is redirecting', async () => {
-      oidcMock.logout.mockResolvedValue('redirecting');
-      const user = await openLogoutModal();
-      await user.click(screen.getByRole('button', { name: /Logout and Clear Data/ }));
-      await waitFor(() => expect(oidcMock.logout).toHaveBeenCalledWith({ clearAll: true }));
-      await waitFor(() => expect(screen.queryByText('Do you really want to logout?')).not.toBeVisible());
-      expect(navigateMock).not.toHaveBeenCalledWith('/login');
+      await waitFor(() => expect(messageMock.error).toHaveBeenCalledTimes(1));
+      expect(messageMock.error.mock.calls[0][0]).toMatch(/still signed in/);
+      expect(storageMock.clear).not.toHaveBeenCalled();
+      expect(localStorage.getItem('saas-app-theme')).toBe('light');
     });
   });
 });
-

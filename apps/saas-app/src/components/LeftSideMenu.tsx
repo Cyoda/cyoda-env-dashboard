@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Layout, Menu, Modal, Button, Tooltip, Switch } from 'antd';
+import { Layout, Menu, Modal, Button, Tooltip, Switch, message } from 'antd';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   DatabaseOutlined,
@@ -23,7 +23,7 @@ import type { MenuProps } from 'antd';
 import { HelperStorage, HelperFeatureFlags } from '@cyoda/http-api-react';
 import { AppLogo } from '@cyoda/ui-lib-react';
 import { useThemeStore } from '../stores/themeStore';
-import { isOidcEnabled, logout as oidcLogout } from '../auth/oidcClient';
+import { logout } from '../auth/session';
 import './LeftSideMenu.scss';
 
 const { Sider } = Layout;
@@ -48,31 +48,25 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed, onCollaps
     setLogoutModalVisible(true);
   };
 
-  const isOidcSession = () => isOidcEnabled() && helperStorage.get('auth')?.type === 'oidc';
-
-  const handleLogout = async () => {
+  // Local data goes only after the backend confirmed the logout; if it did not,
+  // the person is still signed in and keeps everything.
+  const endSession = async (clearData: boolean) => {
     setLogoutModalVisible(false);
-    if (isOidcSession()) {
-      if ((await oidcLogout()) === 'local') navigate('/login');
+    try {
+      await logout();
+    } catch {
+      message.error("Logging out didn't work, so you are still signed in. Please try again.");
       return;
     }
-    // Logout without clearing data
-    helperStorage.remove('auth');
-    navigate('/login');
+    if (clearData) {
+      helperStorage.clear();
+      localStorage.clear(); // Also clear non-prefixed items
+    }
   };
 
-  const handleLogoutAndClear = async () => {
-    setLogoutModalVisible(false);
-    if (isOidcSession()) {
-      // oidcLogout reads the id_token first, then clears all storage.
-      if ((await oidcLogout({ clearAll: true })) === 'local') navigate('/login');
-      return;
-    }
-    // Logout and clear all data
-    helperStorage.clear();
-    localStorage.clear(); // Also clear non-prefixed items
-    navigate('/login');
-  };
+  const handleLogout = () => endSession(false);
+
+  const handleLogoutAndClear = () => endSession(true);
 
   const handleLogoutCancel = () => {
     // Just close the modal without any action

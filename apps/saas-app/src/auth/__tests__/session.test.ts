@@ -1,40 +1,82 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { isValidSession, purgeLegacyAuth0Cache } from '../session';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { queryClient } from '../../queryClient';
 
-const setAuth = (auth: object) => localStorage.setItem('cyoda_auth', JSON.stringify(auth));
+const suppress = vi.hoisted(() => vi.fn());
+vi.mock('@cyoda/http-api-react', () => ({ suppressLoginRedirect: suppress }));
 
-describe('isValidSession', () => {
-  beforeEach(() => localStorage.clear());
+import { fetchSession, logout, safeReturnTo, startLogin, SESSION_QUERY_KEY } from '../session';
 
-  it('is false without a stored session or token', () => {
-    expect(isValidSession()).toBe(false);
-    setAuth({ user: 'u', type: 'oidc' });
-    expect(isValidSession()).toBe(false);
+const assign = vi.fn();
+const originalLocation = window.location;
+const fetchMock = vi.fn();
+
+function answer(status: number, body: unknown) {
+  fetchMock.mockResolvedValueOnce({ ok: status >= 200 && status < 300, status, json: async () => body });
+}
+
+describe('session', () => {
+  beforeEach(() => {
+    assign.mockReset();
+    fetchMock.mockReset();
+    suppress.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+    Object.defineProperty(window, 'location', { value: { assign }, writable: true });
+  });
+  afterEach(() => {
+    Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
+    vi.unstubAllGlobals();
   });
 
-  it.each(['standard', 'oidc', undefined])('accepts type %s', (type) => {
-    setAuth({ token: 't', user: 'u', type });
-    expect(isValidSession()).toBe(true);
+  it('fetches /auth/session without the /api base', async () => {
+    const info = { environmentName: 'sandbox', provider: { displayName: 'Zitadel' } };
+    answer(200, info);
+    await expect(fetchSession()).resolves.toEqual(info);
+    expect(fetchMock.mock.calls[0][0]).toBe('/auth/session');
   });
 
-  it('removes a legacy auth0 session and treats it as invalid', () => {
-    setAuth({ token: 't', user: 'u', type: 'auth0' });
-    expect(isValidSession()).toBe(false);
-    expect(localStorage.getItem('cyoda_auth')).toBeNull();
+  it('rejects when the dashboard does not answer 200', async () => {
+    answer(502, {});
+    await expect(fetchSession()).rejects.toThrow();
   });
-});
 
-describe('purgeLegacyAuth0Cache', () => {
-  beforeEach(() => localStorage.clear());
+  it('starts sign-in with a full page navigation, with and without returnTo', () => {
+    startLogin('/instances?x=1&y=2');
+    expect(assign).toHaveBeenLastCalledWith('/auth/login?returnTo=%2Finstances%3Fx%3D1%26y%3D2');
+    startLogin();
+    expect(assign).toHaveBeenLastCalledWith('/auth/login');
+  });
 
-  it('removes only @@auth0spajs@@ keys', () => {
-    localStorage.setItem('@@auth0spajs@@::client::aud::openid', '{"refresh_token":"x"}');
-    localStorage.setItem('@@auth0spajs@@::client::@@user@@', '{}');
-    localStorage.setItem('cyoda_auth', '{"token":"t"}');
-    localStorage.setItem('oidc.user:http://idp:abc', '{}');
+  it('logs out with POST and no body, drops the cached session, then follows the address', async () => {
+    queryClient.setQueryData(SESSION_QUERY_KEY, { environmentName: 'x' });
+    answer(200, { endSessionUrl: 'https://idp.example/logout?client_id=c' });
+    await logout();
+    expect(fetchMock).toHaveBeenCalledWith('/auth/logout', expect.objectContaining({ method: 'POST' }));
+    expect(fetchMock.mock.calls[0][1].body).toBeUndefined();
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toBeUndefined();
+    expect(suppress).toHaveBeenCalled();
+    expect(assign).toHaveBeenCalledWith('https://idp.example/logout?client_id=c');
+  });
 
-    purgeLegacyAuth0Cache();
+  it('does not navigate or drop the session when the backend does not confirm', async () => {
+    queryClient.setQueryData(SESSION_QUERY_KEY, { environmentName: 'x' });
+    answer(503, {});
+    await expect(logout()).rejects.toThrow();
+    expect(assign).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toBeDefined();
+  });
 
-    expect(Object.keys(localStorage).sort()).toEqual(['cyoda_auth', 'oidc.user:http://idp:abc']);
+  it.each([
+    ['/workflows', '/workflows'],
+    ['/instances?x=1#h', '/instances?x=1#h'],
+    ['//evil.example', undefined],
+    ['/\\evil.example', undefined],
+    ['/a\\b', undefined],
+    ['/\t/evil.example', undefined],
+    ['https://evil.example', undefined],
+    ['workflows', undefined],
+    ['', undefined],
+    [null, undefined],
+  ])('safeReturnTo(%j)', (input, expected) => {
+    expect(safeReturnTo(input as string | null)).toBe(expected);
   });
 });

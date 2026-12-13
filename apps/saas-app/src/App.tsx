@@ -1,23 +1,13 @@
 import React, { Suspense, useEffect } from 'react';
 import { BrowserRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider, Spin, theme as antdTheme, App as AntdApp } from 'antd';
 import type { ThemeConfig } from 'antd';
 import { AppRoutes } from './routes';
 import { ErrorBoundary } from '@cyoda/ui-lib-react';
 import { useThemeStore } from './stores/themeStore';
+import { queryClient } from './queryClient';
 import './App.scss';
-
-// Create a client
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      refetchOnWindowFocus: false,
-      retry: 1,
-      staleTime: 5 * 60 * 1000, // 5 minutes
-    },
-  },
-});
 
 // Ant Design theme configuration - CYODA AI Assistant Theme
 const getDarkTheme = (): ThemeConfig => ({
@@ -297,8 +287,8 @@ const ThemedApp: React.FC = () => {
 /**
  * Main App Component
  *
- * OIDC login is handled by src/auth (oidc-client-ts singleton + /oidc/callback
- * route); no provider component is needed at the top level.
+ * Sign-in is owned by the dashboard backend (src/auth/session.ts); the browser
+ * only holds its HttpOnly session cookie.
  */
 function App() {
   return (

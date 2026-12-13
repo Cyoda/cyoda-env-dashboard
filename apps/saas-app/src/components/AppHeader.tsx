@@ -3,6 +3,7 @@ import { Layout } from 'antd';
 import { EntityTypeSwitch, type EntityType, AppLogo } from '@cyoda/ui-lib-react';
 import { useGlobalUiSettingsStore } from '@cyoda/http-api-react';
 import { useLocation } from 'react-router-dom';
+import { useSession } from '../auth/useSession';
 import { LiveUpdateToggle, ProxyModeToggle, useClusterStats, useAppStore } from '@cyoda/processing-manager-react';
 import './AppHeader.scss';
 
@@ -10,6 +11,7 @@ const { Header } = Layout;
 
 export const AppHeader: React.FC = () => {
   const { entityType, setEntityType } = useGlobalUiSettingsStore();
+  const { session } = useSession();
   const location = useLocation();
   const { data, refetch } = useClusterStats();
   const liveUpdate = useAppStore((state: any) => state.liveUpdate);
@@ -65,6 +67,13 @@ export const AppHeader: React.FC = () => {
         </div>
 
         <div className="header-right">
+          {session?.person && (
+            <div className="session-info">
+              <span className="environment-name">{session.environmentName}</span>
+              <span className="delimiter">|</span>
+              <span className="person-name">{session.person.displayName}</span>
+            </div>
+          )}
           {showProcessingFeatures && (
             <div className="processing-features">
               <div className="consistency-time">
