@@ -121,6 +121,9 @@ the forms providers commonly use. If either setting is empty the backend refuses
 **What the person sees.** The login page has one button, named by configuration. Refusals go to that page
 with one of three plain messages: not authorized, provider unavailable, or sign-in failed. Detail goes to
 the log only. The page header shows the environment name, so nobody mistakes production for a sandbox.
+After "not authorized" the person is still signed in at the provider, so the login button then asks the provider
+for a fresh sign-in (`prompt=login`, part of OpenID Connect). Otherwise the wrong account would be refused again
+without a question.
 
 ## 8. Sessions
 
