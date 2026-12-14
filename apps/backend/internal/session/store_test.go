@@ -377,6 +377,178 @@ func TestOutageAsksTheProviderOncePer15Seconds(t *testing.T) {
 	wantSession(t, s, cookie, p.check)
 }
 
+func TestHangingProviderBlocksNobodyElse(t *testing.T) {
+	db := testkit.Postgres(t)
+	c := newClock()
+	s := openStore(t, db, c)
+	type dueSession struct {
+		cookie string
+		want   error // nil: a session
+	}
+	var due []dueSession
+	for range 6 {
+		due = append(due, dueSession{signIn(t, s, "r"), ErrUnknown}) // two intervals old below
+	}
+	c.at(5 * time.Minute)
+	for range 6 {
+		due = append(due, dueSession{signIn(t, s, "r"), nil})
+	}
+	c.at(9 * time.Minute)
+	notDue := signIn(t, s, "r")
+	c.at(10 * time.Minute)
+
+	var asked atomic.Int64
+	hang := make(chan struct{})
+	letGo := sync.OnceFunc(func() { close(hang) })
+	defer letGo() // a failed test must not hang
+	answered := make(chan struct{}, len(due))
+	for _, d := range due {
+		go func() {
+			defer func() { answered <- struct{}{} }()
+			got, err := s.Current(t.Context(), d.cookie, func(context.Context, string, string) (Verdict, string) {
+				asked.Add(1)
+				<-hang
+				return Unknown, ""
+			})
+			if !errors.Is(err, d.want) || (got != nil) != (d.want == nil) {
+				t.Errorf("due session: %v, %v; want error %v", got, err, d.want)
+			}
+		}()
+	}
+	for began := time.Now(); asked.Load() < 3 && time.Since(began) < 5*time.Second; {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond) // lets more checks start, if they can
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, err := s.Current(ctx, notDue, mustNotCheck(t)); err != nil {
+		t.Errorf("session that is not due: %v", err)
+	}
+	ctx, cancel = context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := s.Ping(ctx); err != nil {
+		t.Errorf("Ping: %v", err)
+	}
+
+	// All but the three that are being checked get their answer while the provider hangs.
+	timeout := time.After(3 * time.Second)
+	n := 0
+	for ; n < len(due)-3; n++ {
+		select {
+		case <-answered:
+			continue
+		case <-timeout:
+			t.Errorf("only %d due sessions were answered while the provider hangs, want %d", n, len(due)-3)
+		}
+		break
+	}
+	letGo()
+	for ; n < len(due); n++ {
+		<-answered
+	}
+	if asked.Load() != 3 {
+		t.Errorf("the provider was asked %d times, want 3", asked.Load())
+	}
+	var untouched int
+	if err := connect(t, db).QueryRow(t.Context(), `SELECT count(*) FROM dashboard_session
+		WHERE last_seen_at = created_at AND checked_at = created_at AND recheck_at = created_at + interval '5 minutes'`).Scan(&untouched); err != nil {
+		t.Fatal(err)
+	}
+	if untouched != len(due)-3 {
+		t.Errorf("%d rows are as they were, want those of the %d sessions without a check", untouched, len(due)-3)
+	}
+}
+
+func TestParallelRequestsWithoutASlotWaitTogether(t *testing.T) {
+	c := newClock()
+	s := openStore(t, testkit.Postgres(t), c)
+	cookie := signIn(t, s, "r")
+	c.at(5 * time.Minute)
+	for range maxRechecks {
+		s.slots <- struct{}{}
+	}
+	began := time.Now()
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Go(func() {
+			if _, err := s.Current(t.Context(), cookie, mustNotCheck(t)); err != nil {
+				t.Errorf("Current: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if took := time.Since(began); took < slotWait || took > 3*slotWait {
+		t.Errorf("answered after %v, want about %v", took, slotWait)
+	}
+}
+
+func TestRequestWithoutASlotSeesTheRefusalItWaitedFor(t *testing.T) {
+	c := newClock()
+	s := openStore(t, testkit.Postgres(t), c)
+	cookie := signIn(t, s, "r")
+	c.at(5 * time.Minute)
+	for range maxRechecks - 1 {
+		s.slots <- struct{}{}
+	}
+	waited := make(chan error, 1)
+	wantError(t, s, cookie, func(context.Context, string, string) (Verdict, string) {
+		go func() { s.slots <- struct{}{} }() // first in line for this recheck's slot
+		time.Sleep(100 * time.Millisecond)
+		go func() {
+			_, err := s.Current(t.Context(), cookie, mustNotCheck(t))
+			waited <- err
+		}()
+		time.Sleep(100 * time.Millisecond)
+		return Refused, ""
+	}, ErrEnded)
+	if err := <-waited; !errors.Is(err, ErrNotFound) {
+		t.Errorf("the request that waited got %v, want ErrNotFound", err)
+	}
+}
+
+func TestSlotIsAlwaysReleased(t *testing.T) {
+	db := testkit.Postgres(t)
+	c := newClock()
+	s := openStore(t, db, c)
+	cookie := signIn(t, s, "r")
+	c.at(5 * time.Minute)
+
+	for range maxRechecks + 1 {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("the panic of the check was swallowed")
+				}
+			}()
+			_, _ = s.Current(t.Context(), cookie, func(context.Context, string, string) (Verdict, string) { panic("check") })
+		}()
+	}
+
+	tx, err := connect(t, db).Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), "SELECT 1 FROM dashboard_session FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	for range maxRechecks + 1 {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		_, err := s.Current(ctx, cookie, mustNotCheck(t))
+		cancel()
+		wantPassingError(t, err, context.DeadlineExceeded)
+	}
+	if err := tx.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &provider{}
+	wantSession(t, s, cookie, p.check)
+	if p.calls() != 1 || len(s.slots) != 0 {
+		t.Errorf("asked %d times, %d slots still taken; want 1 and 0", p.calls(), len(s.slots))
+	}
+}
+
 func TestTwoInstancesRefreshOnce(t *testing.T) {
 	db := testkit.Postgres(t)
 	c := newClock()
@@ -498,6 +670,7 @@ func TestRequestsWaitingForOneSessionLeaveThePoolToOthers(t *testing.T) {
 	c := newClock()
 	s := openStore(t, testkit.Postgres(t), c)
 	slow := signIn(t, s, "first")
+	otherDue := signIn(t, s, "first")
 	c.at(4 * time.Minute)
 	other := signIn(t, s, "first")
 	c.at(5 * time.Minute)
@@ -521,6 +694,10 @@ func TestRequestsWaitingForOneSessionLeaveThePoolToOthers(t *testing.T) {
 	defer cancel()
 	if _, err := s.Current(ctx, other, mustNotCheck(t)); err != nil {
 		t.Errorf("another session meanwhile: %v", err)
+	}
+	p := &provider{}
+	if _, err := s.Current(ctx, otherDue, p.check); err != nil || p.calls() != 1 {
+		t.Errorf("another due session meanwhile: %v, the provider was asked %d times, want once", err, p.calls())
 	}
 	close(finish)
 	wg.Wait()
@@ -797,6 +974,8 @@ func TestErrorsNeverHoldTheDatabaseURL(t *testing.T) {
 		"unknown host":             "postgres://dashuser:hunter2@dbhost.invalid/dashdb",
 		"nothing listens":          "postgres://dashuser:hunter2@" + unused + "/dashdb",
 		"wrong password":           "postgres://dashuser:hunter2@" + good.Host + "/dashdb?sslmode=disable",
+		"password as the user":     "postgres://hunter2@" + good.Host + "/dashdb?sslmode=disable",
+		"password as the database": "postgres://" + good.User.String() + "@" + good.Host + "/hunter2?sslmode=disable",
 		"server without TLS":       "postgres://dashuser:hunter2@" + good.Host + "/dashdb?sslmode=require",
 	} {
 		t.Run(name, func(t *testing.T) {

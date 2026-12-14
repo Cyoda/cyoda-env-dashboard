@@ -31,6 +31,10 @@ var (
 
 const (
 	poolSize = 5
+	// A recheck keeps a connection while it asks the provider. Fewer rechecks
+	// than connections, so that a hanging provider holds up nobody else.
+	maxRechecks = 3
+	slotWait    = time.Second
 	// recheckLimit covers a whole recheck: waiting for the row, the check and the commit.
 	recheckLimit = 15 * time.Second
 	retryAfter   = 15 * time.Second // pause after a check without an answer
@@ -78,6 +82,7 @@ type Store struct {
 	now    func() time.Time
 	limit  time.Duration // recheckLimit, shorter in tests
 	locks  locks
+	slots  chan struct{} // holds one element for each recheck under way
 }
 
 // Open connects to the database and creates the table if it is missing.
@@ -92,7 +97,7 @@ func Open(ctx context.Context, databaseURL string, key [32]byte, l Limits, now f
 	if err != nil {
 		return nil, databaseError("open the session database", err)
 	}
-	s := &Store{pool: pool, key: key, limits: l, now: now, limit: recheckLimit}
+	s := &Store{pool: pool, key: key, limits: l, now: now, limit: recheckLimit, slots: make(chan struct{}, maxRechecks)}
 	if err := s.createTable(ctx); err != nil {
 		pool.Close()
 		return nil, databaseError("create the session table", err)
@@ -171,7 +176,8 @@ func (s *Store) Current(ctx context.Context, cookie string, check Check) (*Sessi
 		return nil, err
 	}
 	now := s.now()
-	if s.touchDue(r, now) {
+	// A session that is still due got no slot for its recheck: nothing is written.
+	if !s.due(r) && s.touchDue(r, now) {
 		// A row locked by a recheck is skipped rather than waited for.
 		if _, err := s.pool.Exec(ctx, `UPDATE dashboard_session SET last_seen_at = $2 WHERE id_hash IN (
 			SELECT id_hash FROM dashboard_session WHERE id_hash = $1 AND last_seen_at = $3 FOR UPDATE SKIP LOCKED)`,
@@ -189,18 +195,30 @@ func (s *Store) Current(ctx context.Context, cookie string, check Check) (*Sessi
 // check and stores the outcome. Waiting ends with the request. From the check
 // on nothing does but the time limit, because the provider may already have
 // replaced the refresh token, and losing the new one would sign the person out.
+// When too many other rechecks are under way, it returns the row still due.
 func (s *Store) recheck(ctx context.Context, id sessionID, check Check) (row, error) {
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.limit)
 	defer cancel()
 	deadline, _ := work.Deadline()
 	wait, cancelWait := context.WithDeadline(ctx, deadline)
 	defer cancelWait()
+	// Counted from here, so that parallel requests for one session wait for a
+	// slot together and not one after the other.
+	slotCtx, cancelSlot := context.WithTimeout(wait, slotWait)
+	defer cancelSlot()
 
 	release, err := s.locks.acquire(wait, id)
 	if err != nil {
 		return row{}, databaseError("wait for the session", err)
 	}
 	defer release()
+
+	if !s.takeSlot(slotCtx) {
+		// Looks again, because the recheck this request waited for may have
+		// ended the session.
+		return s.look(wait, s.pool, id, "")
+	}
+	defer func() { <-s.slots }()
 
 	tx, err := s.pool.Begin(wait)
 	if err != nil {
@@ -218,7 +236,7 @@ func (s *Store) recheck(ctx context.Context, id sessionID, check Check) (row, er
 	}
 	// A check cut short could use up the refresh token without giving us the new one.
 	if time.Until(deadline) < s.limit/2 {
-		return row{}, databaseError("recheck: the row was locked for too long", context.DeadlineExceeded)
+		return row{}, databaseError("recheck: too little time left to start the check", context.DeadlineExceeded)
 	}
 
 	// Some time is kept back to store the outcome of a check that uses all of its own.
@@ -258,6 +276,22 @@ func (s *Store) recheck(ctx context.Context, id sessionID, check Check) (row, er
 		return row{}, databaseError("store the recheck", err)
 	}
 	return r, nil
+}
+
+// takeSlot reports whether it got a slot before ctx ended. A free slot is
+// taken even then.
+func (s *Store) takeSlot(ctx context.Context) bool {
+	select {
+	case s.slots <- struct{}{}:
+		return true
+	default:
+	}
+	select {
+	case s.slots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // Delete ends a session and returns whose it was. It waits for a recheck that
@@ -401,13 +435,20 @@ type dbError struct {
 func (e *dbError) Error() string { return e.text }
 func (e *dbError) Unwrap() error { return e.cause }
 
+// sqlState is the part of a database's answer that cannot hold the URL. Its
+// message can: it names the user or the database, and in a mistyped URL the
+// password may stand in their place.
+type sqlState string
+
+func (c sqlState) Error() string { return "SQLSTATE " + string(c) }
+
 // databaseError wraps only causes that cannot hold the URL.
 func databaseError(doing string, err error) error {
 	var answer *pgconn.PgError
 	var dns *net.DNSError
 	switch {
 	case errors.As(err, &answer):
-		return &dbError{doing + ": the database answered SQLSTATE " + answer.Code, answer}
+		return &dbError{doing + ": the database answered " + sqlState(answer.Code).Error(), sqlState(answer.Code)}
 	case errors.Is(err, context.Canceled):
 		return &dbError{doing + ": the request ended", context.Canceled}
 	case errors.Is(err, context.DeadlineExceeded):
