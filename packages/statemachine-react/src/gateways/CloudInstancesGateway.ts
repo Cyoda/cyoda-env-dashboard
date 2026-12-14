@@ -18,6 +18,19 @@ import type {
   InstancesPage,
 } from './InstancesGateway';
 
+/**
+ * A direct search answers with one entity per line (application/x-ndjson).
+ * axios takes the body for JSON, so a single line arrives as an object, and
+ * no line or several as text.
+ */
+function readEntityLines(body: unknown): CyodaCloudEntityEnvelope[] {
+  if (Array.isArray(body)) return body;
+  if (typeof body === 'string') {
+    return body.split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line));
+  }
+  return body ? [body as CyodaCloudEntityEnvelope] : [];
+}
+
 export class CloudInstancesGateway implements InstancesGateway {
   async list(modelRef: ModelRef, opts: {
     pageSize?: number; pageNumber?: number; entityIds?: string[];
@@ -65,11 +78,11 @@ export class CloudInstancesGateway implements InstancesGateway {
     const sparams: Record<string, unknown> = {};
     if (opts.limit !== undefined) sparams.limit = opts.limit;
     if (opts.pointInTime !== undefined) sparams.pointInTime = opts.pointInTime;
-    const response = await axios.post<CyodaCloudEntityEnvelope[]>(
+    const response = await axios.post<unknown>(
       url, criterion,
       Object.keys(sparams).length > 0 ? { params: sparams } : undefined,
     );
-    const envelopes = response.data ?? [];
+    const envelopes = readEntityLines(response.data);
     const items: EntitySummary[] = envelopes.map((env) => ({
       entityId: String(env.meta?.id ?? ''),
       entityName: modelRef.entityName,
