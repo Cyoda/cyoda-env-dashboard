@@ -753,7 +753,7 @@ Compose project `dashboard-<target>`. Service `dashboard`: built from `apps/back
 - Produces: `deploy/local/secrets/demo/` with the three hand-over files, and `fixture.json`:
   `{"provider","providerUrl","cyodaUrl","users":{"ada":{"id","password"},"bob":{"id","password"}},"providerAdmin":{…},"seedClient":{"clientId","clientSecret"},"model":{"name":"DemoOrder","version":1},"entityId"}`
 
-Provider at `http://auth.localtest.me:8091` from both browser and container, through a network alias. cyoda-go 0.9.1 at `http://127.0.0.1:8092`, storage `memory`, tenant `demo`. Both ports are uncommon, so the demo can run beside another local stack. `ada` has the role `dashboard-user`; `bob` does not.
+Provider at `http://auth.localtest.me:8191` from both browser and container, through a network alias. cyoda-go 0.9.1 at `http://127.0.0.1:8192`, storage `memory`, tenant `demo`. Both ports are uncommon, so the demo can run beside another local stack. `ada` has the role `dashboard-user`; `bob` does not.
 
 - [ ] **Step 1: Write the check that must pass** at the end of `setup.sh`: exchange an assertion for `ada` using the hand-over files, list `/api/model/` with the token and find `DemoOrder`; fetch the provider's discovery document and compare its `issuer`. Exit 1 naming the failed check.
 
