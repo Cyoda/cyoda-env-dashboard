@@ -32,9 +32,14 @@ const Login: React.FC = () => {
     return <Navigate to={returnTo ?? '/workflows'} replace />;
   }
 
+  // A refused person is still signed in at the provider, so the same button
+  // would be refused again; ask the provider for a new sign-in instead.
+  const asSomeoneElse = reason === 'not-authorized';
+
   const handleLogin = () => {
     setStarting(true);
-    startLogin(returnTo);
+    if (asSomeoneElse) startLogin(returnTo, true);
+    else startLogin(returnTo);
   };
 
   return (
@@ -84,7 +89,7 @@ const Login: React.FC = () => {
                 loading={starting}
                 onClick={handleLogin}
               >
-                Login with {session.provider.displayName}
+                {asSomeoneElse ? 'Sign in as someone else' : `Login with ${session.provider.displayName}`}
               </Button>
             </>
           )}

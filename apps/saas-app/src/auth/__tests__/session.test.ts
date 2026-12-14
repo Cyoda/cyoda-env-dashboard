@@ -44,6 +44,10 @@ describe('session', () => {
     expect(assign).toHaveBeenLastCalledWith('/auth/login?returnTo=%2Finstances%3Fx%3D1%26y%3D2');
     startLogin();
     expect(assign).toHaveBeenLastCalledWith('/auth/login');
+    startLogin('/x', true);
+    expect(assign).toHaveBeenLastCalledWith('/auth/login?returnTo=%2Fx&fresh=1');
+    startLogin(undefined, true);
+    expect(assign).toHaveBeenLastCalledWith('/auth/login?fresh=1');
   });
 
   it('logs out with POST and no body, drops the cached session, then follows the address', async () => {

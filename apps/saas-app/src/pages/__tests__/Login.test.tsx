@@ -88,6 +88,23 @@ describe('Login page', () => {
     expect(startLogin).toHaveBeenCalledWith('/instances?x=1');
   });
 
+  it('offers to sign in as someone else after a refusal, and keeps returnTo', async () => {
+    renderLogin(`?reason=not-authorized&returnTo=${encodeURIComponent('/instances?x=1')}`);
+    expect(screen.queryByRole('button', { name: 'Login with Zitadel' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in as someone else' }));
+    expect(startLogin).toHaveBeenCalledWith('/instances?x=1', true);
+  });
+
+  it.each(['provider-unavailable', 'sign-in-failed', 'expired', 'nonsense', ''])(
+    'keeps the plain button for reason %j',
+    async (reason) => {
+      renderLogin(reason ? `?reason=${reason}&returnTo=%2Fx` : '?returnTo=%2Fx');
+      expect(screen.queryByRole('button', { name: 'Sign in as someone else' })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Login with Zitadel' }));
+      expect(startLogin).toHaveBeenCalledWith('/x');
+    },
+  );
+
   it.each(['//evil.example', '/\\evil.example', 'https://evil.example', '/%09/x', '/\t/evil.example'])(
     'does not pass on the unsafe returnTo %j',
     async (returnTo) => {

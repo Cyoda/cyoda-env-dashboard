@@ -34,9 +34,12 @@ export function safeReturnTo(value: string | null | undefined): string | undefin
   return hasControlCharacter ? undefined : value;
 }
 
-export function startLogin(returnTo?: string): void {
-  const query = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : '';
-  window.location.assign(`/auth/login${query}`);
+export function startLogin(returnTo?: string, fresh = false): void {
+  const params = new URLSearchParams();
+  if (returnTo) params.set('returnTo', returnTo);
+  if (fresh) params.set('fresh', '1');
+  const query = params.toString();
+  window.location.assign(`/auth/login${query ? `?${query}` : ''}`);
 }
 
 /**

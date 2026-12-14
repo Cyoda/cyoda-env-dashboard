@@ -43,7 +43,9 @@ func (s *server) authRoutes() http.Handler {
 
 // login sends the browser to the provider.
 func (s *server) login(w http.ResponseWriter, r *http.Request) {
-	target, attempt, err := s.Provider.Begin(r.Context(), returnPath(r.URL.Query().Get("returnTo")))
+	// Only fresh=1 asks the provider to sign in again; no other value of prompt can come from outside.
+	q := r.URL.Query()
+	target, attempt, err := s.Provider.Begin(r.Context(), returnPath(q.Get("returnTo")), q.Get("fresh") == "1")
 	if err != nil {
 		s.refuse(w, r, err)
 		return

@@ -258,7 +258,7 @@ type Attempt struct {
 }
 
 // Begin returns the address to send the browser to and the attempt to remember.
-func (p *Provider) Begin(ctx context.Context, returnTo string) (string, Attempt, error) {
+func (p *Provider) Begin(ctx context.Context, returnTo string, fresh bool) (string, Attempt, error) {
 	d, err := p.discover(ctx)
 	if err != nil {
 		return "", Attempt{}, err
@@ -269,7 +269,11 @@ func (p *Provider) Begin(ctx context.Context, returnTo string) (string, Attempt,
 		return "", Attempt{}, fmt.Errorf("random source: %w", err)
 	}
 	a := Attempt{State: state, Nonce: nonce, Verifier: oauth2.GenerateVerifier(), ReturnTo: returnTo, Expires: time.Now().Add(attemptLifetime)}
-	u := d.oauth.AuthCodeURL(a.State, oauth2.S256ChallengeOption(a.Verifier), oauth2.SetAuthURLParam("nonce", a.Nonce))
+	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(a.Verifier), oauth2.SetAuthURLParam("nonce", a.Nonce)}
+	if fresh {
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", "login"))
+	}
+	u := d.oauth.AuthCodeURL(a.State, opts...)
 	return u, a, nil
 }
 

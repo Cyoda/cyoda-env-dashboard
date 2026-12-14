@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,11 +66,11 @@ func assertClean(t *testing.T, err error, extra ...string) {
 
 func TestBegin(t *testing.T) {
 	p, _, _ := setup(t)
-	u1, a1, err := p.Begin(context.Background(), "/entities")
+	u1, a1, err := p.Begin(context.Background(), "/entities", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	u2, a2, err := p.Begin(context.Background(), "/")
+	u2, a2, err := p.Begin(context.Background(), "/", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +102,7 @@ func TestBegin(t *testing.T) {
 // walk plays the browser: authorization endpoint, then the callback values.
 func walk(t *testing.T, p *Provider, returnTo string) (Attempt, string) {
 	t.Helper()
-	authURL, a, err := p.Begin(context.Background(), returnTo)
+	authURL, a, err := p.Begin(context.Background(), returnTo, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -490,7 +491,7 @@ func TestRecheck(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			p, tp, l := setup(t)
 			rt := tp.NewRefreshToken()
-			if _, _, err := p.Begin(ctx, "/"); err != nil { // discovery happens while the provider is still up
+			if _, _, err := p.Begin(ctx, "/", false); err != nil { // discovery happens while the provider is still up
 				t.Fatal(err)
 			}
 			tp.TokenStatus, tp.TokenError = c.status, c.code
@@ -541,14 +542,14 @@ func TestProviderDownAtStart(t *testing.T) {
 	tp := testkit.NewProvider(t)
 	tp.Down = true
 	p := New(newConfig(t, tp), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if _, _, err := p.Begin(context.Background(), "/"); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := p.Begin(context.Background(), "/", false); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
 	if got := p.EndSessionURL(context.Background()); got != "" {
 		t.Fatalf("end-session URL while down = %q", got)
 	}
 	tp.Down = false
-	if _, _, err := p.Begin(context.Background(), "/"); err != nil {
+	if _, _, err := p.Begin(context.Background(), "/", false); err != nil {
 		t.Fatalf("after the provider came up: %v", err)
 	}
 }
@@ -564,7 +565,7 @@ func TestProviderNeverStarted(t *testing.T) {
 	c := newConfig(t, tp)
 	c.OIDC.Issuer = "http://" + addr
 	p := New(c, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if _, _, err := p.Begin(context.Background(), "/"); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := p.Begin(context.Background(), "/", false); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -574,7 +575,7 @@ func TestIssuerMismatchIsUnavailable(t *testing.T) {
 	c := newConfig(t, tp)
 	c.OIDC.Issuer = tp.URL + "/"
 	p := New(c, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if _, _, err := p.Begin(context.Background(), "/"); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := p.Begin(context.Background(), "/", false); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -606,12 +607,12 @@ func TestDiscoveryWaitEndsWithTheRequest(t *testing.T) {
 	short, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, _, err := p.Begin(short, "/") // this caller starts the discovery
+	_, _, err := p.Begin(short, "/", false) // this caller starts the discovery
 	if !errors.Is(err, ErrUnavailable) || time.Since(start) > 400*time.Millisecond {
 		t.Fatalf("err = %v after %v", err, time.Since(start))
 	}
 	// A caller arriving during the run shares it instead of starting another.
-	if _, _, err := p.Begin(context.Background(), "/"); err != nil {
+	if _, _, err := p.Begin(context.Background(), "/", false); err != nil {
 		t.Fatal(err)
 	}
 	if tp.DiscoveryCalls != 1 {
@@ -619,7 +620,7 @@ func TestDiscoveryWaitEndsWithTheRequest(t *testing.T) {
 	}
 	cancelled, stop := context.WithCancel(context.Background())
 	stop()
-	if _, _, err := p.Begin(cancelled, "/"); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := p.Begin(cancelled, "/", false); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("an ended request went on: %v", err)
 	}
 }
@@ -702,4 +703,21 @@ func TestRotatedTokenSurvivesAnOutageAfterTheRefresh(t *testing.T) {
 			t.Fatalf("next = %q, err = %v", next, err)
 		}
 	})
+}
+
+func TestBeginPrompt(t *testing.T) {
+	p, _, _ := setup(t)
+	for _, tc := range []struct {
+		fresh bool
+		want  []string
+	}{{false, nil}, {true, []string{"login"}}} {
+		u, _, err := p.Begin(context.Background(), "/x", tc.fresh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, _ := url.Parse(u)
+		if got := q.Query()["prompt"]; !slices.Equal(got, tc.want) {
+			t.Errorf("fresh=%v: prompt = %q, want %q", tc.fresh, got, tc.want)
+		}
+	}
 }

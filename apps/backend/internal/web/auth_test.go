@@ -10,6 +10,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -922,6 +923,37 @@ func TestEvents(t *testing.T) {
 	for _, secret := range []string{"private detail", "Alice A", cookie, q.Get("state"), "rt-", "at-"} {
 		if strings.Contains(log, secret) {
 			t.Errorf("the log holds %q", secret)
+		}
+	}
+}
+
+func TestLoginFresh(t *testing.T) {
+	s := newStack(t)
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{"fresh=1&returnTo=%2Fx", []string{"login"}},
+		{"returnTo=%2Fx", nil},
+		{"fresh=0&returnTo=%2Fx", nil},
+		{"fresh=true&returnTo=%2Fx", nil},
+		{"fresh=&returnTo=%2Fx", nil},
+		{"fresh=2&returnTo=%2Fx", nil},
+		{"prompt=none&returnTo=%2Fx", nil},
+		{"fresh=1&prompt=none&returnTo=%2Fx", []string{"login"}},
+	} {
+		b := s.browser()
+		login := b.get("/auth/login?" + tc.query)
+		if login.StatusCode != 303 {
+			t.Fatalf("%s: %d", tc.query, login.StatusCode)
+		}
+		u, _ := url.Parse(login.Header.Get("Location"))
+		if got := u.Query()["prompt"]; !slices.Equal(got, tc.want) {
+			t.Errorf("%s: prompt = %q, want %q", tc.query, got, tc.want)
+		}
+		back := b.get(login.Header.Get("Location"))
+		if a := b.get(back.Header.Get("Location")); a.Header.Get("Location") != "/x" {
+			t.Errorf("%s: returned to %q, want /x", tc.query, a.Header.Get("Location"))
 		}
 	}
 }
