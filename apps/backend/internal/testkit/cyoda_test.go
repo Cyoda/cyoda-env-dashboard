@@ -55,21 +55,27 @@ func TestCyodaDataCalls(t *testing.T) {
 	if res, _ := do(t, "GET", c.URL+"/api/entity/x", "", "", "Authorization", tok); res.StatusCode != 401 {
 		t.Fatalf("token without Bearer prefix: %d", res.StatusCode)
 	}
-	if len(c.Calls()) != 0 {
-		t.Fatal("a refused call is not recorded")
+	refused := c.Calls()
+	if len(refused) != 3 {
+		t.Fatalf("want 3 refused calls, got %d", len(refused))
+	}
+	for _, r := range refused {
+		if !r.Refused || r.Subject != "" {
+			t.Fatalf("wrong record of a refused call: %+v", r)
+		}
 	}
 
 	res, _ := do(t, "POST", c.URL+"/api/entity/a%2Fb?x=1&y=%20", tok, "payload")
 	if res.StatusCode != http.StatusTeapot {
 		t.Fatalf("handler not reached: %d", res.StatusCode)
 	}
-	calls := c.Calls()
+	calls := c.Calls()[3:]
 	if len(calls) != 1 {
 		t.Fatalf("want 1 call, got %d", len(calls))
 	}
 	got := calls[0]
 	if got.Method != "POST" || got.Path != "/api/entity/a%2Fb" || got.Query != "x=1&y=%20" ||
-		string(got.Body) != "payload" || got.Subject != "alice" || got.Header.Get("Authorization") != "Bearer "+tok {
+		string(got.Body) != "payload" || got.Subject != "alice" || got.Refused || got.Header.Get("Authorization") != "Bearer "+tok {
 		t.Fatalf("wrong record: %+v", got)
 	}
 

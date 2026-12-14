@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/Cyoda/cyoda-env-dashboard/apps/backend/internal/config"
+	"github.com/Cyoda/cyoda-env-dashboard/apps/backend/internal/cyoda"
 	"github.com/Cyoda/cyoda-env-dashboard/apps/backend/internal/session"
 	"github.com/Cyoda/cyoda-env-dashboard/apps/backend/internal/signin"
 )
@@ -21,6 +23,7 @@ type Deps struct {
 	Ready    func(context.Context) error
 	Provider *signin.Provider
 	Sessions *session.Store
+	Cyoda    *cyoda.Proxy
 }
 
 type server struct{ Deps }
@@ -40,11 +43,40 @@ func New(d Deps) http.Handler {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
-	// These prefixes belong to the backend; an unknown path must never fall through to index.html.
-	mux.HandleFunc("/api/", notFound)
+	// /auth/ and /api/ belong to the backend; an unknown path must never fall through to index.html.
 	mux.Handle("/auth/", s.authRoutes())
 	mux.Handle("/", staticHandler(d.Config.WebDir))
-	return around(mux)
+	api := s.api()
+	return around(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Not a route of mux, which answers a path with "//" or ".." with a
+		// redirect before any guard has seen it.
+		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+			api.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
+}
+
+// api passes the calls on the allow-list on to cyoda-go. The list comes last,
+// so that it does not show without a session.
+func (s *server) api() http.Handler {
+	guarded := sameOrigin(s.Config.PublicURL.String(), s.signedIn(func(w http.ResponseWriter, r *http.Request, person *session.Session) {
+		// Without the literal prefix nothing is cut, and no route matches.
+		m, ok := cyoda.Allowed(r.Method, strings.TrimPrefix(r.URL.EscapedPath(), "/api"))
+		if !ok {
+			notFound(w, r)
+			return
+		}
+		status := s.Cyoda.Serve(w, r, person.Sub, m)
+		if m.Write {
+			s.writeEvent(r, person.Sub, m, status)
+		}
+	}))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		guarded.ServeHTTP(w, r)
+	})
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) {

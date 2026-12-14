@@ -18,12 +18,13 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Cyoda/cyoda-env-dashboard/apps/backend/internal/config"
+	"github.com/Cyoda/cyoda-env-dashboard/apps/backend/internal/cyoda"
 	"github.com/Cyoda/cyoda-env-dashboard/apps/backend/internal/session"
 	"github.com/Cyoda/cyoda-env-dashboard/apps/backend/internal/signin"
 	"github.com/Cyoda/cyoda-env-dashboard/apps/backend/internal/testkit"
 )
 
-// stack is a running dashboard with a fake provider and a real database.
+// stack is a running dashboard with a fake provider, a fake cyoda-go and a real database.
 // /probe answers the signed-in person's sub from behind the guard.
 type stack struct {
 	t        *testing.T
@@ -31,6 +32,7 @@ type stack struct {
 	handler  http.Handler
 	srv      *httptest.Server
 	provider *testkit.Provider
+	cyoda    *testkit.Cyoda
 	cfg      *config.Config
 	store    *session.Store
 	clock    *clock
@@ -96,7 +98,7 @@ func newStack(t *testing.T) *stack { return startStack(t, "http") }
 
 func startStack(t *testing.T, scheme string) *stack {
 	t.Helper()
-	s := &stack{t: t, provider: testkit.NewProvider(t), clock: &clock{}, log: &logBuffer{}, db: testkit.Postgres(t)}
+	s := &stack{t: t, provider: testkit.NewProvider(t), cyoda: testkit.NewCyoda(t), clock: &clock{}, log: &logBuffer{}, db: testkit.Postgres(t)}
 	s.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }))
 	host := s.srv.Listener.Addr().String()
 	if scheme == "http" {
@@ -120,16 +122,32 @@ func startStack(t *testing.T, scheme string) *stack {
 	t.Cleanup(s.store.Close)
 
 	log := slog.New(slog.NewJSONHandler(s.log, nil))
+	cyodaURL, err := url.Parse(s.cyoda.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := cyoda.NewTokens(cyoda.TokensConfig{
+		BaseURL: cyodaURL, Tenant: testkit.CyodaTenant, Issuer: testkit.CyodaIssuer, CredentialsFile: s.cyoda.CredentialsFile, Log: log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	deps := Deps{
 		Config: s.cfg, Log: log, Ready: s.store.Ping,
 		Provider: signin.New(s.cfg, log), Sessions: s.store,
+		Cyoda: cyoda.NewProxy(cyodaURL.JoinPath("api"), tokens, time.Minute),
 	}
-	mux := http.NewServeMux()
-	mux.Handle("/", New(deps))
-	mux.Handle("/probe", around((&server{deps}).signedIn(func(w http.ResponseWriter, _ *http.Request, p *session.Session) {
+	probe := around((&server{deps}).signedIn(func(w http.ResponseWriter, _ *http.Request, p *session.Session) {
 		_, _ = io.WriteString(w, p.Sub)
-	})))
-	s.handler = mux
+	}))
+	dashboard := New(deps)
+	s.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/probe" {
+			probe.ServeHTTP(w, r)
+			return
+		}
+		dashboard.ServeHTTP(w, r)
+	})
 	if scheme == "https" {
 		s.srv.StartTLS()
 	} else {

@@ -84,9 +84,10 @@ func TestStaticFiles(t *testing.T) {
 
 func TestUnknownBackendPathsAreProblems(t *testing.T) {
 	h := newTestHandler(t, nil)
-	for _, p := range []string{"/api/nothing", "/auth/nothing"} {
+	// Without a session the allow-list of /api/ does not show.
+	for p, status := range map[string]int{"/api/nothing": 401, "/auth/nothing": 404} {
 		rec := do(h, "GET", p)
-		if rec.Code != 404 || strings.Contains(rec.Body.String(), "INDEX") {
+		if rec.Code != status || strings.Contains(rec.Body.String(), "INDEX") {
 			t.Fatalf("GET %s: %d %q", p, rec.Code, rec.Body.String())
 		}
 		if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
@@ -96,7 +97,7 @@ func TestUnknownBackendPathsAreProblems(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		if body["status"] != float64(404) || body["code"] == "" || body["detail"] == "" ||
+		if body["status"] != float64(status) || body["code"] == "" || body["detail"] == "" ||
 			body["title"] == "" || body["requestId"] != rec.Header().Get("X-Request-Id") {
 			t.Errorf("problem body: %v", body)
 		}

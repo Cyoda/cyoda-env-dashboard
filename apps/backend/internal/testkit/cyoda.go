@@ -48,6 +48,7 @@ type Call struct {
 	Header  http.Header
 	Body    []byte
 	Subject string // the person the bearer token was issued for
+	Refused bool   // answered 401 without the handler: the token is missing or unknown
 }
 
 // Cyoda is a fake cyoda-go. It verifies assertions as cyoda-go does, issues
@@ -166,7 +167,7 @@ func (c *Cyoda) Handle(h http.Handler) {
 	c.handler = h
 }
 
-// Calls returns the data requests received so far.
+// Calls returns the data requests received so far, refused ones included.
 func (c *Cyoda) Calls() []Call {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -196,21 +197,23 @@ func (c *Cyoda) data(w http.ResponseWriter, r *http.Request) {
 	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	c.mu.Lock()
 	sub, known := c.tokens[token]
-	known = known && bearer
 	h := c.handler
 	c.mu.Unlock()
-	if !known || token == "" {
-		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
-		return
+	if known = known && bearer; !known {
+		sub = ""
 	}
 	body, _ := io.ReadAll(r.Body)
 	r.Body = io.NopCloser(strings.NewReader(string(body)))
 	c.mu.Lock()
 	c.calls = append(c.calls, Call{
 		Method: r.Method, Path: r.URL.EscapedPath(), Query: r.URL.RawQuery,
-		Header: r.Header.Clone(), Body: body, Subject: sub,
+		Header: r.Header.Clone(), Body: body, Subject: sub, Refused: !known,
 	})
 	c.mu.Unlock()
+	if !known {
+		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		return
+	}
 	if h == nil {
 		http.NotFound(w, r)
 		return
