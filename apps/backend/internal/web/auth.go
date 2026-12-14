@@ -25,8 +25,6 @@ const (
 	attemptPurpose      = "sign-in attempt"
 	// Browsers drop a cookie whose name and value exceed 4096 bytes.
 	maxAttemptCookie = 4000
-	// Long enough to wait for a recheck of the same session, which takes up to 15 seconds.
-	deleteLimit = 20 * time.Second
 )
 
 func (s *server) authRoutes() http.Handler {
@@ -80,6 +78,10 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	person, err := s.Provider.Finish(r.Context(), attempt, q.Get("code"))
+	if errors.Is(err, signin.ErrNotAuthorized) {
+		s.refuse(w, r, err, slog.String("person", person.Sub))
+		return
+	}
 	if err != nil {
 		s.refuse(w, r, err)
 		return
@@ -96,12 +98,14 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setCookie(w, sessionCookieName, cookie, 0)
 	s.event(r, "signed_in", slog.String("person", person.Sub))
-	http.Redirect(w, r, attempt.ReturnTo, http.StatusSeeOther)
+	// Not http.Redirect: it rewrites the path, and only the path as it is was checked.
+	w.Header().Set("Location", attempt.ReturnTo)
+	w.WriteHeader(http.StatusSeeOther)
 }
 
 // refuse sends the browser to the login page with one of three plain reasons.
-// The exact one goes to the log only.
-func (s *server) refuse(w http.ResponseWriter, r *http.Request, err error) {
+// The exact one goes to the log only, with whatever else is known.
+func (s *server) refuse(w http.ResponseWriter, r *http.Request, err error, known ...slog.Attr) {
 	reason := "sign-in-failed"
 	switch {
 	case errors.Is(err, signin.ErrNotAuthorized):
@@ -109,7 +113,7 @@ func (s *server) refuse(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, signin.ErrUnavailable):
 		reason = "provider-unavailable"
 	}
-	s.event(r, "sign_in_refused", slog.String("reason", err.Error()))
+	s.event(r, "sign_in_refused", append(known, slog.String("reason", err.Error()))...)
 	http.Redirect(w, r, "/login?reason="+reason, http.StatusSeeOther)
 }
 
@@ -165,11 +169,10 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 // deleteSession goes on when the browser drops the request: whoever closes the
-// page right after signing out must not leave a live session behind.
+// page right after signing out must not leave a live session behind. The store
+// has a limit of its own.
 func (s *server) deleteSession(r *http.Request, cookie string) (sub string, err error) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), deleteLimit)
-	defer cancel()
-	return s.Sessions.Delete(ctx, cookie)
+	return s.Sessions.Delete(context.WithoutCancel(r.Context()), cookie)
 }
 
 func (s *server) sealAttempt(a signin.Attempt) (string, error) {
@@ -230,12 +233,14 @@ func (s *server) sessionCookie(r *http.Request) string {
 	return c.Value
 }
 
-// returnPath returns raw if it leads to a page of the dashboard, else "/".
-// Control characters and "\" are refused wherever they stand: browsers drop
-// tabs and newlines and read "\" as "/", so "/\t/host" leads to another host.
+// returnPath returns raw without its fragment if it leads to a page of the
+// dashboard, else "/". Only characters that can stand in an address are
+// accepted, and no "\": browsers drop tabs and newlines and read "\" as "/", so
+// "/\t/host" leads to another host.
 func returnPath(raw string) string {
+	raw, _, _ = strings.Cut(raw, "#")
 	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") ||
-		strings.ContainsFunc(raw, func(c rune) bool { return c < 0x20 || c == 0x7f || c == '\\' }) {
+		strings.ContainsFunc(raw, func(c rune) bool { return c <= 0x20 || c >= 0x7f || c == '\\' }) {
 		return "/"
 	}
 	u, err := url.Parse(raw)

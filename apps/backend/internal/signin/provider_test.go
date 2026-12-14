@@ -248,7 +248,11 @@ func TestFinish(t *testing.T) {
 			if !errors.Is(err, c.want) {
 				t.Fatalf("err = %v, want %v", err, c.want)
 			}
-			if person != (Person{}) {
+			wantPerson := Person{}
+			if c.want == ErrNotAuthorized {
+				wantPerson.Sub = "alice" // named for the log, and nothing else
+			}
+			if person != wantPerson {
 				t.Fatalf("person returned with an error: %+v", person)
 			}
 			assertClean(t, err, code)

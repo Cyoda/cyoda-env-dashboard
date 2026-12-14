@@ -276,7 +276,9 @@ func (p *Provider) Begin(ctx context.Context, returnTo string) (string, Attempt,
 // Person is who signed in. RefreshToken is empty when the provider issued none.
 type Person struct{ Sub, DisplayName, RefreshToken string }
 
-// Finish exchanges the code and checks the ID token and the access claim.
+// Finish exchanges the code and checks the ID token and the access claim. With
+// ErrNotAuthorized it returns a Person too, of whom only Sub is set: the
+// provider vouched for them, so the log can say who was turned away.
 func (p *Provider) Finish(ctx context.Context, a Attempt, code string) (Person, error) {
 	if !time.Now().Before(a.Expires) {
 		return Person{}, refused("sign-in attempt expired")
@@ -304,7 +306,7 @@ func (p *Provider) Finish(ctx context.Context, a Attempt, code string) (Person, 
 		return Person{}, refused("ID token nonce does not match")
 	}
 	if !Admits(claims, p.cfg.Access.Claim, p.cfg.Access.Value) {
-		return Person{}, notAuthorized("access claim missing from the ID token")
+		return Person{Sub: sub}, notAuthorized("access claim missing from the ID token")
 	}
 	return Person{Sub: sub, DisplayName: displayName(claims, sub), RefreshToken: tok.RefreshToken}, nil
 }

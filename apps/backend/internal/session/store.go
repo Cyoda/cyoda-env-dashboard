@@ -37,9 +37,15 @@ const (
 	slotWait    = time.Second
 	// recheckLimit covers a whole recheck: waiting for the row, the check and the commit.
 	recheckLimit = 15 * time.Second
-	retryAfter   = 15 * time.Second // pause after a check without an answer
-	touchEvery   = time.Minute
-	schemaLock   = 0x64617368626f6172 // any fixed number; "dashboar"
+	// statementLimit covers connecting, and a statement outside a recheck with
+	// its wait for a connection. A database that hangs would otherwise keep
+	// requests, and with them the few connections, for as long as it likes.
+	statementLimit = 5 * time.Second
+	// deleteLimit is longer than a recheck, which Delete waits for.
+	deleteLimit = 20 * time.Second
+	retryAfter  = 15 * time.Second // pause after a check without an answer
+	touchEvery  = time.Minute
+	schemaLock  = 0x64617368626f6172 // any fixed number; "dashboar"
 )
 
 const schema = `CREATE TABLE IF NOT EXISTS dashboard_session (
@@ -93,6 +99,7 @@ func Open(ctx context.Context, databaseURL string, key [32]byte, l Limits, now f
 		return nil, errors.New("the database URL is not valid")
 	}
 	cfg.MaxConns = poolSize
+	cfg.ConnConfig.ConnectTimeout = statementLimit
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, databaseError("open the session database", err)
@@ -120,6 +127,8 @@ func (s *Store) createTable(ctx context.Context) error {
 func (s *Store) Close() { s.pool.Close() }
 
 func (s *Store) Ping(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, statementLimit)
+	defer cancel()
 	if err := s.pool.Ping(ctx); err != nil {
 		return databaseError("ping the session database", err)
 	}
@@ -140,12 +149,12 @@ func (s *Store) Create(ctx context.Context, sub, displayName, refreshToken strin
 	}
 	now := s.now()
 	// Rows in use elsewhere are skipped: the next sign-in gets them.
-	if _, err := s.pool.Exec(ctx, `DELETE FROM dashboard_session WHERE id_hash IN (
+	if err := s.write(ctx, `DELETE FROM dashboard_session WHERE id_hash IN (
 		SELECT id_hash FROM dashboard_session WHERE last_seen_at <= $1 OR created_at <= $2 FOR UPDATE SKIP LOCKED)`,
 		now.Add(-s.limits.Idle), now.Add(-s.limits.Max)); err != nil {
 		return "", databaseError("remove expired sessions", err)
 	}
-	if _, err := s.pool.Exec(ctx, `INSERT INTO dashboard_session
+	if err := s.write(ctx, `INSERT INTO dashboard_session
 		(id_hash, sub, display_name, refresh_token, created_at, last_seen_at, checked_at, recheck_at)
 		VALUES ($1, $2, $3, $4, $5, $5, $5, $6)`,
 		id[:], sub, displayName, sealed, now, now.Add(s.limits.Recheck)); err != nil {
@@ -162,13 +171,13 @@ func (s *Store) Current(ctx context.Context, cookie string, check Check) (*Sessi
 	if !ok {
 		return nil, ErrNotFound
 	}
-	r, err := s.look(ctx, s.pool, id, "")
+	r, err := s.read(ctx, id)
 	if err == nil && s.due(r) {
 		r, err = s.recheck(ctx, id, check)
 	}
 	if errors.Is(err, errSeal) {
-		if _, err := s.delete(ctx, s.pool, id); err != nil {
-			return nil, err
+		if err := s.write(ctx, "DELETE FROM dashboard_session WHERE id_hash = $1", id[:]); err != nil {
+			return nil, databaseError("delete the session", err)
 		}
 		return nil, ErrNotFound
 	}
@@ -179,7 +188,7 @@ func (s *Store) Current(ctx context.Context, cookie string, check Check) (*Sessi
 	// A session that is still due got no slot for its recheck: nothing is written.
 	if !s.due(r) && s.touchDue(r, now) {
 		// A row locked by a recheck is skipped rather than waited for.
-		if _, err := s.pool.Exec(ctx, `UPDATE dashboard_session SET last_seen_at = $2 WHERE id_hash IN (
+		if err := s.write(ctx, `UPDATE dashboard_session SET last_seen_at = $2 WHERE id_hash IN (
 			SELECT id_hash FROM dashboard_session WHERE id_hash = $1 AND last_seen_at = $3 FOR UPDATE SKIP LOCKED)`,
 			id[:], now, r.lastSeen); err != nil {
 			return nil, databaseError("update the session", err)
@@ -216,7 +225,7 @@ func (s *Store) recheck(ctx context.Context, id sessionID, check Check) (row, er
 	if !s.takeSlot(slotCtx) {
 		// Looks again, because the recheck this request waited for may have
 		// ended the session.
-		return s.look(wait, s.pool, id, "")
+		return s.read(wait, id)
 	}
 	defer func() { <-s.slots }()
 
@@ -295,12 +304,15 @@ func (s *Store) takeSlot(ctx context.Context) bool {
 }
 
 // Delete ends a session and returns whose it was. It waits for a recheck that
-// is under way, so that the recheck cannot bring the session back.
+// is under way, so that the recheck cannot bring the session back, and gives up
+// after 20 seconds.
 func (s *Store) Delete(ctx context.Context, cookie string) (sub string, err error) {
 	id, ok := parseCookie(cookie)
 	if !ok {
 		return "", ErrNotFound
 	}
+	ctx, cancel := context.WithTimeout(ctx, deleteLimit)
+	defer cancel()
 	release, err := s.locks.acquire(ctx, id)
 	if err != nil {
 		return "", databaseError("wait for the session", err)
@@ -337,6 +349,21 @@ func (s *Store) due(r row) bool { return !s.now().Before(r.recheck) }
 // idle limit of a few minutes or less needs.
 func (s *Store) touchDue(r row, now time.Time) bool {
 	return now.Sub(r.lastSeen) >= min(touchEvery, s.limits.Idle/4)
+}
+
+// write runs one statement outside a recheck.
+func (s *Store) write(ctx context.Context, sql string, args ...any) error {
+	ctx, cancel := context.WithTimeout(ctx, statementLimit)
+	defer cancel()
+	_, err := s.pool.Exec(ctx, sql, args...)
+	return err
+}
+
+// read looks at a session outside a recheck.
+func (s *Store) read(ctx context.Context, id sessionID) (row, error) {
+	ctx, cancel := context.WithTimeout(ctx, statementLimit)
+	defer cancel()
+	return s.look(ctx, s.pool, id, "")
 }
 
 // look reads a session. It answers ErrNotFound if there is none or it is over,

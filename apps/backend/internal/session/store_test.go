@@ -997,3 +997,89 @@ func TestErrorsNeverHoldTheDatabaseURL(t *testing.T) {
 		})
 	}
 }
+
+// A database that keeps its connections open but stops answering.
+func TestHangingDatabase(t *testing.T) {
+	t.Parallel()
+	proxy := testkit.NewProxy(t, testkit.Postgres(t))
+	s := openStore(t, proxy.URL, newClock())
+	cookie := signIn(t, s, "r1")
+
+	proxy.Stall()
+	ctx, cancel := context.WithTimeout(t.Context(), 9*time.Second)
+	defer cancel()
+	calls := map[string]func() error{
+		"Create": func() error { _, err := s.Create(ctx, "bob", "Bob", "r2"); return err },
+		"Ping":   func() error { return s.Ping(ctx) },
+	}
+	// More than there are connections, so that some wait for one.
+	for i := range 2 * poolSize {
+		calls[fmt.Sprint("Current ", i)] = func() error { _, err := s.Current(ctx, cookie, mustNotCheck(t)); return err }
+	}
+	var wg sync.WaitGroup
+	start := time.Now()
+	for name, call := range calls {
+		wg.Go(func() {
+			err := call()
+			if d := time.Since(start); d > 6*time.Second {
+				t.Errorf("%s returned after %v", name, d)
+			}
+			if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrNotFound) {
+				t.Errorf("%s: %v, want out of time", name, err)
+			}
+		})
+	}
+	wg.Wait()
+
+	proxy.Resume()
+	wantSession(t, s, cookie, mustNotCheck(t))
+	signIn(t, s, "r3")
+	if err := s.Ping(t.Context()); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestConnectingGivesUp(t *testing.T) {
+	t.Parallel()
+	proxy := testkit.NewProxy(t, testkit.Postgres(t))
+	proxy.Stall()
+	ctx, cancel := context.WithTimeout(t.Context(), 9*time.Second)
+	defer cancel()
+	start := time.Now()
+	s, err := Open(ctx, proxy.URL, testKey, testLimits, newClock().now)
+	if err == nil {
+		s.Close()
+		t.Fatal("connected to a database that does not answer")
+	}
+	if d := time.Since(start); d > 6*time.Second {
+		t.Errorf("gave up after %v", d)
+	}
+}
+
+// Another instance may hold the row for a whole recheck.
+func TestDeleteWaitsLongerThanAPlainStatement(t *testing.T) {
+	t.Parallel()
+	databaseURL := testkit.Postgres(t)
+	s := openStore(t, databaseURL, newClock())
+	cookie := signIn(t, s, "r1")
+	conn := connect(t, databaseURL)
+	tx, err := conn.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), "SELECT 1 FROM dashboard_session FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan error, 1)
+	time.AfterFunc(statementLimit+time.Second, func() { released <- tx.Commit(context.Background()) })
+	sub, err := s.Delete(t.Context(), cookie)
+	if err != nil || sub != "alice" {
+		t.Errorf("Delete = %q, %v", sub, err)
+	}
+	if err := <-released; err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, conn); n != 0 {
+		t.Errorf("%d sessions left", n)
+	}
+}

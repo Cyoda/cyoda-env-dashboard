@@ -36,6 +36,7 @@ type stack struct {
 	clock    *clock
 	log      *logBuffer
 	db       string
+	proxy    *testkit.Proxy // between the store and db
 }
 
 type clock struct {
@@ -102,6 +103,7 @@ func startStack(t *testing.T, scheme string) *stack {
 		host = strings.Replace(host, "127.0.0.1", "localhost", 1)
 	}
 	s.url = scheme + "://" + host
+	s.proxy = testkit.NewProxy(t, s.db)
 
 	s.cfg = &config.Config{EnvironmentName: "sandbox", WebDir: t.TempDir(), PublicURL: &url.URL{Scheme: scheme, Host: host}}
 	s.cfg.OIDC.Issuer, s.cfg.OIDC.ClientID, s.cfg.OIDC.ClientSecret = s.provider.URL, testkit.ClientID, testkit.ClientSecret
@@ -110,7 +112,7 @@ func startStack(t *testing.T, scheme string) *stack {
 	s.cfg.Session.Key = [32]byte{1, 2, 3}
 
 	var err error
-	s.store, err = session.Open(context.Background(), s.db, s.cfg.Session.Key,
+	s.store, err = session.Open(context.Background(), s.proxy.URL, s.cfg.Session.Key,
 		session.Limits{Idle: 30 * time.Minute, Max: 8 * time.Hour, Recheck: 5 * time.Minute}, s.clock.now)
 	if err != nil {
 		t.Fatal(err)
@@ -149,14 +151,24 @@ func (s *stack) rows() int {
 	return n
 }
 
-// refuseDeletes makes the database fail every removal of a session.
+// refuseDeletes makes every removal of a session fail at the commit.
 func (s *stack) refuseDeletes() {
+	s.t.Helper()
+	s.exec(`CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+		CREATE CONSTRAINT TRIGGER refuse AFTER DELETE ON dashboard_session
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse()`)
+}
+
+func (s *stack) allowDeletes() {
+	s.t.Helper()
+	s.exec("DROP TRIGGER refuse ON dashboard_session")
+}
+
+func (s *stack) exec(sql string) {
 	s.t.Helper()
 	conn := s.connect()
 	defer conn.Close(context.Background())
-	if _, err := conn.Exec(context.Background(), `
-		CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
-		CREATE TRIGGER refuse BEFORE DELETE ON dashboard_session FOR EACH ROW EXECUTE FUNCTION refuse()`); err != nil {
+	if _, err := conn.Exec(context.Background(), sql); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -182,7 +194,7 @@ func (s *stack) browser() *browser {
 		s.t.Fatal(err)
 	}
 	return &browser{s: s, client: &http.Client{
-		Jar: jar, Transport: s.srv.Client().Transport,
+		Jar: jar, Transport: s.srv.Client().Transport, Timeout: 10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 }
@@ -390,7 +402,10 @@ func TestSecureCookieOnHTTPS(t *testing.T) {
 func TestReturnPath(t *testing.T) {
 	for in, want := range map[string]string{
 		"/instances?x=1":           "/instances?x=1",
-		"/instances/?x=/auth/a#b":  "/instances/?x=/auth/a#b",
+		"/instances/?x=/auth/a#b":  "/instances/?x=/auth/a",
+		"/login#x":                 "/",
+		"/a b":                     "/",
+		"/\u00e4":                  "/",
 		"/authors":                 "/authors",
 		"/":                        "/",
 		"":                         "/",
@@ -427,6 +442,13 @@ func TestReturnPath(t *testing.T) {
 	for in, want := range map[string]string{
 		"/instances?x=1": "/instances?x=1",
 		"//evil.example": "/",
+		// The browser must get exactly the path that was checked.
+		"/instances?x=a/../b":              "/instances?x=a/../b",
+		"/x//y/":                           "/x//y/",
+		"/x#/../../auth/login?returnTo=/y": "/x",
+		"/x#/../../api/entity":             "/x",
+		"/x#/../../login":                  "/x",
+		"/x#a//b":                          "/x",
 		// Too long for a cookie: the sign-in works, the path is given up.
 		"/x?" + strings.Repeat("&", 3000): "/",
 	} {
@@ -555,8 +577,17 @@ func TestCallbackRefusals(t *testing.T) {
 			if n := len(b.loginCookies()); n != 0 && name != "unknown state" {
 				t.Errorf("%d used attempt cookies left", n)
 			}
-			if n := len(s.log.events(t, "sign_in_refused")); n != 1 {
-				t.Errorf("%d sign_in_refused events, want 1", n)
+			events := s.log.events(t, "sign_in_refused")
+			if len(events) != 1 {
+				t.Fatalf("%d sign_in_refused events, want 1", len(events))
+			}
+			person, named := events[0]["person"]
+			if c.want == notAuthorized {
+				if person != "bob" || s.rows() != 0 {
+					t.Errorf("person %v, %d sessions; want bob and none", person, s.rows())
+				}
+			} else if named {
+				t.Errorf("the event names %v", person)
 			}
 		})
 	}
@@ -721,6 +752,39 @@ func TestSessionAnswersWithoutPerson(t *testing.T) {
 		s.store.Close()
 		check(t, b, true)
 	})
+	t.Run("database hangs", func(t *testing.T) {
+		s := newStack(t)
+		b := s.browser()
+		b.signIn()
+		s.proxy.Stall()
+		start := time.Now()
+		check(t, b, true)
+		if d := time.Since(start); d > 6*time.Second {
+			t.Errorf("answered after %v", d)
+		}
+		s.proxy.Resume()
+		if b.person() != "alice" {
+			t.Error("not signed in once the database answers")
+		}
+	})
+}
+
+func TestSessionEndedIsLoggedWhenItHasEnded(t *testing.T) {
+	s := newStack(t)
+	b := s.browser()
+	b.signIn()
+	s.provider.Claims = map[string]any{"sub": "alice"}
+	s.clock.advance(6 * time.Minute)
+	s.refuseDeletes()
+	wantProblem(t, b.get("/probe"), 503, "session_unavailable")
+	if n := len(s.log.events(t, "session_ended")); n != 0 || s.rows() != 1 {
+		t.Errorf("%d session_ended events and %d sessions, want 0 and 1", n, s.rows())
+	}
+	s.allowDeletes()
+	wantProblem(t, b.get("/probe"), 401, "access_ended")
+	if n := len(s.log.events(t, "session_ended")); n != 1 || s.rows() != 0 {
+		t.Errorf("%d session_ended events and %d sessions, want 1 and 0", n, s.rows())
+	}
 }
 
 func TestEvents(t *testing.T) {
@@ -761,7 +825,7 @@ func TestEvents(t *testing.T) {
 	}
 
 	b.get(b.begin("/"))
-	if e := one("sign_in_refused"); e["reason"] != "not authorized: access claim missing from the ID token" {
+	if e := one("sign_in_refused"); e["person"] != "alice" || e["reason"] != "not authorized: access claim missing from the ID token" {
 		t.Errorf("sign_in_refused: %v", e)
 	}
 

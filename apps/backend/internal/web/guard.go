@@ -41,19 +41,24 @@ func (s *server) signedIn(next func(http.ResponseWriter, *http.Request, *session
 // finds no session must not: a sign-in in another tab may have replaced the
 // session meanwhile, and the removal would hit the new cookie of the same name.
 func (s *server) current(w http.ResponseWriter, r *http.Request) (*session.Session, error) {
-	person, err := s.Sessions.Current(r.Context(), s.sessionCookie(r), s.check(r))
+	var ended refusal
+	person, err := s.Sessions.Current(r.Context(), s.sessionCookie(r), s.check(r, &ended))
 	switch {
 	case err == nil, errors.Is(err, session.ErrNotFound), errors.Is(err, session.ErrUnknown):
 	case errors.Is(err, session.ErrEnded):
 		s.setCookie(w, sessionCookieName, "", -1)
+		s.event(r, "session_ended", slog.String("person", ended.sub), slog.String("reason", ended.reason))
 	case r.Context().Err() == nil: // a request the browser dropped is no fault
 		s.Log.Error("the session cannot be read", "requestId", requestID(r), "err", err)
 	}
 	return person, err
 }
 
-// check asks the provider whether the person still has access.
-func (s *server) check(r *http.Request) session.Check {
+type refusal struct{ sub, reason string }
+
+// check asks the provider whether the person still has access. It only notes a
+// refusal: the session has not ended before the store has deleted it.
+func (s *server) check(r *http.Request, noted *refusal) session.Check {
 	return func(ctx context.Context, sub, refreshToken string) (session.Verdict, string) {
 		renewed, err := s.Provider.Recheck(ctx, sub, refreshToken)
 		switch {
@@ -63,7 +68,7 @@ func (s *server) check(r *http.Request) session.Check {
 			s.Log.Warn("access cannot be rechecked", "requestId", requestID(r), "person", sub, "err", err)
 			return session.Unknown, renewed
 		}
-		s.event(r, "session_ended", slog.String("person", sub), slog.String("reason", err.Error()))
+		*noted = refusal{sub, err.Error()}
 		return session.Refused, ""
 	}
 }
