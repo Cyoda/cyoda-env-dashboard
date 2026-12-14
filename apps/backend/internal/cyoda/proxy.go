@@ -27,6 +27,9 @@ const (
 	// for continueWait where something in between swallows the 100.
 	expectAbove  = 64 << 10
 	continueWait = time.Second // then the body is sent unasked
+	// answerRoom is how long after the limit of a call the browser's connection
+	// stays usable, so that the answer about the limit still gets out.
+	answerRoom = 5 * time.Second
 	// statusBrowserGone is what nginx logs when nobody waits for the answer any more.
 	statusBrowserGone = 499
 )
@@ -88,18 +91,32 @@ func newTransport(newConnections bool) *http.Transport {
 //
 // An answer that breaks off after its headers is cut, so that it does not look
 // complete; if w has no way to do so, Serve panics with http.ErrAbortHandler.
+//
+// The browser gets at least a status, after a panic too. If a connection it has
+// used before closes without one, it takes the connection for a dead one and
+// sends the request again, even a write that has run.
 func (p *Proxy) Serve(w http.ResponseWriter, r *http.Request, sub string, m Match, status *int) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx, cancel := context.WithTimeout(r.Context(), p.timeout)
 	defer cancel()
 
-	c := &call{Proxy: p, ctx: ctx, browser: r.Context(), w: w, sub: sub, status: status}
+	c := &call{Proxy: p, ctx: ctx, browser: r.Context(), w: w, conn: http.NewResponseController(w), sub: sub, status: status}
+	defer c.finish()
+
+	// These replace the server's own limits, which began before the session was
+	// checked. The end of a read limit would look like the browser going away.
+	end, _ := ctx.Deadline()
+	_ = c.conn.SetReadDeadline(end.Add(answerRoom))
+	_ = c.conn.SetWriteDeadline(end.Add(answerRoom))
+
 	if r.Method != http.MethodGet {
+		_ = c.conn.SetReadDeadline(end)
 		var err error
-		if c.body, err = readBody(ctx, w, r); err != nil {
+		if c.body, err = readBody(w, r); err != nil {
 			c.fail(w, r, err)
 			return
 		}
+		_ = c.conn.SetReadDeadline(end.Add(answerRoom))
 	}
 
 	// The body is sent by RoundTrip, once for each try.
@@ -127,17 +144,11 @@ func (p *Proxy) address(m Match, browser *url.URL) *url.URL {
 }
 
 // readBody reads the whole body, so that it can be sent twice.
-func readBody(ctx context.Context, w http.ResponseWriter, r *http.Request) ([]byte, error) {
-	conn := http.NewResponseController(w)
-	if end, ok := ctx.Deadline(); ok {
-		_ = conn.SetReadDeadline(end)
-	}
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	var tooLarge *http.MaxBytesError
 	switch {
 	case err == nil:
-		// Left in place, it would look like the browser going away.
-		_ = conn.SetReadDeadline(time.Time{})
 		return body, nil
 	case errors.As(err, &tooLarge):
 		return nil, errTooLarge
@@ -159,6 +170,8 @@ type call struct {
 	ctx     context.Context // ends with the time limit, or with browser
 	browser context.Context // ends when the browser goes away
 	w       http.ResponseWriter
+	conn    *http.ResponseController // of w
+	begun   bool                     // the status has been written to w
 	sub     string
 	body    []byte
 	status  *int        // see Serve
@@ -215,15 +228,31 @@ func (c *call) accept(res *http.Response) (*http.Response, error) {
 		res.Body.Close()
 		return nil, fmt.Errorf("%w: unexpected status %d", ErrUnreachable, res.StatusCode)
 	}
-	// From here on the limit also ends the wait for a browser that does not read.
-	if end, ok := c.ctx.Deadline(); ok {
-		_ = http.NewResponseController(c.w).SetWriteDeadline(end)
-	}
 	*c.status, c.answer = res.StatusCode, &answerBody{ReadCloser: res.Body}
 	return &http.Response{
 		StatusCode: res.StatusCode, Header: pick(res.Header, answerHeaders),
 		Body: c.answer, ContentLength: res.ContentLength,
 	}, nil
+}
+
+// answerWriter is what the ReverseProxy writes cyoda-go's answer to.
+type answerWriter struct {
+	http.ResponseWriter
+	call *call
+}
+
+func (w answerWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// WriteHeader sends the headers at once. They would otherwise wait for the body
+// and be lost if the answer is cut. From then on the limit also ends the wait
+// for a browser that does not read.
+func (w answerWriter) WriteHeader(status int) {
+	w.ResponseWriter.WriteHeader(status)
+	w.call.begun = true
+	_ = w.call.conn.Flush()
+	if end, ok := w.call.ctx.Deadline(); ok {
+		_ = w.call.conn.SetWriteDeadline(end)
+	}
 }
 
 // answerBody remembers why the answer ended early.
@@ -254,23 +283,39 @@ func (c *call) forward(in *http.Request, rp *httputil.ReverseProxy) {
 		if c.browser.Err() == nil && c.answer.err != nil { // else the browser did not take it
 			c.log("the answer of cyoda-go broke off", transportError(c.answer.err))
 		}
-		cut(c.w)
+		c.cut()
 	}()
-	rp.ServeHTTP(c.w, in)
+	rp.ServeHTTP(answerWriter{c.w, c}, in)
 }
 
 // cut makes sure that the browser sees the answer as incomplete: with a
 // deadline in the past, net/http can't write the end of it and closes the
 // connection.
-func cut(w http.ResponseWriter) {
-	err := http.NewResponseController(w).SetWriteDeadline(time.Unix(1, 0))
+func (c *call) cut() {
+	err := c.conn.SetWriteDeadline(time.Unix(1, 0))
 	if errors.Is(err, http.ErrNotSupported) { // any other error means that it is closed already
 		panic(http.ErrAbortHandler)
 	}
 }
 
+// finish makes sure that a status is sent, whatever happens after Serve. After
+// a panic the answer has no length and net/http does not write its end, so the
+// browser sees that it is broken.
+func (c *call) finish() {
+	if c.begun && c.answer != nil {
+		// answerWriter has sent the headers. The end of the answer waits until
+		// the caller has logged the call.
+		return
+	}
+	if !c.begun {
+		c.w.Header().Del("Content-Length") // cyoda-go's, perhaps
+		c.w.WriteHeader(http.StatusInternalServerError)
+	}
+	_ = c.conn.Flush()
+}
+
 // fail answers a call that got no answer from cyoda-go.
-func (c *call) fail(w http.ResponseWriter, _ *http.Request, err error) {
+func (c *call) fail(_ http.ResponseWriter, _ *http.Request, err error) {
 	const unsure = " If you were changing something, check whether it happened before you try again."
 	switch {
 	case errors.Is(err, errTooLarge):
@@ -279,8 +324,8 @@ func (c *call) fail(w http.ResponseWriter, _ *http.Request, err error) {
 	case errors.Is(err, errSlowUpload): // net/http has ended the browser's context too
 		c.problem(http.StatusGatewayTimeout, "cyoda_timeout", "The request took too long to send. Nothing was changed.")
 	case errors.Is(err, errBrowserGone) || !c.settled && c.browser.Err() != nil:
-		*c.status = statusBrowserGone
-		w.WriteHeader(statusBrowserGone)
+		*c.status, c.begun = statusBrowserGone, true
+		c.w.WriteHeader(statusBrowserGone)
 		return
 	case !c.settled && c.ctx.Err() != nil:
 		c.problem(http.StatusGatewayTimeout, "cyoda_timeout", "cyoda did not answer in time."+unsure)
@@ -298,7 +343,7 @@ func (c *call) log(msg string, err error) {
 
 // problem writes the same document as package web, which imports this one.
 func (c *call) problem(status int, code, detail string) {
-	*c.status = status
+	*c.status, c.begun = status, true
 	c.w.Header().Set("Content-Type", "application/problem+json")
 	c.w.WriteHeader(status)
 	_ = json.NewEncoder(c.w).Encode(map[string]any{

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -28,16 +29,21 @@ type front struct {
 	logs     *logBuf
 	url      string
 	statuses chan int
+
+	// Set by options only, before the server starts.
+	wrap  func(http.ResponseWriter) http.ResponseWriter
+	after func() // runs after Serve
+	base  context.Context
 }
 
-func newFront(t *testing.T, timeout time.Duration, h http.HandlerFunc) *front {
+func newFront(t *testing.T, timeout time.Duration, h http.HandlerFunc, options ...func(*front)) *front {
 	t.Helper()
 	c := testkit.NewCyoda(t)
 	c.Handle(h)
-	return frontFor(t, c, c.URL+"/api", timeout)
+	return frontFor(t, c, c.URL+"/api", timeout, options...)
 }
 
-func frontFor(t *testing.T, c *testkit.Cyoda, base string, timeout time.Duration) *front {
+func frontFor(t *testing.T, c *testkit.Cyoda, base string, timeout time.Duration, options ...func(*front)) *front {
 	t.Helper()
 	tokens, logs := newTokens(t, c, newClock())
 	u, err := url.Parse(base)
@@ -46,7 +52,11 @@ func frontFor(t *testing.T, c *testkit.Cyoda, base string, timeout time.Duration
 	}
 	p := NewProxy(u, tokens, timeout)
 	f := &front{t: t, cyoda: c, logs: logs, statuses: make(chan int, 100)}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.wrap, f.after, f.base = func(w http.ResponseWriter) http.ResponseWriter { return w }, func() {}, context.Background()
+	for _, o := range options {
+		o(f)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		m, ok := Allowed(r.Method, strings.TrimPrefix(r.URL.EscapedPath(), "/api"))
 		if !ok {
 			t.Errorf("%s %s is not on the list", r.Method, r.URL)
@@ -54,8 +64,15 @@ func frontFor(t *testing.T, c *testkit.Cyoda, base string, timeout time.Duration
 		}
 		var status int
 		defer func() { f.statuses <- status }()
-		p.Serve(w, r, "alice", m, &status)
+		p.Serve(f.wrap(w), r, "alice", m, &status)
+		f.after()
 	}))
+	// The server's own limits start before the session is checked, so they can
+	// end before that of the call.
+	srv.Config.ReadTimeout, srv.Config.WriteTimeout = timeout/2, timeout/2
+	srv.Config.BaseContext = func(net.Listener) context.Context { return f.base }
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0) // the panics some tests cause
+	srv.Start()
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
 	return f
@@ -555,6 +572,157 @@ func TestAnswerBreaksOff(t *testing.T) {
 	f.wantCut("chunked", 200)
 	if logs := f.logs.records(t); len(logs) != 1 {
 		t.Errorf("log: %v", logs)
+	}
+}
+
+// panicsOnce fails the first time the status is written.
+type panicsOnce struct {
+	http.ResponseWriter
+	done bool
+}
+
+func (w *panicsOnce) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *panicsOnce) WriteHeader(status int) {
+	if !w.done {
+		w.done = true
+		panic("boom")
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+// A browser that gets nothing on a connection it has used before takes it for a
+// dead one and sends the request again, even a PUT.
+func TestAWriteIsAlwaysAnswered(t *testing.T) {
+	const limit = 300 * time.Millisecond
+	start := func(w http.ResponseWriter, body string) {
+		w.Header().Set("Content-Length", "10")
+		_, _ = io.WriteString(w, body)
+		w.(http.Flusher).Flush()
+	}
+	stopped, stop := context.WithCancel(context.Background())
+	for name, c := range map[string]struct {
+		cyoda    http.HandlerFunc // answers the write
+		option   func(*front)
+		status   int // the browser's
+		logged   int
+		complete bool
+	}{
+		"cyoda breaks off after its headers": {cyoda: func(w http.ResponseWriter, _ *http.Request) {
+			start(w, "")
+			panic(http.ErrAbortHandler)
+		}, status: 200, logged: 200},
+		"cyoda breaks off within the body": {cyoda: func(w http.ResponseWriter, _ *http.Request) {
+			start(w, "{")
+			panic(http.ErrAbortHandler)
+		}, status: 200, logged: 200},
+		"cyoda stalls after its headers": {cyoda: func(w http.ResponseWriter, r *http.Request) {
+			start(w, "{")
+			<-r.Context().Done()
+		}, status: 200, logged: 200},
+		"cyoda stalls before its headers": {cyoda: func(_ http.ResponseWriter, r *http.Request) {
+			<-r.Context().Done()
+		}, status: 504, logged: 504, complete: true},
+		"a panic before the headers": {cyoda: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(201) },
+			option: func(f *front) {
+				f.wrap = func(w http.ResponseWriter) http.ResponseWriter { return &panicsOnce{ResponseWriter: w} }
+			}, status: 500, logged: 201},
+		"a panic after cyoda's whole answer": {cyoda: func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "{}") },
+			option: func(f *front) { f.after = func() { panic("boom") } }, status: 200, logged: 200},
+		"a panic after a problem answer": {cyoda: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(302) },
+			option: func(f *front) { f.after = func() { panic("boom") } }, status: 502, logged: 502},
+		"the program stops": {cyoda: func(_ http.ResponseWriter, r *http.Request) {
+			stop()
+			<-r.Context().Done()
+		}, option: func(f *front) { f.base = stopped }, status: 499, logged: 499, complete: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			options := []func(*front){}
+			if c.option != nil {
+				options = append(options, func(f *front) {
+					c.option(f)
+					wrap, after, writes := f.wrap, f.after, false
+					// The first request on the connection, a read, goes well.
+					f.wrap = func(w http.ResponseWriter) http.ResponseWriter {
+						if !writes {
+							return w
+						}
+						return wrap(w)
+					}
+					f.after = func() {
+						if writes {
+							after()
+						}
+						writes = true
+					}
+				})
+			}
+			f := newFront(t, limit, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "GET" {
+					_, _ = io.WriteString(w, "[]")
+					return
+				}
+				c.cyoda(w, r)
+			}, options...)
+
+			conn := f.dial("GET /api/model/ HTTP/1.1\r\nHost: x\r\n\r\n")
+			answers := bufio.NewReader(conn)
+			res, err := http.ReadResponse(answers, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b, err := io.ReadAll(res.Body); err != nil || string(b) != "[]" || f.status() != 200 {
+				t.Fatalf("the first request: %q %v", b, err)
+			}
+			_, _ = io.WriteString(conn, "PUT /api/entity/JSON/"+anID+" HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}")
+			res, err = http.ReadResponse(answers, nil)
+			if err != nil {
+				t.Fatalf("the browser gets no status: %v", err)
+			}
+			body, err := io.ReadAll(res.Body)
+			if res.StatusCode != c.status || (err == nil) != c.complete {
+				t.Errorf("%d %q, %v; want %d, complete %v", res.StatusCode, body, err, c.status, c.complete)
+			}
+			if c.status == 504 {
+				wantProblem(t, res, string(body), 504, "cyoda_timeout")
+			}
+			if got := f.status(); got != c.logged {
+				t.Errorf("Serve set %d, want %d", got, c.logged)
+			}
+			if n := len(f.cyoda.Calls()) - 1; n != 1 {
+				t.Errorf("%d writes at cyoda", n)
+			}
+		})
+	}
+}
+
+func TestAnswersKeepTheirLength(t *testing.T) {
+	for name, c := range map[string]struct {
+		status   int
+		header   string // Content-Length
+		body     string
+		length   int64
+		encoding string
+	}{
+		"known":      {200, "3", "abc", 3, ""},
+		"zero":       {200, "0", "", 0, ""},
+		"no content": {204, "", "", 0, ""},
+		"unknown":    {200, "", "abc", -1, "chunked"},
+		"an error":   {409, "3", "abc", 3, ""},
+	} {
+		f := newFront(t, time.Minute, func(w http.ResponseWriter, _ *http.Request) {
+			if c.header != "" {
+				w.Header().Set("Content-Length", c.header)
+			}
+			w.WriteHeader(c.status)
+			w.(http.Flusher).Flush()
+			_, _ = io.WriteString(w, c.body)
+		})
+		res, body := f.send("DELETE", "/entity/"+anID, nil)
+		if res.StatusCode != c.status || body != c.body || res.ContentLength != c.length ||
+			res.Header.Get("Content-Length") != c.header || strings.Join(res.TransferEncoding, ",") != c.encoding {
+			t.Errorf("%s: %d %q, length %d, %v %v", name, res.StatusCode, body, res.ContentLength, res.TransferEncoding, res.Header)
+		}
 	}
 }
 
