@@ -10,16 +10,23 @@ import (
 	"net/http"
 
 	"github.com/Cyoda/cyoda-env-dashboard/apps/backend/internal/config"
+	"github.com/Cyoda/cyoda-env-dashboard/apps/backend/internal/session"
+	"github.com/Cyoda/cyoda-env-dashboard/apps/backend/internal/signin"
 )
 
 // Deps are what the handlers need; later tasks add fields.
 type Deps struct {
-	Config *config.Config
-	Log    *slog.Logger
-	Ready  func(context.Context) error
+	Config   *config.Config
+	Log      *slog.Logger
+	Ready    func(context.Context) error
+	Provider *signin.Provider
+	Sessions *session.Store
 }
 
+type server struct{ Deps }
+
 func New(d Deps) http.Handler {
+	s := &server{d}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -34,23 +41,27 @@ func New(d Deps) http.Handler {
 		w.WriteHeader(http.StatusOK)
 	})
 	// These prefixes belong to the backend; an unknown path must never fall through to index.html.
-	notFound := func(w http.ResponseWriter, r *http.Request) {
-		problem(w, r, http.StatusNotFound, "not_found", "There is nothing at this address.")
-	}
 	mux.HandleFunc("/api/", notFound)
-	mux.HandleFunc("/auth/", notFound)
+	mux.Handle("/auth/", s.authRoutes())
 	mux.Handle("/", staticHandler(d.Config.WebDir))
 	return around(mux)
 }
 
+func notFound(w http.ResponseWriter, r *http.Request) {
+	problem(w, r, http.StatusNotFound, "not_found", "There is nothing at this address.")
+}
+
+type requestIDKey struct{}
+
 func around(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := newRequestID()
 		h := w.Header()
-		h.Set("X-Request-Id", newRequestID())
+		h.Set("X-Request-Id", id)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id)))
 	})
 }
 
@@ -58,6 +69,11 @@ func newRequestID() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+func requestID(r *http.Request) string {
+	id, _ := r.Context().Value(requestIDKey{}).(string)
+	return id
 }
 
 func problem(w http.ResponseWriter, r *http.Request, status int, code, detail string) {

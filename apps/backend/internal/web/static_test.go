@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,7 +35,7 @@ func newTestHandler(t *testing.T, ready func(context.Context) error) http.Handle
 		ready = func(context.Context) error { return nil }
 	}
 	return New(Deps{
-		Config: &config.Config{WebDir: dir},
+		Config: &config.Config{WebDir: dir, PublicURL: &url.URL{Scheme: "http", Host: "localhost:5180"}},
 		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Ready:  ready,
 	})
