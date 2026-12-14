@@ -312,6 +312,7 @@ func TestCookieIsNotInTheDatabase(t *testing.T)   // 32 random bytes base64url; 
 func TestIdleAndMaximum(t *testing.T)             // 29m idle ok, 31m ErrNotFound; used every 20m: ok at 7h50m, ErrNotFound at 8h01m
 func TestRecheckTable(t *testing.T)               // the table above, at 4m59s (no call), 5m, 9m59s Unknown -> session, 10m Unknown -> ErrUnknown, then Allowed -> session
 func TestOutageAsksTheProviderOncePer15Seconds(t *testing.T)
+func TestHangingProviderBlocksNobodyElse(t *testing.T) // 12 due sessions, check hangs: a session that is not due and Ping answer within 1s; due sessions inside the grace interval get their session
 func TestTwoInstancesRefreshOnce(t *testing.T) {
 	// two Stores on one database, 20 concurrent Current calls on one due session, check sleeps 100ms
 	// want: check called exactly once, 20 sessions returned, stored refresh token is the rotated one
@@ -332,6 +333,7 @@ func TestSealRejects(t *testing.T)                        // changed byte, other
 - [ ] **Step 3: Implement**
 
 - Pool of 5 connections. Inside one process, a mutex per session comes before the row lock, so waiting requests do not use up the pool.
+- At most 3 rechecks run at once per instance, with the slot taken before a connection, so that a hanging provider cannot block sign-in, sign-out, readiness and everybody else. A due session that gets no slot within one second is answered as for `Unknown`, with nothing written.
 - The recheck runs on `context.WithoutCancel(ctx)` with a 15-second limit, and its transaction commits on that context.
 - Only `Create` inserts. Every other statement is an `UPDATE` or `DELETE`.
 - `last_seen_at` is written at most once a minute.
