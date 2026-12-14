@@ -1,11 +1,15 @@
 # The dashboard and its session database, next to a stack that already runs.
 # Started by scripts/dashboard.sh, which sets every variable used here; do not
 # call "docker compose" on this file by hand.
+#
+# The dashboard is also on the target's network, so nothing here may answer to
+# a generic name there: the service has an unusual name, and the database is
+# on the private network only, under an alias that contains the target's name.
 
 name: dashboard-${TARGET:-none}
 
 services:
-  dashboard:
+  cyoda-env-dashboard:
     build:
       context: ../..
       dockerfile: apps/backend/Dockerfile
@@ -61,8 +65,11 @@ services:
 
   postgres:
     image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    # Only on the private network, under a name that no target has.
     networks:
-      - private
+      private:
+        aliases:
+          - "dashboard-${TARGET:-none}-sessions-db"
     environment:
       POSTGRES_USER: dashboard
       POSTGRES_DB: dashboard

@@ -54,19 +54,34 @@ known_targets() {
     [ -f "$f" ] || continue
     n=$(basename "$f" .env)
     [ "$n" = example ] && continue
-    valid_name "$n" && printf '%s ' "$n"
+    if valid_name "$n"; then printf '%s ' "$n"; fi
+  done
+}
+
+# invalid_target_files lists target files whose names a target cannot have.
+invalid_target_files() {
+  local f n
+  for f in "$LOCAL"/targets/*.env; do
+    [ -f "$f" ] || continue
+    n=$(basename "$f" .env)
+    [ "$n" = example ] && continue
+    if ! valid_name "$n"; then printf '%s ' "$(basename "$f")"; fi
   done
 }
 
 require_target() {
-  local name=$1 known
+  local name=$1 known invalid
   if ! valid_name "$name" || [ "$name" = example ] || [ ! -f "$LOCAL/targets/$name.env" ]; then
     known=$(known_targets)
+    invalid=$(invalid_target_files)
     {
       printf 'error: unknown target "%s"\n' "$(printf '%s' "$name" | tr -cd 'A-Za-z0-9._-')"
       printf 'known targets: %s\n' "${known:-none}"
       printf 'A target is a file deploy/local/targets/<name>.env, with a name of lower-case letters,\n'
       printf 'digits and "-". Copy deploy/local/targets/example.env and edit the copy.\n'
+      if [ -n "$invalid" ]; then
+        printf 'Ignored, because a target name may only have lower-case letters, digits and "-": %s\n' "$invalid"
+      fi
     } >&2
     exit 1
   fi
@@ -123,6 +138,12 @@ docker_name_ok() {
 }
 
 # --- docker ----------------------------------------------------------------
+
+# need_docker stops with a clear message when Docker does not answer, so that
+# that is not mistaken for a missing network.
+need_docker() {
+  docker info >/dev/null 2>&1 || die "Docker does not answer. Is Docker running?"
+}
 
 compose() {
   docker compose -p "dashboard-$TARGET" -f "$COMPOSE_FILE" "$@"
@@ -214,6 +235,8 @@ write_secret() {
 # It sets RECREATE_DB if the database password changed.
 generate() {
   local dir=$1 key pw url
+  # A name that no target has: the dashboard also sits on the target's network,
+  # where a plain "postgres" may be the target's own database.
   make_dir "$LOCAL/secrets"
   make_dir "$LOCAL/secrets/.generated"
   make_dir "$dir"
@@ -235,7 +258,7 @@ generate() {
     RECREATE_DB=1
   fi
 
-  url="postgres://dashboard:$pw@postgres:5432/dashboard?sslmode=disable"
+  url="postgres://dashboard:$pw@dashboard-$TARGET-sessions-db:5432/dashboard?sslmode=disable"
   [ "$(cat "$dir/database-url" 2>/dev/null || true)" = "$url" ] || write_secret "$dir/database-url" "$url"
 
   chmod 600 "$dir/session-key" "$dir/postgres-password" "$dir/database-url"
@@ -267,14 +290,15 @@ cmd_up() {
 
   require_target "$TARGET"
   load_target "$TARGET"
+  need_docker
 
   docker network inspect "$TARGET_NETWORK" >/dev/null 2>&1 ||
     die "$TARGET is not running (no Docker network $TARGET_NETWORK)"
-  docker inspect --type container "$TARGET_CYODA_CONTAINER" >/dev/null 2>&1 ||
+  local state version
+  state=$(docker inspect --type container --format '{{.State.Running}} {{ index .Config.Labels "org.opencontainers.image.version" }}' "$TARGET_CYODA_CONTAINER" 2>/dev/null) ||
     die "$TARGET is not running (no container $TARGET_CYODA_CONTAINER)"
-
-  local version
-  version=$(docker inspect --type container --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$TARGET_CYODA_CONTAINER" 2>/dev/null || true)
+  [ "${state%% *}" = true ] || die "$TARGET is not running (container $TARGET_CYODA_CONTAINER is stopped)"
+  version=${state#* }
   if [ -z "$version" ]; then
     warn "$TARGET_CYODA_CONTAINER has no org.opencontainers.image.version label; its cyoda-go version is not checked. $MIN_VERSION or later is required."
   elif ! version_at_least "$version" "$MIN_VERSION"; then
@@ -314,7 +338,7 @@ cmd_up() {
   # shellcheck disable=SC2086
   if ! compose up -d --build --wait --wait-timeout 120 $recreate; then
     printf '\nThe dashboard did not become healthy. Last log lines:\n' >&2
-    compose logs --no-color --tail 40 dashboard >&2 || true
+    compose logs --no-color --tail 40 cyoda-env-dashboard >&2 || true
     issuer_hint
     exit 1
   fi
@@ -327,9 +351,13 @@ pick_target() {
   if [ $# -ge 1 ]; then
     valid_name "$1" || die "\"$(printf '%s' "$1" | tr -cd 'A-Za-z0-9._-')\" is not a target name (lower-case letters, digits and \"-\")"
     TARGET=$1
+    need_docker
     return
   fi
-  running=$(dashboard_targets all)
+  need_docker
+  # A dashboard that runs wins; stopped ones count only when none runs.
+  running=$(dashboard_targets)
+  [ -n "$running" ] || running=$(dashboard_targets all)
   count=$(printf '%s' "$running" | grep -c . || true)
   if [ "$count" -eq 0 ]; then
     TARGET=
@@ -367,7 +395,7 @@ cmd_logs() {
   pick_target "$@"
   [ -n "$TARGET" ] || die "no dashboard is running"
   prepare_compose
-  compose logs --follow --tail 100 dashboard
+  compose logs --follow --tail 100 cyoda-env-dashboard
 }
 
 [ $# -ge 1 ] || usage

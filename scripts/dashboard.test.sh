@@ -41,13 +41,17 @@ case "$1" in
   network)
     [ "$2" = inspect ] && [ "$3" = "${STUB_NETWORK:-}" ] && exit 0
     exit 1 ;;
+  info)
+    [ -z "${STUB_DOCKER_DOWN:-}" ] || exit 1
+    exit 0 ;;
   inspect)
     last=${*: -1}
     [ "$last" = "${STUB_CONTAINER:-}" ] || exit 1
-    case "$*" in *--format*) printf '%s\n' "${STUB_VERSION:-}" ;; esac
+    case "$*" in *--format*) printf '%s %s\n' "${STUB_CONTAINER_RUNNING:-true}" "${STUB_VERSION:-}" ;; esac
     exit 0 ;;
   ps)
     for t in ${STUB_RUNNING:-}; do printf '%s\n' "$t"; done
+    case "$*" in *" -a "*) for t in ${STUB_STOPPED:-}; do printf '%s\n' "$t"; done ;; esac
     exit 0 ;;
   compose)
     case "$*" in
@@ -96,7 +100,7 @@ ENV
   STUB_LOG=$TREE/docker.log
   : >"$STUB_LOG"
   export STUB_LOG STUB_NETWORK=acme_default STUB_CONTAINER=acme-cyoda-1 STUB_VERSION=0.9.1
-  export STUB_RUNNING='' STUB_UP_FAILS=''
+  export STUB_RUNNING='' STUB_STOPPED='' STUB_UP_FAILS='' STUB_DOCKER_DOWN='' STUB_CONTAINER_RUNNING=true
   unset DASHBOARD_ACCESS_RECHECK DASHBOARD_SESSION_IDLE DASHBOARD_SESSION_MAX
 }
 
@@ -323,6 +327,60 @@ expect_status "down with nothing running" 0 "$STATUS" "$OUT"
 expect_has "down says so" "No dashboard is running" "$OUT"
 run logs
 expect_status "logs with nothing running" 1 "$STATUS" "$OUT"
+
+# ---------------------------------------------------------------------------
+new_tree docker-down
+STUB_DOCKER_DOWN=1
+run up acme
+expect_status "Docker does not answer" 1 "$STATUS" "$OUT"
+expect_has "says Docker does not answer" "Docker does not answer" "$OUT"
+expect_lacks "does not blame the network" "no Docker network" "$OUT"
+
+new_tree stopped-cyoda
+STUB_CONTAINER_RUNNING=false
+run up acme
+expect_status "cyoda container stopped" 1 "$STATUS" "$OUT"
+expect_has "says the container is stopped" "acme-cyoda-1 is stopped" "$OUT"
+
+new_tree bad-file
+: >"$TREE/deploy/local/targets/my_env.env"
+run up nope
+expect_status "invalid target file name, unknown target" 1 "$STATUS" "$OUT"
+expect_has "still lists the known targets" "known targets: acme" "$OUT"
+expect_has "names the ignored file" "my_env.env" "$OUT"
+expect_has "says which characters a name may have" "lower-case letters, digits" "$OUT"
+run up my_env
+expect_status "invalid target file name" 1 "$STATUS" "$OUT"
+expect_has "invalid target file name gives a message" "unknown target" "$OUT"
+
+new_tree stopped-only
+STUB_STOPPED=sandbox
+run down
+expect_has "down finds a stopped dashboard" "-p dashboard-sandbox" "$(cat "$STUB_LOG")"
+new_tree one-running-one-stopped
+STUB_RUNNING=acme
+STUB_STOPPED=sandbox
+run down
+expect_status "down with one running and one stopped" 0 "$STATUS" "$OUT"
+expect_has "down picks the running one" "-p dashboard-acme" "$(cat "$STUB_LOG")"
+expect_lacks "down leaves the stopped one's name out" "dashboard-sandbox" "$(cat "$STUB_LOG")"
+run logs
+expect_status "logs with one running and one stopped" 0 "$STATUS" "$OUT"
+
+new_tree dbhost
+run up acme
+expect_has "database host is specific to the target" "@dashboard-acme-sessions-db:5432" "$(cat "$TREE/deploy/local/secrets/.generated/acme/database-url")"
+printf 'postgres://dashboard:%s@postgres:5432/dashboard?sslmode=disable' "$(cat "$TREE/deploy/local/secrets/.generated/acme/postgres-password")" >"$TREE/deploy/local/secrets/.generated/acme/database-url"
+run up acme
+expect_has "an address with the old host is made again" "@dashboard-acme-sessions-db:5432" "$(cat "$TREE/deploy/local/secrets/.generated/acme/database-url")"
+# nothing started here may answer to a generic name on the target's network
+if grep -qE '^  (dashboard|postgres):$' "$REPO/deploy/local/compose.yaml" &&
+  ! grep -A8 -E '^  postgres:$' "$REPO/deploy/local/compose.yaml" | grep -q 'sessions-db'; then
+  bad "compose.yaml has a generic service name"
+else
+  ok
+fi
+if grep -qE '^  dashboard:$' "$REPO/deploy/local/compose.yaml"; then bad "the dashboard service has a generic name"; else ok; fi
 
 # ---------------------------------------------------------------------------
 run

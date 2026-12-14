@@ -68,7 +68,7 @@ trusted-keys` and `cyoda help auth clients` of cyoda-go 0.9.
 You need a token with `ROLE_ADMIN` for the tenant, here in `ADMIN_TOKEN`.
 `cyoda help auth integration` shows how the platform operator gets the first one
 and how a tenant admin gets the next. Secrets go through standard input in the
-commands below (`-H @-`, `-K-`), so that other users of the machine cannot read
+commands below (`-H @-`), so that other users of the machine cannot read
 them from the process list.
 
 ### The on-behalf-of client
@@ -305,11 +305,19 @@ never its value. The script sets all of them for the local run.
 | `DASHBOARD_OIDC_DISPLAY_NAME` | Text of the button on the login page | `SSO` |
 | `DASHBOARD_ACCESS_CLAIM` | JSON Pointer to the claim that admits a person | required |
 | `DASHBOARD_ACCESS_VALUE` | The value that admits a person | required |
-| `DASHBOARD_SESSION_KEY_FILE` | Path of a file with 32 random bytes, base64 encoded; encrypts refresh tokens | required |
+| `DASHBOARD_SESSION_KEY_FILE` | Path of a file with 32 random bytes, base64 encoded (standard alphabet, 44 characters); encrypts refresh tokens. Make it with the command below | required |
 | `DASHBOARD_DATABASE_URL_FILE` | Path of a file with the Postgres address, `postgres://user:password@host:5432/database` | required |
 | `DASHBOARD_SESSION_IDLE` | A session ends after this long without a request | `30m` |
 | `DASHBOARD_SESSION_MAX` | A session ends after this long in total | `8h` |
 | `DASHBOARD_ACCESS_RECHECK` | How often the access claim is checked again at the provider | `5m` |
+
+To make the session key of a deployed dashboard:
+
+```bash
+(umask 077 && openssl rand -base64 32 > session-key)
+```
+
+The local run makes its own.
 
 Durations are written as `30s`, `5m`, `8h`. Request bodies are limited to 10 MiB
 and a request may take 60 seconds; these are not settings.
@@ -325,8 +333,17 @@ The new files work beside the old ones, so nothing is interrupted:
    reads the file again once after cyoda-go refuses the old credentials. In the
    local run, restart it: `scripts/dashboard.sh down acme`, then
    `scripts/dashboard.sh up acme`.
-3. Delete the old client (`DELETE /api/clients/<old clientId>`) and the old key
-   (`DELETE /api/oauth/keys/trusted/<old keyId>`).
+3. Delete the old client and the old key, with an admin token (`ADMIN_TOKEN`):
+
+   ```bash
+   curl -X DELETE https://cyoda.example.com/api/clients/dashboard-obo \
+     -H @- <<<"Authorization: Bearer ${ADMIN_TOKEN}"
+
+   curl -X DELETE https://cyoda.example.com/api/oauth/keys/trusted/dashboard-key-2026-12 \
+     -H @- <<<"Authorization: Bearer ${ADMIN_TOKEN}"
+   ```
+
+   Use the `clientId` and `keyId` of the old pair, here the ones from section 2.
 
 During the last 30 days before the key's `validTo`, the dashboard writes a
 warning to its log, at most once a day, and only while it serves requests.
@@ -344,4 +361,4 @@ deployed dashboard reads this file at start-up, so it needs a restart.
 | `Missing or empty in ...` | Add the listed files to the hand-over folder (section 3) |
 | The login page says the provider is unavailable | Section 5: the issuer address must work in the container too |
 | The log names a setting | Read the setting's row in section 7 |
-| Sign-in works but every request answers 502 | cyoda-go refuses the dashboard's credentials: check `clientId`, `keyId`, `validTo` and that the key was registered without `issuers` |
+| Sign-in works but requests answer 502 | Open the response in the browser's network tab; its `code` member tells the two causes apart. `cyoda_refused`: cyoda-go does not accept the dashboard's credentials. Check `clientId`, `clientSecret`, `keyId`, `validTo`, that the key was registered without `issuers`, and that `DASHBOARD_CYODA_TENANT` and `DASHBOARD_CYODA_ISSUER` are the tenant of the client and the `CYODA_JWT_ISSUER` of the instance (a wrong value of either counts as refused credentials). `cyoda_unreachable`: the dashboard cannot reach cyoda-go. Check `DASHBOARD_CYODA_URL` (from inside the container, on the target's network) and that cyoda-go runs. The log line "the call to cyoda-go failed" names the cause for either |
