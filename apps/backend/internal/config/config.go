@@ -108,11 +108,17 @@ func isLoopback(host string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
+// Port is the port the dashboard listens on. The health check needs it without
+// the other settings.
+func Port(getenv func(string) string) string {
+	return (&loader{getenv: getenv}).optional("PORT", "8080")
+}
+
 func Load(getenv func(string) string) (*Config, error) {
 	l := &loader{getenv: getenv}
 	c := &Config{}
 
-	c.Port = l.optional("PORT", "8080")
+	c.Port = Port(getenv)
 	c.WebDir = l.optional("DASHBOARD_WEB_DIR", "/web")
 	c.EnvironmentName = l.required("DASHBOARD_ENVIRONMENT_NAME")
 

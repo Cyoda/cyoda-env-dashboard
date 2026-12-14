@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"time"
 )
@@ -31,6 +32,10 @@ type Credentials struct {
 func ReadCredentials(path string) (Credentials, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
+		var at *fs.PathError
+		if errors.As(err, &at) {
+			err = at.Err // without the path, which is the value of a setting
+		}
 		return Credentials{}, fmt.Errorf("%w: credentials file cannot be read: %v", ErrCredentials, err)
 	}
 	var f struct {

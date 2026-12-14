@@ -106,8 +106,12 @@ func TestReadCredentials(t *testing.T) {
 	}
 
 	t.Run("unreadable file", func(t *testing.T) {
-		if _, err := ReadCredentials(filepath.Join(t.TempDir(), "absent")); !errors.Is(err, ErrCredentials) {
+		_, err := ReadCredentials(filepath.Join(t.TempDir(), "absent"))
+		if !errors.Is(err, ErrCredentials) {
 			t.Fatalf("got %v", err)
+		}
+		if strings.Contains(err.Error(), "absent") {
+			t.Fatalf("error repeats the path: %v", err)
 		}
 	})
 	t.Run("not JSON", func(t *testing.T) {

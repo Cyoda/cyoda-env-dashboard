@@ -20,6 +20,8 @@ import (
 )
 
 var (
+	// ErrURL: Open can't succeed with this database URL, however often it is tried.
+	ErrURL = errors.New("the database URL is not valid")
 	// ErrNotFound: there is no such session, or it is over. Sign in again.
 	ErrNotFound = errors.New("session not found")
 	// ErrEnded: the recheck just refused access, and the session is gone.
@@ -96,7 +98,7 @@ func Open(ctx context.Context, databaseURL string, key [32]byte, l Limits, now f
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		// Not wrapped: the error holds the URL, and masks the password only where it recognises it.
-		return nil, errors.New("the database URL is not valid")
+		return nil, ErrURL
 	}
 	cfg.MaxConns = poolSize
 	cfg.ConnConfig.ConnectTimeout = statementLimit
