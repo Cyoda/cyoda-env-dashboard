@@ -443,7 +443,11 @@ cmd_down() {
   # Only this project's containers and its private network go. The target's
   # own network is external to the project, so compose leaves it alone.
   compose down
-  [ "$TARGET" != demo ] || bash "$LOCAL/demo/setup.sh" down
+  if [ "$TARGET" = demo ]; then
+    bash "$LOCAL/demo/setup.sh" down
+    # Nothing is left that these passwords and keys open.
+    rm -rf "$LOCAL/secrets/demo" "$LOCAL/secrets/.generated/demo"
+  fi
 }
 
 cmd_logs() {

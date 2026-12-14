@@ -20,7 +20,7 @@ zitadel_files() {
 }
 
 zitadel_setup() {
-  local api="$PROVIDER_URL/management/v1" project ada bob answer
+  local api="$PROVIDER_URL/management/v1" project ada bob app answer client_id
   # It serves the discovery document seconds before its API answers.
   wait_for "the API of Zitadel" "$api/healthz" dashboard-demo-zitadel
   chmod 600 "$STACK/out/admin-token"
@@ -32,7 +32,7 @@ zitadel_setup() {
 
   # devMode allows the http addresses of a local run. With the two assertions,
   # the ID token holds the person's roles and name.
-  answer=$(call POST "$api/projects/$project/apps/oidc" "$(jq -nc --arg url "$PUBLIC_URL" '{
+  app=$(jq -nc --arg url "$PUBLIC_URL" '{
     name: "dashboard",
     redirectUris: [$url + "/auth/callback"],
     postLogoutRedirectUris: [$url + "/login"],
@@ -44,10 +44,12 @@ zitadel_setup() {
     devMode: true,
     idTokenRoleAssertion: true,
     idTokenUserinfoAssertion: true
-  }')")
+  }')
+  answer=$(call POST "$api/projects/$project/apps/oidc" "$app")
+  client_id=$(jq -er .clientId <<<"$answer")
   jq -ej .clientSecret <<<"$answer" | write "$HANDOVER/oidc-client-secret"
   write "$HANDOVER/dashboard.env" <<ENV
-DASHBOARD_OIDC_CLIENT_ID=$(jq -er .clientId <<<"$answer")
+DASHBOARD_OIDC_CLIENT_ID=$client_id
 DASHBOARD_OIDC_SCOPES=openid profile email offline_access urn:zitadel:iam:org:project:roles
 DASHBOARD_ACCESS_CLAIM=/urn:zitadel:iam:org:project:roles
 DASHBOARD_ACCESS_VALUE=$ROLE
@@ -64,11 +66,23 @@ ENV
 
 # zitadel_person <user name> <first name> prints the id of the new person.
 zitadel_person() {
-  call POST "$PROVIDER_URL/management/v1/users/human/_import" \
-    "$(jq -nc --arg name "$1" --arg first "$2" --rawfile password "$STACK/$1-password" '{
+  local person
+  person=$(jq -nc --arg name "$1" --arg first "$2" --rawfile password "$STACK/$1-password" '{
       userName: $name,
       profile: {firstName: $first, lastName: "Example", preferredLanguage: "en"},
       email: {email: ($name + "@example.com"), isEmailVerified: true},
       password: $password, passwordChangeRequired: false
-    }')" | jq -er .userId
+    }') || die "the person $1 cannot be described"
+  call POST "$PROVIDER_URL/management/v1/users/human/_import" "$person" | jq -er .userId
+}
+
+# zitadel_roles <person's id> prints the roles that count now, as a JSON array.
+zitadel_roles() {
+  local project query
+  TOKEN=$(jq -er .providerAdmin.token "$HANDOVER/fixture.json") || return 1
+  project=$(jq -er .providerAdmin.projectId "$HANDOVER/fixture.json") || return 1
+  query=$(jq -nc --arg id "$1" '{queries: [{userIdQuery: {userId: $id}}]}') || return 1
+  call POST "$PROVIDER_URL/management/v1/users/grants/_search" "$query" |
+    jq -ec --arg project "$project" \
+      '[.result[]? | select(.projectId == $project and .state == "USER_GRANT_STATE_ACTIVE") | .roleKeys[]?]'
 }

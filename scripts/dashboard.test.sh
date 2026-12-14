@@ -438,10 +438,17 @@ expect_calls "another provider replaces the stack and the dashboard" "setup chec
 expect_has "the issuer is Keycloak's" "DASHBOARD_OIDC_ISSUER=http://auth.localtest.me:8191/realms/demo" "$(cat "$STUB_LOG.env")"
 expect_has "the button names Keycloak" "DASHBOARD_OIDC_DISPLAY_NAME=Keycloak" "$(cat "$STUB_LOG.env")"
 
+mkdir -p "$TREE/deploy/local/secrets/acme" "$TREE/deploy/local/secrets/.generated/acme"
 : >"$STUB_LOG"
 run down demo
 expect_status "down demo" 0 "$STATUS" "$OUT"
 expect_calls "down removes the dashboard, then the stack" "-p dashboard-demo down;setup down;"
+for d in demo .generated/demo; do
+  if [ ! -e "$TREE/deploy/local/secrets/$d" ]; then ok; else bad "down demo leaves secrets/$d behind"; fi
+done
+for d in acme .generated/acme; do
+  if [ -d "$TREE/deploy/local/secrets/$d" ]; then ok; else bad "down demo removed secrets/$d"; fi
+done
 : >"$STUB_LOG"
 run down acme
 expect_calls "down of another target leaves the demo alone" ""
@@ -497,6 +504,34 @@ if command -v jq >/dev/null; then
   expect_has "the check says why" "no demo stack with keycloak" "$OUT"
   OUT=$(bash "$TREE/deploy/local/demo/setup.sh" up okta 2>&1)
   expect_status "the set-up refuses an unknown provider" 2 "$?" "$OUT"
+
+  # A stack whose hand-over files are not all there is of no use to the dashboard.
+  mkdir "$TREE/bin"
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\nprintf "curl\\n" >>"$STUB_LOG"\nexit 7\n' >"$TREE/bin/curl"
+  chmod +x "$TREE/bin/curl"
+  for f in dashboard.env oidc-client-secret cyoda-credentials.json; do
+    for state in missing empty; do
+      for g in dashboard.env oidc-client-secret cyoda-credentials.json; do
+        echo x >"$TREE/deploy/local/secrets/demo/$g"
+      done
+      if [ "$state" = missing ]; then rm "$TREE/deploy/local/secrets/demo/$f"; else : >"$TREE/deploy/local/secrets/demo/$f"; fi
+      : >"$STUB_LOG"
+      OUT=$(PATH="$TREE/bin:$WORK/bin:$PATH" bash "$TREE/deploy/local/demo/setup.sh" check zitadel 2>&1)
+      expect_status "the check with $f $state" 1 "$?" "$OUT"
+      expect_has "the check with $f $state names it" "check failed: the hand-over file $f is missing or empty" "$OUT"
+      expect_lacks "the check with $f $state asks nobody" "curl" "$(cat "$STUB_LOG")"
+    done
+  done
+
+  # "down demo" must never take the dashboard of a target for a part of the stack.
+  : >"$STUB_LOG"
+  OUT=$(PATH="$WORK/bin:$PATH" bash "$TREE/deploy/local/demo/setup.sh" down 2>&1)
+  project=$(sed -n 's/.* -p \([^ ]*\) .*/\1/p' "$STUB_LOG")
+  case "$project" in
+    dashboard-demo*_*) ok ;;
+    *) bad "the stack's project \"$project\" can be that of a target" ;;
+  esac
 fi
 for f in "$REPO"/deploy/local/demo/compose.yaml "$REPO"/deploy/local/compose.yaml; do
   if grep -E '^ +image: .*/|^ +image: postgres' "$f" | grep -qv '@sha256:'; then bad "$f has an image without a digest"; else ok; fi

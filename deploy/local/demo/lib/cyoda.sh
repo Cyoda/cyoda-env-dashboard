@@ -8,12 +8,12 @@ KEY_ID=dashboard-demo
 # new_client <id> <onBehalfOf> prints {"clientId","clientSecret"}. TOKEN must be an admin's.
 new_client() {
   call POST "$CYODA_URL/api/clients?clientId=$1&onBehalfOf=$2" |
-    jq '{clientId: .client_id, clientSecret: .client_secret}'
+    jq '{clientId: (.client_id // error("no client id")), clientSecret: (.client_secret // error("no client secret"))}'
 }
 
 # cyoda_access makes the two clients and the trusted key, and writes cyoda-credentials.json.
 cyoda_access() {
-  local key="$STACK/dashboard-key.pem" n valid_to
+  local key="$STACK/dashboard-key.pem" n valid_to trusted
   # The first admin token is signed inside the container, which holds the key.
   TOKEN=$(compose '*' exec -T cyoda /cyoda token --tenant "$TENANT" 2>/dev/null) ||
     die "cyoda-go gave no admin token"
@@ -26,9 +26,9 @@ cyoda_access() {
   n=$(openssl rsa -in "$key" -pubout -outform DER 2>/dev/null | tail -c 261 | head -c 256 | base64url)
   valid_to=$(jq -nr 'now + 365 * 86400 | todate')
   # No "issuers": the dashboard's assertions carry no "iss".
-  call POST "$CYODA_URL/api/oauth/keys/trusted" \
-    "$(jq -nc --arg id "$KEY_ID" --arg n "$n" --arg to "$valid_to" \
-      '{keyId: $id, jwk: {kty: "RSA", n: $n, e: "AQAB"}, validTo: $to}')" >/dev/null
+  trusted=$(jq -nc --arg id "$KEY_ID" --arg n "$n" --arg to "$valid_to" \
+    '{keyId: $id, jwk: {kty: "RSA", n: $n, e: "AQAB"}, validTo: $to}')
+  call POST "$CYODA_URL/api/oauth/keys/trusted" "$trusted" >/dev/null
 
   jq --arg keyId "$KEY_ID" --rawfile privateKey "$key" --arg validTo "$valid_to" \
     '. + {keyId: $keyId, privateKey: $privateKey, validTo: $validTo}' \
@@ -39,11 +39,12 @@ cyoda_access() {
 # token_request <client file> sets TOKEN to the answer of the token endpoint.
 # The form comes on standard input, as curl config lines.
 token_request() {
-  local form answer
+  local form answer user
   form=$(cat)
+  user=$(jq -ej '.clientId + ":" + .clientSecret' "$1" | config_value) || return 1
   answer=$(
     {
-      printf 'user = "%s"\n' "$(jq -j '.clientId + ":" + .clientSecret' "$1" | config_value)"
+      printf 'user = "%s"\n' "$user"
       printf '%s\n' "$form"
     } | curl -fsS --max-time 30 -K - "$CYODA_URL/api/tenants/$TENANT/oauth/token" 2>/dev/null
   ) || return 1
@@ -54,12 +55,12 @@ token_request() {
 # transition, and one entity.
 cyoda_seed() {
   local order='{"orderNumber":"D-1001","customer":"Example Ltd","quantity":3,"note":"Deliver in the morning"}'
-  local model="$CYODA_URL/api/model/DemoOrder/1"
+  local model="$CYODA_URL/api/model/DemoOrder/1" workflow
   token_request "$STACK/seed-client.json" <<<'data = "grant_type=client_credentials"' ||
     die "cyoda-go gave the client demo-seed no token"
 
   call POST "$CYODA_URL/api/model/import/JSON/SAMPLE_DATA/DemoOrder/1" "$order" >/dev/null
-  call POST "$model/workflow/import" "$(jq -nc '{
+  workflow=$(jq -nc '{
     importMode: "REPLACE",
     workflows: [{
       version: "1.5", name: "demo-order", desc: "An order that is shipped by hand",
@@ -69,7 +70,8 @@ cyoda_seed() {
         Shipped: {transitions: []}
       }
     }]
-  }')" >/dev/null
+  }')
+  call POST "$model/workflow/import" "$workflow" >/dev/null
   call PUT "$model/lock" >/dev/null
   call POST "$CYODA_URL/api/entity/JSON/DemoOrder/1" "$order" |
     jq -ej '.[0].entityIds[0]' | write "$STACK/entity-id"

@@ -4,7 +4,9 @@
 #
 # Nothing is kept: cyoda-go and the provider's database live in memory.
 
-name: dashboard-demo-stack
+# With "_", which no target name has: "dashboard-<target>" is the project of that
+# target's dashboard, and the two must never be the same.
+name: dashboard-demo_stack
 
 services:
   cyoda:

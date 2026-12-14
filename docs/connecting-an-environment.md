@@ -244,9 +244,14 @@ holds a `sign_in_refused` event with the reason.
 Without an environment of your own, `scripts/dashboard.sh up demo` is all it
 takes. It needs Docker with Compose, `curl`, `openssl` and `jq`, the ports 5180,
 8191 (the provider) and 8192 (cyoda-go), and it says where to find the
-passwords. `--provider keycloak` replaces Zitadel by Keycloak. Running it again
-keeps a stack that works; `scripts/dashboard.sh down demo` removes everything,
-data included.
+passwords. `--provider keycloak` replaces Zitadel by Keycloak. Your machine must
+resolve `auth.localtest.me` to `127.0.0.1`. Public DNS does that; if your network
+blocks such answers, or you are offline, add the line
+`127.0.0.1 auth.localtest.me` to `/etc/hosts`.
+
+Running it again keeps a stack that works and replaces one that does not.
+`scripts/dashboard.sh down demo` removes the containers, the networks, all data
+and the generated passwords and keys. The Docker images stay.
 
 For an environment of your own you need Docker with Compose, and a stack that
 already runs cyoda-go and the provider on a Docker network.

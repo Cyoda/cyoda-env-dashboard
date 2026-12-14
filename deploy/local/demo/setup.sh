@@ -26,6 +26,7 @@ PROVIDER_URL="http://auth.localtest.me:8191"
 TENANT=demo
 PUBLIC_URL="http://localhost:5180"
 ROLE=dashboard-user
+PROJECT=dashboard-demo_stack # as in compose.yaml
 
 die() {
   printf 'error: %s\n' "$*" >&2
@@ -36,7 +37,7 @@ step() { printf '%s\n' "$*"; }
 
 compose() {
   DEMO_UID=$(id -u) DEMO_GID=$(id -g) DEMO_FILES=$STACK \
-    docker compose -p dashboard-demo-stack --progress quiet -f "$DEMO/compose.yaml" --profile "$1" "${@:2}"
+    docker compose -p "$PROJECT" --progress quiet -f "$DEMO/compose.yaml" --profile "$1" "${@:2}"
 }
 
 # --- requests --------------------------------------------------------------
@@ -86,7 +87,11 @@ write() {
 
 # password prints a password with a lower-case and an upper-case letter, a
 # digit and a symbol, which is what Zitadel asks for.
-password() { printf 'Aa1-%s' "$(openssl rand -hex 16)"; }
+password() {
+  local random
+  random=$(openssl rand -hex 16) || return 1 # bash does not pass set -e on to $(...)
+  printf 'Aa1-%s' "$random"
+}
 
 base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 
@@ -167,12 +172,32 @@ write_fixture() {
     write "$HANDOVER/fixture.json"
 }
 
+# check_roles <provider> asks the provider whether ada may use the dashboard and
+# bob may not: a test may have changed that.
+check_roles() {
+  local provider=$1 name id roles has
+  for name in ada bob; do
+    id=$(jq -er --arg name "$name" '.users[$name].id' "$HANDOVER/fixture.json") ||
+      die "check failed: the fixture does not name $name"
+    roles=$("${provider}_roles" "$id") || die "check failed: $provider does not tell the roles of $name"
+    has=$(jq -r --arg role "$ROLE" 'index($role) != null' <<<"$roles")
+    case "$name:$has" in
+      ada:true | bob:false) ;;
+      ada:*) die "check failed: ada does not have the role $ROLE at $provider" ;;
+      *) die "check failed: bob has the role $ROLE at $provider" ;;
+    esac
+  done
+}
+
 # check <provider> uses the hand-over files as the dashboard would, and stops
 # with the name of the first check that fails.
 check() {
-  local provider=$1 wanted found
+  local provider=$1 wanted found file
   jq -e --arg provider "$provider" '.provider == $provider' "$HANDOVER/fixture.json" >/dev/null 2>&1 ||
     die "check failed: there is no demo stack with $provider"
+  for file in dashboard.env oidc-client-secret cyoda-credentials.json; do
+    [ -s "$HANDOVER/$file" ] || die "check failed: the hand-over file $file is missing or empty"
+  done
 
   wanted=$(issuer "$provider")
   found=$(curl -fsS --max-time 10 "$wanted/.well-known/openid-configuration" 2>/dev/null | jq -r .issuer) ||
@@ -180,6 +205,7 @@ check() {
   [ "$found" = "$wanted" ] ||
     die "check failed: the issuer in the discovery document is \"$found\" and not \"$wanted\""
 
+  check_roles "$provider"
   cyoda_check
 }
 
