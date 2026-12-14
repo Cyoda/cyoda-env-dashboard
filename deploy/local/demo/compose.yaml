@@ -1,0 +1,123 @@
+# The demo environment: cyoda-go and one sign-in provider, chosen by profile.
+# Started by "scripts/dashboard.sh up demo" through setup.sh, which makes the
+# files below DEMO_FILES; do not call "docker compose" on this file by hand.
+#
+# Nothing is kept: cyoda-go and the provider's database live in memory.
+
+name: dashboard-demo-stack
+
+services:
+  cyoda:
+    image: ghcr.io/cyoda/cyoda:0.9.1@sha256:b17b52d4d72356ceaa96f30bb24fd2cca5a84d15c534d7bbd169b708f8b14023
+    container_name: dashboard-demo-cyoda
+    # The mounted files have mode 0600, so the program must run as their owner.
+    user: "${DEMO_UID:-65532}:${DEMO_GID:-65532}"
+    ports:
+      - "127.0.0.1:8192:8080"
+    networks: [demo]
+    environment:
+      CYODA_STORAGE_BACKEND: memory
+      CYODA_HTTP_BIND_ADDRESS: 0.0.0.0
+      CYODA_IAM_MODE: jwt
+      CYODA_REQUIRE_JWT: "true"
+      CYODA_JWT_ISSUER: cyoda
+      CYODA_JWT_SIGNING_KEY_FILE: /run/secrets/cyoda-signing-key
+      CYODA_IAM_TRUSTED_KEY_REGISTRATION_ENABLED: "true"
+    secrets: [cyoda-signing-key]
+
+  zitadel:
+    profiles: [zitadel]
+    image: ghcr.io/zitadel/zitadel:v4.17.3@sha256:2ec2a42551862ca59dc752c321c7041358dea8b33b63ea5e021ec499ad5e2d9f
+    container_name: dashboard-demo-zitadel
+    user: "${DEMO_UID:-65532}:${DEMO_GID:-65532}"
+    command:
+      - start-from-init
+      - --masterkeyFile=/run/secrets/zitadel-masterkey
+      - --config=/run/secrets/zitadel-config
+      - --steps=/run/secrets/zitadel-config
+      - --tlsMode=disabled
+    ports:
+      - "127.0.0.1:8191:8191"
+    networks:
+      demo:
+        aliases: [auth.localtest.me]
+      zitadel-db: {}
+    depends_on:
+      dashboard-demo-zitadel-db:
+        condition: service_healthy
+    environment:
+      ZITADEL_PORT: "8191"
+      ZITADEL_EXTERNALDOMAIN: auth.localtest.me
+      ZITADEL_EXTERNALPORT: "8191"
+      ZITADEL_EXTERNALSECURE: "false"
+      ZITADEL_DATABASE_POSTGRES_HOST: dashboard-demo-zitadel-db
+      # The login pages that are part of the program; version 2 is a second container.
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: "false"
+      # Never ask to set up a second factor.
+      ZITADEL_DEFAULTINSTANCE_LOGINPOLICY_MFAINITSKIPLIFETIME: "0s"
+      # A demo reports nothing to the maker.
+      ZITADEL_SERVICEPING_ENABLED: "false"
+      ZITADEL_FIRSTINSTANCE_PATPATH: /out/admin-token
+    volumes:
+      - "${DEMO_FILES:-.}/out:/out"
+    secrets: [zitadel-masterkey, zitadel-config]
+
+  dashboard-demo-zitadel-db:
+    profiles: [zitadel]
+    image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    container_name: dashboard-demo-zitadel-db
+    networks: [zitadel-db]
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/zitadel-db-password
+    secrets: [zitadel-db-password]
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  keycloak:
+    profiles: [keycloak]
+    image: quay.io/keycloak/keycloak:26.4@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
+    container_name: dashboard-demo-keycloak
+    # Keycloak's own folders are writable for group 0.
+    user: "${DEMO_UID:-1000}:0"
+    command: [start-dev, --import-realm]
+    ports:
+      - "127.0.0.1:8191:8191"
+    networks:
+      demo:
+        aliases: [auth.localtest.me]
+    environment:
+      KC_HTTP_PORT: "8191"
+      KC_HOSTNAME: http://auth.localtest.me:8191
+    secrets:
+      - source: keycloak-conf
+        target: /opt/keycloak/conf/keycloak.conf
+      - source: keycloak-realm
+        target: /opt/keycloak/data/import/demo-realm.json
+
+networks:
+  # The dashboard joins this one.
+  demo:
+    name: dashboard-demo-net
+  # Only Zitadel and its database.
+  zitadel-db:
+    name: dashboard-demo-zitadel-db
+    internal: true
+
+secrets:
+  cyoda-signing-key:
+    file: "${DEMO_FILES:-.}/cyoda-signing-key.pem"
+  zitadel-masterkey:
+    file: "${DEMO_FILES:-.}/zitadel-masterkey"
+  zitadel-config:
+    file: "${DEMO_FILES:-.}/zitadel-config.json"
+  zitadel-db-password:
+    file: "${DEMO_FILES:-.}/zitadel-db-password"
+  keycloak-conf:
+    file: "${DEMO_FILES:-.}/keycloak.conf"
+  keycloak-realm:
+    file: "${DEMO_FILES:-.}/keycloak-realm.json"

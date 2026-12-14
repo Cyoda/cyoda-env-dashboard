@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Starts the dashboard on this machine, next to a Docker stack that already
 # runs cyoda-go and a sign-in provider. See docs/connecting-an-environment.md.
+# The target "demo" brings such a stack along.
 #
+#   scripts/dashboard.sh up demo [--provider zitadel|keycloak]
 #   scripts/dashboard.sh up <target>
 #   scripts/dashboard.sh down [target]
 #   scripts/dashboard.sh logs [target]
@@ -29,13 +31,17 @@ warn() { printf 'warning: %s\n' "$*" >&2; }
 
 usage() {
   cat >&2 <<'EOF'
-usage: scripts/dashboard.sh up <target>
+usage: scripts/dashboard.sh up demo [--provider zitadel|keycloak]
+       scripts/dashboard.sh up <target>
        scripts/dashboard.sh down [target]
        scripts/dashboard.sh logs [target]
 
 up      builds the dashboard and starts it at http://localhost:5180
 down    stops it and removes its containers, never anything of the target
 logs    follows the dashboard's log
+
+The target "demo" brings its own cyoda-go, sign-in provider (zitadel unless
+chosen) and test data; "down demo" removes those too.
 EOF
   exit 2
 }
@@ -184,7 +190,8 @@ version_at_least() {
 # --- files -----------------------------------------------------------------
 
 handover_dir() {
-  if [ -n "${DASHBOARD_TARGET_FILES:-}" ]; then
+  # The demo's files are its own, made by its set-up.
+  if [ -n "${DASHBOARD_TARGET_FILES:-}" ] && [ "$1" != demo ]; then
     printf '%s' "$DASHBOARD_TARGET_FILES"
   else
     printf '%s' "$LOCAL/secrets/$1"
@@ -277,19 +284,66 @@ and the comments in deploy/local/targets/example.env.
 EOF
 }
 
+# stop_if_other_runs stops the script while another target's dashboard uses the port.
+stop_if_other_runs() {
+  local other
+  other=$(dashboard_targets | grep -vx "$TARGET" | head -n 1 || true)
+  if [ -n "$other" ]; then
+    die "the dashboard of target $other is running and uses port 5180. Stop it first: scripts/dashboard.sh down $other"
+  fi
+}
+
+# demo_up <provider> starts the demo's own stack, unless it runs and works.
+demo_up() {
+  local provider=$1 setup="$LOCAL/demo/setup.sh" tool
+  for tool in docker curl openssl jq; do
+    command -v "$tool" >/dev/null 2>&1 || die "the demo needs $tool, which is not installed"
+  done
+  need_docker
+  stop_if_other_runs
+
+  # The target file holds Zitadel's values.
+  if [ "$provider" = keycloak ]; then
+    DASHBOARD_OIDC_ISSUER=$DASHBOARD_OIDC_ISSUER/realms/demo
+    DASHBOARD_OIDC_DISPLAY_NAME=Keycloak
+  fi
+
+  if bash "$setup" check "$provider" >/dev/null 2>&1; then
+    printf 'The demo stack with %s is already running; it keeps its data.\n' "$DASHBOARD_OIDC_DISPLAY_NAME"
+    return
+  fi
+  # The dashboard goes first: it is on the stack's network, and its session
+  # and its files belong to the stack that is replaced.
+  prepare_compose
+  compose --progress quiet down
+  bash "$setup" up "$provider" ||
+    die "the demo stack is not ready. Run the command again, or remove what is there: scripts/dashboard.sh down demo"
+}
+
 cmd_up() {
   [ $# -ge 1 ] || usage
   TARGET=$1
   shift
+  local provider=zitadel
   # Options for a target are read here, after its name.
   while [ $# -gt 0 ]; do
     case "$1" in
+      --provider)
+        [ "$TARGET" = demo ] || die "--provider is only for the target demo; any other target has its own provider"
+        provider=${2:-}
+        case "$provider" in
+          zitadel | keycloak) ;;
+          *) die "unknown provider \"$(printf '%s' "$provider" | tr -cd 'A-Za-z0-9._-')\"; choose zitadel or keycloak" ;;
+        esac
+        shift 2
+        ;;
       *) die "unknown option \"$(printf '%s' "$1" | tr -cd 'A-Za-z0-9_-')\"" ;;
     esac
   done
 
   require_target "$TARGET"
   load_target "$TARGET"
+  [ "$TARGET" != demo ] || demo_up "$provider"
   need_docker
 
   docker network inspect "$TARGET_NETWORK" >/dev/null 2>&1 ||
@@ -310,11 +364,7 @@ cmd_up() {
   check_handover "$hand"
   hand=$(cd "$hand" && pwd)
 
-  local other
-  other=$(dashboard_targets | grep -vx "$TARGET" | head -n 1 || true)
-  if [ -n "$other" ]; then
-    die "the dashboard of target $other is running and uses port 5180. Stop it first: scripts/dashboard.sh down $other"
-  fi
+  stop_if_other_runs
 
   local gen="$LOCAL/secrets/.generated/$TARGET"
   RECREATE_DB=
@@ -343,6 +393,10 @@ cmd_up() {
     exit 1
   fi
   printf '\nThe dashboard of %s is ready at %s\n' "$TARGET" "$ADDRESS"
+  if [ "$TARGET" = demo ]; then
+    printf 'Sign in as ada, who may use it, or as bob, who may not. Their passwords:\n'
+    printf '  jq .users deploy/local/secrets/demo/fixture.json\n'
+  fi
 }
 
 # pick_target sets TARGET from the argument, or from the dashboard that runs.
@@ -389,6 +443,7 @@ cmd_down() {
   # Only this project's containers and its private network go. The target's
   # own network is external to the project, so compose leaves it alone.
   compose down
+  [ "$TARGET" != demo ] || bash "$LOCAL/demo/setup.sh" down
 }
 
 cmd_logs() {

@@ -56,7 +56,7 @@ case "$1" in
   compose)
     case "$*" in
       *" up "*)
-        env | grep -E '^DASHBOARD_(ACCESS_RECHECK|SESSION_IDLE|SESSION_MAX|OIDC_SCOPES)=' >"$STUB_LOG.env" || true
+        env | grep -E '^DASHBOARD_(ACCESS_RECHECK|SESSION_IDLE|SESSION_MAX|OIDC_SCOPES|OIDC_ISSUER|OIDC_DISPLAY_NAME)=' >"$STUB_LOG.env" || true
         [ -z "${STUB_UP_FAILS:-}" ] || exit 1 ;;
       *" logs "*) echo "stub log line" ;;
     esac
@@ -381,6 +381,127 @@ else
   ok
 fi
 if grep -qE '^  dashboard:$' "$REPO/deploy/local/compose.yaml"; then bad "the dashboard service has a generic name"; else ok; fi
+
+# ---------------------------------------------------------------------------
+# demo_tree adds the target "demo" with a set-up that only notes how it is
+# called. STUB_DEMO is the provider of the demo stack that runs, if any.
+demo_tree() {
+  new_tree "$1"
+  # The demo makes its own hand-over files; this folder must not be used.
+  export DASHBOARD_TARGET_FILES=$TREE/nowhere
+  STUB_NETWORK=dashboard-demo-net
+  STUB_CONTAINER=dashboard-demo-cyoda
+  export STUB_DEMO='' STUB_SETUP_FAILS=''
+  cp "$REPO/deploy/local/targets/demo.env" "$TREE/deploy/local/targets/"
+  mkdir -p "$TREE/deploy/local/demo"
+  cat >"$TREE/deploy/local/demo/setup.sh" <<'SETUP'
+printf 'setup %s\n' "$*" >>"$STUB_LOG"
+case "$1" in
+  check) [ "$2" = "$STUB_DEMO" ] || { echo "check failed: stub" >&2; exit 1; } ;;
+  up)
+    [ -z "$STUB_SETUP_FAILS" ] || exit 1
+    dir=$(cd "$(dirname "$0")/.." && pwd)/secrets/demo
+    mkdir -p "$dir"
+    printf 'DASHBOARD_OIDC_CLIENT_ID=d\nDASHBOARD_ACCESS_CLAIM=/r\nDASHBOARD_ACCESS_VALUE=v\n' >"$dir/dashboard.env"
+    echo x >"$dir/oidc-client-secret"
+    echo x >"$dir/cyoda-credentials.json" ;;
+esac
+SETUP
+}
+# calls prints the calls that start, stop or prepare something, in order.
+calls() { grep -oE 'setup .*|-p dashboard-demo .* (up|down)( |$)' "$STUB_LOG" | sed -E 's/ -f [^ ]*//; s/ +$//' | tr '\n' ';'; }
+expect_calls() {
+  if [ "$(calls)" = "$2" ]; then ok; else bad "$1: wrong calls" "$(calls)"; fi
+}
+
+demo_tree demo-default
+run up demo
+expect_status "demo starts" 0 "$STATUS" "$OUT"
+expect_calls "the default provider is zitadel" "setup check zitadel;-p dashboard-demo --progress quiet down;setup up zitadel;-p dashboard-demo up;"
+expect_has "demo says who may sign in" "ada" "$OUT"
+expect_has "demo says where the passwords are" "deploy/local/secrets/demo/fixture.json" "$OUT"
+expect_has "the issuer is Zitadel's" "DASHBOARD_OIDC_ISSUER=http://auth.localtest.me:8191
+" "$(cat "$STUB_LOG.env")
+"
+expect_has "the button names Zitadel" "DASHBOARD_OIDC_DISPLAY_NAME=Zitadel" "$(cat "$STUB_LOG.env")"
+: >"$STUB_LOG"
+STUB_DEMO=zitadel
+run up demo
+expect_status "demo starts again" 0 "$STATUS" "$OUT"
+expect_calls "a stack that works is kept" "setup check zitadel;-p dashboard-demo up;"
+expect_has "says that it is kept" "already running" "$OUT"
+
+: >"$STUB_LOG"
+run up demo --provider keycloak
+expect_status "demo with another provider" 0 "$STATUS" "$OUT"
+expect_calls "another provider replaces the stack and the dashboard" "setup check keycloak;-p dashboard-demo --progress quiet down;setup up keycloak;-p dashboard-demo up;"
+expect_has "the issuer is Keycloak's" "DASHBOARD_OIDC_ISSUER=http://auth.localtest.me:8191/realms/demo" "$(cat "$STUB_LOG.env")"
+expect_has "the button names Keycloak" "DASHBOARD_OIDC_DISPLAY_NAME=Keycloak" "$(cat "$STUB_LOG.env")"
+
+: >"$STUB_LOG"
+run down demo
+expect_status "down demo" 0 "$STATUS" "$OUT"
+expect_calls "down removes the dashboard, then the stack" "-p dashboard-demo down;setup down;"
+: >"$STUB_LOG"
+run down acme
+expect_calls "down of another target leaves the demo alone" ""
+
+demo_tree demo-options
+run up demo --provider okta
+expect_status "unknown provider" 1 "$STATUS" "$OUT"
+expect_has "unknown provider is named" "okta" "$OUT"
+expect_has "unknown provider lists the known" "zitadel or keycloak" "$OUT"
+run up demo --provider
+expect_status "provider without a name" 1 "$STATUS" "$OUT"
+expect_has "provider without a name says so" "zitadel or keycloak" "$OUT"
+run up demo --colour
+expect_status "unknown option for demo" 1 "$STATUS" "$OUT"
+run up acme --provider keycloak
+expect_status "provider for another target" 1 "$STATUS" "$OUT"
+expect_has "provider for another target says why" "only for the target demo" "$OUT"
+expect_calls "a wrong option starts nothing" ""
+
+demo_tree demo-other
+STUB_RUNNING=acme
+run up demo
+expect_status "demo while another dashboard runs" 1 "$STATUS" "$OUT"
+expect_has "demo names the other one" "scripts/dashboard.sh down acme" "$OUT"
+expect_calls "the demo stack is not started for nothing" ""
+
+demo_tree demo-fails
+STUB_SETUP_FAILS=1
+run up demo
+expect_status "the set-up fails" 1 "$STATUS" "$OUT"
+expect_has "says how to clean up" "scripts/dashboard.sh down demo" "$OUT"
+expect_calls "no dashboard without its stack" "setup check zitadel;-p dashboard-demo --progress quiet down;setup up zitadel;"
+
+demo_tree demo-tools
+mkdir "$TREE/bin"
+for t in bash cat cut dirname basename env grep head id sort tr; do ln -s "$(command -v "$t")" "$TREE/bin/$t"; done
+for t in docker curl openssl; do ln -s "$WORK/bin/docker" "$TREE/bin/$t"; done
+OUT=$(cd "$TREE" && PATH="$TREE/bin" bash scripts/dashboard.sh up demo 2>&1)
+STATUS=$?
+expect_status "a tool is missing" 1 "$STATUS" "$OUT"
+expect_has "names the missing tool" "needs jq" "$OUT"
+expect_calls "a missing tool starts nothing" ""
+
+# The real set-up: a stack of one provider does not pass for the other's.
+if command -v jq >/dev/null; then
+  demo_tree demo-real
+  cp -R "$REPO/deploy/local/demo" "$TREE/deploy/local/"
+  mkdir -p "$TREE/deploy/local/secrets/demo"
+  printf '{"provider":"zitadel"}' >"$TREE/deploy/local/secrets/demo/fixture.json"
+  OUT=$(PATH="$WORK/bin:$PATH" bash "$TREE/deploy/local/demo/setup.sh" check keycloak 2>&1)
+  STATUS=$?
+  expect_status "the check refuses another provider's stack" 1 "$STATUS" "$OUT"
+  expect_has "the check says why" "no demo stack with keycloak" "$OUT"
+  OUT=$(bash "$TREE/deploy/local/demo/setup.sh" up okta 2>&1)
+  expect_status "the set-up refuses an unknown provider" 2 "$?" "$OUT"
+fi
+for f in "$REPO"/deploy/local/demo/compose.yaml "$REPO"/deploy/local/compose.yaml; do
+  if grep -E '^ +image: .*/|^ +image: postgres' "$f" | grep -qv '@sha256:'; then bad "$f has an image without a digest"; else ok; fi
+  if grep -E '^ +- "[^"]*:[0-9]+:[0-9]+"' "$f" | grep -qv '"127\.0\.0\.1:'; then bad "$f opens a port to the network"; else ok; fi
+done
 
 # ---------------------------------------------------------------------------
 run

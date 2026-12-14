@@ -10,13 +10,16 @@ package's `dev` script overrides it, in that script in `package.json`.
 |--------|----------------------------|------------------------------------------------|
 | `5173` | `apps/saas-app`            | `pnpm dev` (alias for `pnpm --filter @cyoda/saas-app dev`) |
 | `5180` | dashboard container        | `scripts/dashboard.sh up <target>`             |
+| `8191` | sign-in provider of the demo | `scripts/dashboard.sh up demo`               |
+| `8192` | cyoda-go of the demo       | `scripts/dashboard.sh up demo`                 |
 
 `http://localhost:5173` is the canonical URL for the Cyoda Env Dashboard during
 local development. The port is set explicitly in `apps/saas-app/vite.config.ts`.
 
 `5180` is the local address of the dashboard (backend and web build in one
 image) started by `scripts/dashboard.sh up <target>`. It is bound to
-`127.0.0.1` only. `pnpm dev` stays on `5173`.
+`127.0.0.1` only. `pnpm dev` stays on `5173`. The target `demo` also starts a
+sign-in provider on `8191` and cyoda-go on `8192`, bound to `127.0.0.1` too.
 
 ## Packages (standalone development)
 
@@ -49,6 +52,7 @@ libraries with no standalone dev server.
 | `3014` | `packages/statemachine-react/package.json` (`dev` script: `vite --port 3014`)           |
 | `5176` | `packages/source-configuration-react/vite.config.ts`                                    |
 | `5180` | `deploy/local/compose.yaml` (`ports`)                                                    |
+| `8191`, `8192` | `deploy/local/demo/compose.yaml` (`ports`)                                       |
 
 ## Rules
 

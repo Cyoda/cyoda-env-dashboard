@@ -22,6 +22,11 @@ it to a role that only the people you trust have.
 The dashboard creates nothing at the provider and nothing in cyoda-go, and it
 never holds admin rights. You grant it access and hand over the results.
 
+`scripts/dashboard.sh up demo` starts a complete example environment on your
+machine. Its set-up, in `deploy/local/demo/`, carries out this document for
+Zitadel and for Keycloak, so it shows what each step looks like with a real
+provider.
+
 ## What the environment provides
 
 | From | What |
@@ -35,7 +40,9 @@ never holds admin rights. You grant it access and hand over the results.
 Any provider that follows OIDC works; nothing in the dashboard is specific to
 one. Create a client with these properties:
 
-- Confidential: it has a client secret.
+- Confidential: it has a client secret. The dashboard sends it with HTTP Basic
+  (`client_secret_basic`), or in the request body if the provider's discovery
+  document lists only `client_secret_post`.
 - Grant: authorization code, with PKCE, and refresh tokens. Most providers need
   `offline_access` allowed for the client to issue refresh tokens.
 - Callback (redirect) address: `<public URL>/auth/callback`, for example
@@ -51,6 +58,10 @@ one. Create a client with these properties:
   token. If the provider returns no ID token on refresh, the dashboard reads the
   same claim from the userinfo endpoint instead, so the claim must be in that
   answer too.
+- The dashboard shows the person's name from the ID token: `name`, else
+  `preferred_username`, else `email`. If the ID token has none of them, it
+  shows the person's id. Some providers put these claims into the ID token only
+  when the client is set up so.
 - If the provider issues no refresh token, the session ends at the first recheck
   and the person signs in again.
 
@@ -230,8 +241,15 @@ holds a `sign_in_refused` event with the reason.
 
 ## 6. Running it on your machine
 
-You need Docker with Compose, and a stack that already runs cyoda-go and the
-provider on a Docker network.
+Without an environment of your own, `scripts/dashboard.sh up demo` is all it
+takes. It needs Docker with Compose, `curl`, `openssl` and `jq`, the ports 5180,
+8191 (the provider) and 8192 (cyoda-go), and it says where to find the
+passwords. `--provider keycloak` replaces Zitadel by Keycloak. Running it again
+keeps a stack that works; `scripts/dashboard.sh down demo` removes everything,
+data included.
+
+For an environment of your own you need Docker with Compose, and a stack that
+already runs cyoda-go and the provider on a Docker network.
 
 1. Find the names the script needs: `docker network ls` for the network, and
    `docker ps` for the cyoda-go container.

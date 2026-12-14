@@ -1,0 +1,63 @@
+{
+  "realm": "demo",
+  "enabled": true,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [{ "name": "dashboard-user", "description": "May use the dashboard" }]
+  },
+  "clients": [
+    {
+      "clientId": "dashboard",
+      "name": "Cyoda dashboard",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:5180/auth/callback"],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5180/login"
+      },
+      "protocolMappers": [
+        {
+          "name": "realm roles in the ID token",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "0ada0ada-0000-4000-8000-000000000001",
+      "username": "ada",
+      "enabled": true,
+      "email": "ada@example.com",
+      "emailVerified": true,
+      "firstName": "Ada",
+      "lastName": "Example",
+      "realmRoles": ["default-roles-demo", "dashboard-user"]
+    },
+    {
+      "id": "0b0b0b0b-0000-4000-8000-000000000002",
+      "username": "bob",
+      "enabled": true,
+      "email": "bob@example.com",
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Example",
+      "realmRoles": ["default-roles-demo"]
+    }
+  ]
+}
