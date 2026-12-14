@@ -438,23 +438,81 @@ func TestReturnPath(t *testing.T) {
 		}
 	}
 
+	// What a browser opens when an answer from /auth/callback names the address
+	// on the left, by the WHATWG URL standard. Go's own resolver differs: it
+	// decodes %2f first and joins repeated slashes.
+	opens := map[string]string{
+		"/":                                    "/",
+		"/x":                                   "/x",
+		"/x//y/":                               "/x//y/",
+		"/instances?x=1":                       "/instances?x=1",
+		"/instances?x=a/../b":                  "/instances?x=a/../b",
+		"/workflow/a%2Fb%20c/1/w%C3%A4?x=1&y":  "/workflow/a%2Fb%20c/1/w%C3%A4?x=1&y",
+		"/z%2fq/../auth/login?returnTo=/y":     "/auth/login?returnTo=/y",
+		"/z%2fq/%2e%2e/auth/login?returnTo=/y": "/auth/login?returnTo=/y",
+		"/z%2fq/.%2E/auth/login?returnTo=/y":   "/auth/login?returnTo=/y",
+		"/z%2fq/../api/entity":                 "/api/entity",
+		"/z%2fq/%2e%2e/api/entity":             "/api/entity",
+		"/z%2fq/.%2e/api/entity":               "/api/entity",
+		"/z%2fq/../login":                      "/login",
+		"/z%2fq/%2E%2E/login":                  "/login",
+		"/z%2fq/%2e./login":                    "/login",
+		"/api//../entity":                      "/api/entity",
+		"/api//%2e%2e/entity":                  "/api/entity",
+		"/auth//../callback":                   "/auth/callback",
+		"/auth//.%2e/callback":                 "/auth/callback",
+		"/api/%2f../entity":                    "/api/%2f../entity",
+		"/api/%2f%2e%2e/entity":                "/api/%2f%2e%2e/entity",
+	}
 	s := newStack(t)
 	for in, want := range map[string]string{
 		"/instances?x=1": "/instances?x=1",
 		"//evil.example": "/",
 		// The browser must get exactly the path that was checked.
-		"/instances?x=a/../b":              "/instances?x=a/../b",
-		"/x//y/":                           "/x//y/",
-		"/x#/../../auth/login?returnTo=/y": "/x",
-		"/x#/../../api/entity":             "/x",
-		"/x#/../../login":                  "/x",
-		"/x#a//b":                          "/x",
+		"/instances?x=a/../b":                 "/instances?x=a/../b",
+		"/workflow/a%2Fb%20c/1/w%C3%A4?x=1&y": "/workflow/a%2Fb%20c/1/w%C3%A4?x=1&y",
+		"/x//y/":                              "/x//y/",
+		"/x#/../../auth/login?returnTo=/y":    "/x",
+		"/x#/../../api/entity":                "/x",
+		"/x#/../../login":                     "/x",
+		"/x#a//b":                             "/x",
+		// A browser resolves dot segments in another way than path.Clean.
+		"/z%2fq/../auth/login?returnTo=/y":     "/",
+		"/z%2fq/%2e%2e/auth/login?returnTo=/y": "/",
+		"/z%2fq/.%2E/auth/login?returnTo=/y":   "/",
+		"/z%2fq/../api/entity":                 "/",
+		"/z%2fq/%2e%2e/api/entity":             "/",
+		"/z%2fq/.%2e/api/entity":               "/",
+		"/z%2fq/../login":                      "/",
+		"/z%2fq/%2E%2E/login":                  "/",
+		"/z%2fq/%2e./login":                    "/",
+		"/api//../entity":                      "/",
+		"/api//%2e%2e/entity":                  "/",
+		"/auth//../callback":                   "/",
+		"/auth//.%2e/callback":                 "/",
+		"/api/%2f../entity":                    "/",
+		"/api/%2f%2e%2e/entity":                "/",
+		// Other spellings of the backend's own addresses.
+		"/api%2fentity":     "/",
+		"/%2fapi/entity":    "/",
+		"/%61pi//entity":    "/",
+		"/auth%2Flogin":     "/",
+		"/%2F%61uth//login": "/",
 		// Too long for a cookie: the sign-in works, the path is given up.
 		"/x?" + strings.Repeat("&", 3000): "/",
 	} {
 		b := s.browser()
 		a := b.get(b.begin(in))
 		wantRedirect(t, a, want)
+		opened, known := opens[a.Header.Get("Location")]
+		if !known {
+			t.Errorf("%.40q: the test does not know what a browser opens for %q", in, a.Header.Get("Location"))
+		}
+		for _, reserved := range []string{"/auth/", "/api/", "/login"} {
+			if strings.HasPrefix(opened, reserved) {
+				t.Errorf("%q: the browser opens %q", in, opened)
+			}
+		}
 		if b.person() != "alice" {
 			t.Errorf("%.20q: not signed in", in)
 		}

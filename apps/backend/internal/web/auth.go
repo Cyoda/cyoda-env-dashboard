@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -247,7 +248,13 @@ func returnPath(raw string) string {
 	if err != nil {
 		return "/"
 	}
-	// Compared as the router will see it: decoded and without dot segments.
+	// Browsers resolve dot segments, plain or encoded, in another way than
+	// path.Clean, so none is accepted. Addresses a browser shows have none.
+	if slices.ContainsFunc(strings.Split(u.Path, "/"), func(seg string) bool { return seg == "." || seg == ".." }) {
+		return "/"
+	}
+	// The router joins repeated slashes and decodes each segment. Decoding
+	// everything first also refuses spellings it would not take for its own.
 	p := path.Clean(u.Path)
 	if p == "/login" || p == "/auth" || p == "/api" || strings.HasPrefix(p, "/auth/") || strings.HasPrefix(p, "/api/") {
 		return "/"
