@@ -9,13 +9,14 @@ package's `dev` script overrides it, in that script in `package.json`.
 | Port   | Workspace                  | Start command                                  |
 |--------|----------------------------|------------------------------------------------|
 | `5173` | `apps/saas-app`            | `pnpm dev` (alias for `pnpm --filter @cyoda/saas-app dev`) |
+| `5180` | dashboard container        | `scripts/dashboard.sh up <target>`             |
 
 `http://localhost:5173` is the canonical URL for the Cyoda Env Dashboard during
 local development. The port is set explicitly in `apps/saas-app/vite.config.ts`.
 
-`5180` is used ad hoc for OIDC testing against the ctcc stack (`pnpm dev
---port 5180 --strictPort`); it is the default `DASHBOARD_URL` of
-`scripts/zitadel/create-dashboard-oidc-app.sh`.
+`5180` is the local address of the dashboard (backend and web build in one
+image) started by `scripts/dashboard.sh up <target>`. It is bound to
+`127.0.0.1` only. `pnpm dev` stays on `5173`.
 
 ## Packages (standalone development)
 
@@ -47,6 +48,7 @@ libraries with no standalone dev server.
 | `3011` | `packages/cyoda-sass-react/vite.config.ts`                                              |
 | `3014` | `packages/statemachine-react/package.json` (`dev` script: `vite --port 3014`)           |
 | `5176` | `packages/source-configuration-react/vite.config.ts`                                    |
+| `5180` | `deploy/local/compose.yaml` (`ports`)                                                    |
 
 ## Rules
 

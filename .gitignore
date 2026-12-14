@@ -54,3 +54,10 @@ playwright/.cache/
 
 # Agent Safehouse
 .sandbox/
+
+# Local dashboard (scripts/dashboard.sh): secrets, and one settings file per
+# environment. Only the examples are committed.
+deploy/local/secrets/
+deploy/local/targets/*
+!deploy/local/targets/example.env
+!deploy/local/targets/demo.env

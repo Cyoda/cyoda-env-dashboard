@@ -1,0 +1,99 @@
+# The dashboard and its session database, next to a stack that already runs.
+# Started by scripts/dashboard.sh, which sets every variable used here; do not
+# call "docker compose" on this file by hand.
+
+name: dashboard-${TARGET:-none}
+
+services:
+  dashboard:
+    build:
+      context: ../..
+      dockerfile: apps/backend/Dockerfile
+    image: cyoda-env-dashboard:local
+    # The files of the hand-over are mode 0600, so the program must run as
+    # the person who owns them.
+    user: "${DASHBOARD_UID:-65532}:${DASHBOARD_GID:-65532}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels:
+      org.cyoda-env-dashboard.target: "${TARGET:-none}"
+    ports:
+      - "127.0.0.1:5180:8080"
+    networks:
+      - target
+      - private
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/dashboard", "healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    environment:
+      DASHBOARD_PUBLIC_URL: "http://localhost:5180"
+      DASHBOARD_ENVIRONMENT_NAME: "${DASHBOARD_ENVIRONMENT_NAME:-}"
+      DASHBOARD_CYODA_URL: "${DASHBOARD_CYODA_URL:-}"
+      DASHBOARD_CYODA_TENANT: "${DASHBOARD_CYODA_TENANT:-}"
+      DASHBOARD_CYODA_ISSUER: "${DASHBOARD_CYODA_ISSUER:-}"
+      DASHBOARD_OIDC_ISSUER: "${DASHBOARD_OIDC_ISSUER:-}"
+      DASHBOARD_OIDC_DISPLAY_NAME: "${DASHBOARD_OIDC_DISPLAY_NAME:-}"
+      DASHBOARD_OIDC_CLIENT_ID: "${DASHBOARD_OIDC_CLIENT_ID:-}"
+      DASHBOARD_ACCESS_CLAIM: "${DASHBOARD_ACCESS_CLAIM:-}"
+      DASHBOARD_ACCESS_VALUE: "${DASHBOARD_ACCESS_VALUE:-}"
+      DASHBOARD_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc-client-secret
+      DASHBOARD_CYODA_CREDENTIALS_FILE: /run/secrets/cyoda-credentials
+      DASHBOARD_SESSION_KEY_FILE: /run/secrets/session-key
+      DASHBOARD_DATABASE_URL_FILE: /run/secrets/database-url
+      # Passed on only when set in the shell that runs the script; otherwise
+      # the program's own defaults apply.
+      DASHBOARD_OIDC_SCOPES:
+      DASHBOARD_ACCESS_RECHECK:
+      DASHBOARD_SESSION_IDLE:
+      DASHBOARD_SESSION_MAX:
+    secrets:
+      - oidc-client-secret
+      - cyoda-credentials
+      - session-key
+      - database-url
+
+  postgres:
+    image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    networks:
+      - private
+    environment:
+      POSTGRES_USER: dashboard
+      POSTGRES_DB: dashboard
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+    secrets:
+      - postgres-password
+    # Sessions are kept in memory only, so that one environment's sessions can
+    # never be presented to another.
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dashboard -d dashboard"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+networks:
+  # The network of the stack that already runs. It is never created or removed here.
+  target:
+    name: "${TARGET_NETWORK:-none}"
+    external: true
+  private: {}
+
+secrets:
+  oidc-client-secret:
+    file: "${DASHBOARD_HANDOVER_DIR:-.}/oidc-client-secret"
+  cyoda-credentials:
+    file: "${DASHBOARD_HANDOVER_DIR:-.}/cyoda-credentials.json"
+  session-key:
+    file: "${DASHBOARD_GENERATED_DIR:-.}/session-key"
+  database-url:
+    file: "${DASHBOARD_GENERATED_DIR:-.}/database-url"
+  postgres-password:
+    file: "${DASHBOARD_GENERATED_DIR:-.}/postgres-password"
