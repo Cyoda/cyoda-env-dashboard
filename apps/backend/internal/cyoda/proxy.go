@@ -20,6 +20,13 @@ import (
 
 const (
 	maxBody = 10 << 20
+	// A larger body is sent only after cyoda-go has asked for it. A server that
+	// refuses a call without reading the body closes the connection, and the 401
+	// is often lost if the body is on its way by then. Go servers read what is
+	// left of a small body themselves, and a small one should not have to wait
+	// for continueWait where something in between swallows the 100.
+	expectAbove  = 64 << 10
+	continueWait = time.Second // then the body is sent unasked
 	// statusBrowserGone is what nginx logs when nobody waits for the answer any more.
 	statusBrowserGone = 499
 )
@@ -58,32 +65,40 @@ func newTransport(newConnections bool) *http.Transport {
 	var http1 http.Protocols
 	http1.SetHTTP1(true) // HTTP/2 has rules of its own for repeating requests
 	return &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
-		DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-		TLSHandshakeTimeout: 10 * time.Second,
-		IdleConnTimeout:     90 * time.Second,
-		MaxIdleConnsPerHost: 16,
-		Protocols:           &http1,
-		DisableKeepAlives:   newConnections,
-		DisableCompression:  true, // the browser's Accept-Encoding and cyoda-go's answer pass unchanged
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		IdleConnTimeout:       90 * time.Second,
+		MaxIdleConnsPerHost:   16,
+		ExpectContinueTimeout: continueWait,
+		Protocols:             &http1,
+		DisableKeepAlives:     newConnections,
+		DisableCompression:    true, // the browser's Accept-Encoding and cyoda-go's answer pass unchanged
 	}
 }
 
 // Serve passes the call m on as the person named by sub and writes the answer,
-// or a problem document if there is none. It returns the status the browser
-// got, or 499 if the browser did not wait. An answer that breaks off after its
-// headers were sent keeps its status, and the connection is cut.
-func (p *Proxy) Serve(w http.ResponseWriter, r *http.Request, sub string, m Match) (status int) {
+// or a problem document if there is none.
+//
+// It sets status for the log, by pointer because it must be known after a panic
+// too. It is the status of cyoda-go's answer, whether or not the browser got all
+// of it. If there is no answer to pass on, it is the one of the problem
+// document, or 499 if the browser went away first. It stays 0 if a panic comes
+// before any of these.
+//
+// An answer that breaks off after its headers is cut, so that it does not look
+// complete; if w has no way to do so, Serve panics with http.ErrAbortHandler.
+func (p *Proxy) Serve(w http.ResponseWriter, r *http.Request, sub string, m Match, status *int) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx, cancel := context.WithTimeout(r.Context(), p.timeout)
 	defer cancel()
 
-	c := &call{Proxy: p, ctx: ctx, browser: r.Context(), w: w, sub: sub}
+	c := &call{Proxy: p, ctx: ctx, browser: r.Context(), w: w, sub: sub, status: status}
 	if r.Method != http.MethodGet {
 		var err error
 		if c.body, err = readBody(ctx, w, r); err != nil {
 			c.fail(w, r, err)
-			return c.status
+			return
 		}
 	}
 
@@ -98,7 +113,6 @@ func (p *Proxy) Serve(w http.ResponseWriter, r *http.Request, sub string, m Matc
 		ErrorHandler: c.fail,
 		ErrorLog:     log.New(io.Discard, "", 0), // forward logs it
 	})
-	return c.status
 }
 
 // address puts the path of m after that of the base. The query is the
@@ -147,12 +161,14 @@ type call struct {
 	w       http.ResponseWriter
 	sub     string
 	body    []byte
-	answer  *answerBody // nil until cyoda-go has answered
-	status  int
+	status  *int        // see Serve
+	settled bool        // cyoda-go has given its last answer, which the browser may not get
+	answer  *answerBody // the one the browser gets
 }
 
 // RoundTrip adds the token. If cyoda-go refuses it, the call is repeated once
-// with a new one: a refused call has not run, so this is safe for writes too.
+// with a new one. Only an actual 401 says that the call has not run; after a
+// broken connection it may have, so that is never repeated.
 func (c *call) RoundTrip(in *http.Request) (*http.Response, error) {
 	for range 2 {
 		token, err := c.tokens.For(c.ctx, c.sub)
@@ -169,6 +185,7 @@ func (c *call) RoundTrip(in *http.Request) (*http.Response, error) {
 		res.Body.Close()
 		c.tokens.Drop(c.sub, token)
 	}
+	c.settled = true
 	return nil, fmt.Errorf("%w: a new token was refused as well", ErrCredentials)
 }
 
@@ -180,6 +197,10 @@ func (c *call) send(in *http.Request, token string) (*http.Response, error) {
 	if len(c.body) > 0 {
 		out.Body, out.ContentLength = io.NopCloser(bytes.NewReader(c.body)), int64(len(c.body))
 	}
+	if len(c.body) > expectAbove {
+		out.Header.Set("Expect", "100-continue")
+		out.ProtoMajor, out.ProtoMinor = 1, 1 // or net/http does not wait for the 100
+	}
 	if in.Method == http.MethodGet {
 		return c.reads.RoundTrip(out)
 	}
@@ -189,6 +210,7 @@ func (c *call) send(in *http.Request, token string) (*http.Response, error) {
 // accept returns the part of cyoda-go's answer that the browser gets. It is a
 // new Response, because net/http adds the trailers to the old one later.
 func (c *call) accept(res *http.Response) (*http.Response, error) {
+	c.settled = true
 	if res.StatusCode < 200 || (res.StatusCode >= 300 && res.StatusCode < 400) {
 		res.Body.Close()
 		return nil, fmt.Errorf("%w: unexpected status %d", ErrUnreachable, res.StatusCode)
@@ -197,7 +219,7 @@ func (c *call) accept(res *http.Response) (*http.Response, error) {
 	if end, ok := c.ctx.Deadline(); ok {
 		_ = http.NewResponseController(c.w).SetWriteDeadline(end)
 	}
-	c.status, c.answer = res.StatusCode, &answerBody{ReadCloser: res.Body}
+	*c.status, c.answer = res.StatusCode, &answerBody{ReadCloser: res.Body}
 	return &http.Response{
 		StatusCode: res.StatusCode, Header: pick(res.Header, answerHeaders),
 		Body: c.answer, ContentLength: res.ContentLength,
@@ -218,8 +240,8 @@ func (b *answerBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// forward runs the ReverseProxy, which panics when an answer breaks off. The
-// panic ends here, so that Serve can return the status of a write that ran.
+// forward runs the ReverseProxy, and cuts the connection when it panics because
+// an answer breaks off.
 func (c *call) forward(in *http.Request, rp *httputil.ReverseProxy) {
 	defer func() {
 		v := recover()
@@ -229,9 +251,7 @@ func (c *call) forward(in *http.Request, rp *httputil.ReverseProxy) {
 		if v == nil && (c.answer == nil || c.answer.err == nil) {
 			return
 		}
-		if c.browser.Err() != nil || c.answer.err == nil { // it could not be written
-			c.status = statusBrowserGone
-		} else {
+		if c.browser.Err() == nil && c.answer.err != nil { // else the browser did not take it
 			c.log("the answer of cyoda-go broke off", transportError(c.answer.err))
 		}
 		cut(c.w)
@@ -258,11 +278,11 @@ func (c *call) fail(w http.ResponseWriter, _ *http.Request, err error) {
 		return
 	case errors.Is(err, errSlowUpload): // net/http has ended the browser's context too
 		c.problem(http.StatusGatewayTimeout, "cyoda_timeout", "The request took too long to send. Nothing was changed.")
-	case errors.Is(err, errBrowserGone) || c.browser.Err() != nil:
-		c.status = statusBrowserGone
-		w.WriteHeader(c.status)
+	case errors.Is(err, errBrowserGone) || !c.settled && c.browser.Err() != nil:
+		*c.status = statusBrowserGone
+		w.WriteHeader(statusBrowserGone)
 		return
-	case c.ctx.Err() != nil:
+	case !c.settled && c.ctx.Err() != nil:
 		c.problem(http.StatusGatewayTimeout, "cyoda_timeout", "cyoda did not answer in time."+unsure)
 	case errors.Is(err, ErrCredentials):
 		c.problem(http.StatusBadGateway, "cyoda_refused", "cyoda does not accept the dashboard's own credentials. The operator of the dashboard has to fix this.")
@@ -273,12 +293,12 @@ func (c *call) fail(w http.ResponseWriter, _ *http.Request, err error) {
 }
 
 func (c *call) log(msg string, err error) {
-	c.tokens.log.Error(msg, "requestId", c.w.Header().Get("X-Request-Id"), "status", c.status, "err", err)
+	c.tokens.log.Error(msg, "requestId", c.w.Header().Get("X-Request-Id"), "status", *c.status, "err", err)
 }
 
 // problem writes the same document as package web, which imports this one.
 func (c *call) problem(status int, code, detail string) {
-	c.status = status
+	*c.status = status
 	c.w.Header().Set("Content-Type", "application/problem+json")
 	c.w.WriteHeader(status)
 	_ = json.NewEncoder(c.w).Encode(map[string]any{

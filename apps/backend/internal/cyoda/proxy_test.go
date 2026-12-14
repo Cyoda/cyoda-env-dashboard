@@ -12,6 +12,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,7 +21,7 @@ import (
 )
 
 // front is a server that passes every request to a Proxy as alice, the way the
-// dashboard does, and keeps the status Serve returned.
+// dashboard does, and keeps the status Serve set.
 type front struct {
 	t        *testing.T
 	cyoda    *testkit.Cyoda
@@ -50,7 +52,9 @@ func frontFor(t *testing.T, c *testkit.Cyoda, base string, timeout time.Duration
 			t.Errorf("%s %s is not on the list", r.Method, r.URL)
 			return
 		}
-		f.statuses <- p.Serve(w, r, "alice", m)
+		var status int
+		defer func() { f.statuses <- status }()
+		p.Serve(w, r, "alice", m, &status)
 	}))
 	t.Cleanup(srv.Close)
 	f.url = srv.URL
@@ -68,7 +72,7 @@ func (f *front) status() int {
 	}
 }
 
-// send returns the answer with its body, and checks that Serve returned its status.
+// send returns the answer with its body, and checks that Serve set its status.
 func (f *front) send(method, pathAndQuery string, body io.Reader, header ...string) (*http.Response, string) {
 	f.t.Helper()
 	req, err := http.NewRequest(method, f.url, body)
@@ -89,7 +93,7 @@ func (f *front) send(method, pathAndQuery string, body io.Reader, header ...stri
 		f.t.Fatal(err)
 	}
 	if got := f.status(); got != res.StatusCode {
-		f.t.Errorf("Serve returned %d, the browser got %d", got, res.StatusCode)
+		f.t.Errorf("Serve set %d, the browser got %d", got, res.StatusCode)
 	}
 	return res, string(b)
 }
@@ -283,6 +287,118 @@ func TestUnauthorizedRetriedOnce(t *testing.T) {
 	})
 }
 
+// A server that refuses a call without reading its body closes the connection
+// while the body is still on its way.
+func TestUnauthorizedBeforeTheBodyIsRead(t *testing.T) {
+	for name, size := range map[string]int{"1 MiB": 1 << 20, "10 MiB": 10 << 20} {
+		t.Run(name, func(t *testing.T) {
+			body := bytes.Repeat([]byte("0123456789abcdef"), size/16)
+			var mu sync.Mutex
+			var calls, intact int
+			var refused string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				token := r.Header.Get("Authorization")
+				if calls++; calls%2 == 1 {
+					refused = token
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				if got, err := io.ReadAll(r.Body); err == nil && bytes.Equal(got, body) && token != refused {
+					intact++
+				}
+			}))
+			defer srv.Close()
+			f := frontFor(t, testkit.NewCyoda(t), srv.URL+"/api", time.Minute)
+			failed := 0
+			const n = 20
+			for range n {
+				mu.Lock()
+				calls = 0
+				mu.Unlock()
+				res, _ := f.send("POST", "/model/Order/1/workflow/import", bytes.NewReader(body))
+				mu.Lock()
+				if res.StatusCode != 200 || calls != 2 {
+					failed++
+				}
+				mu.Unlock()
+			}
+			if failed != 0 || intact != n {
+				t.Errorf("%d of %d calls failed, %d bodies arrived intact", failed, n, intact)
+			}
+		})
+	}
+}
+
+func TestExpectContinue(t *testing.T) {
+	t.Run("only with a large body", func(t *testing.T) {
+		f := newFront(t, time.Minute, func(http.ResponseWriter, *http.Request) {})
+		for size, want := range map[int]string{0: "", 2: "", 64 << 10: "", 64<<10 + 1: "100-continue"} {
+			before := len(f.cyoda.Calls())
+			f.send("PUT", "/entity/JSON/"+anID, bytes.NewReader(make([]byte, size)))
+			if got := f.cyoda.Calls()[before:]; len(got) != 1 || got[0].Header.Get("Expect") != want || len(got[0].Body) != size {
+				t.Errorf("%d bytes: %d calls, Expect %q, want %q", size, len(got), got[0].Header.Get("Expect"), want)
+			}
+		}
+	})
+
+	// raw serves each connection with h and counts them.
+	raw := func(t *testing.T, h func(net.Conn, *http.Request)) (f *front, conns *atomic.Int64) {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		conns = &atomic.Int64{}
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				conns.Add(1)
+				go func() {
+					defer conn.Close()
+					if r, err := http.ReadRequest(bufio.NewReader(conn)); err == nil {
+						h(conn, r)
+					}
+				}()
+			}
+		}()
+		return frontFor(t, testkit.NewCyoda(t), "http://"+ln.Addr().String()+"/api", time.Minute), conns
+	}
+	body := bytes.Repeat([]byte("x"), 1<<20)
+
+	t.Run("a server that never sends 100", func(t *testing.T) {
+		got := make(chan []byte, 1)
+		f, conns := raw(t, func(conn net.Conn, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			got <- b
+			_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+		})
+		if res, _ := f.send("PUT", "/entity/JSON/"+anID, bytes.NewReader(body)); res.StatusCode != 200 || conns.Load() != 1 || !bytes.Equal(<-got, body) {
+			t.Errorf("%d after %d calls, or the body is not intact", res.StatusCode, conns.Load())
+		}
+	})
+
+	// The first call may have run, so there must not be a second one.
+	t.Run("a connection that breaks", func(t *testing.T) {
+		for name, read := range map[string]int64{"before the body": 0, "within the body": 1000, "after the body": 1 << 20} {
+			f, conns := raw(t, func(conn net.Conn, r *http.Request) {
+				if read > 0 {
+					_, _ = io.WriteString(conn, "HTTP/1.1 100 Continue\r\n\r\n")
+					_, _ = io.CopyN(io.Discard, r.Body, read)
+				}
+			})
+			res, got := f.send("PUT", "/entity/JSON/"+anID, bytes.NewReader(body))
+			if wantProblem(t, res, got, 502, "cyoda_unreachable"); conns.Load() != 1 {
+				t.Errorf("%s: %d calls", name, conns.Load())
+			}
+		}
+	})
+}
+
 func TestNoToken(t *testing.T) {
 	unused := func(http.ResponseWriter, *http.Request) {}
 
@@ -393,8 +509,8 @@ func TestLimits(t *testing.T) {
 			}
 		})
 		f.dial("GET /api/model/ HTTP/1.1\r\nHost: x\r\n\r\n")
-		if got := f.status(); got != 499 {
-			t.Errorf("Serve returned %d", got)
+		if got := f.status(); got != 200 { // what cyoda answered
+			t.Errorf("status %d", got)
 		}
 	})
 }
@@ -426,7 +542,7 @@ func (f *front) wantCut(name string, status int) {
 		f.t.Errorf("%s: a truncated answer looks complete", name)
 	}
 	if got := f.status(); got != status {
-		f.t.Errorf("%s: Serve returned %d, want %d", name, got, status)
+		f.t.Errorf("%s: Serve set %d, want %d", name, got, status)
 	}
 }
 
@@ -455,6 +571,20 @@ func TestRedirectsAreNotPassedOn(t *testing.T) {
 		if n++; res.Header.Get("Location") != "" || len(f.cyoda.Calls()) != n {
 			t.Errorf("%d: Location %q, %d calls, want %d", status, res.Header.Get("Location"), len(f.cyoda.Calls()), n)
 		}
+	}
+}
+
+// 499 and 504 are for calls without an answer, not for one that is withheld.
+func TestWithheldAnswerKeepsItsReason(t *testing.T) {
+	f := newFront(t, time.Minute, nil)
+	tokens, _ := newTokens(t, f.cyoda, newClock())
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	var status int
+	c := &call{Proxy: &Proxy{tokens: tokens}, ctx: gone, browser: gone, w: httptest.NewRecorder(), status: &status}
+	_, err := c.accept(&http.Response{StatusCode: 302, Body: http.NoBody})
+	if c.fail(c.w, nil, err); status != 502 {
+		t.Errorf("status %d, want 502", status)
 	}
 }
 
@@ -513,13 +643,32 @@ func TestBrowserGoesAway(t *testing.T) {
 		t.Error("the request was answered")
 	}
 	if got := f.status(); got != 499 {
-		t.Errorf("Serve returned %d, want 499", got)
+		t.Errorf("Serve set %d, want 499", got)
+	}
+
+	// After cyoda has answered: the change was made, whoever waits for the answer.
+	f.cyoda.Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "{")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	req, _ = http.NewRequestWithContext(ctx, "DELETE", f.url+"/api/entity/"+anID, nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	res.Body.Close()
+	if got := f.status(); got != 200 {
+		t.Errorf("gone during the answer: status %d, want cyoda's 200", got)
 	}
 
 	// While it sends the body: nothing is passed on.
 	conn := f.dial("PUT /api/entity/JSON/" + anID + " HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n{")
 	conn.Close()
-	if got := f.status(); got != 499 || len(f.cyoda.Calls()) != 1 {
-		t.Errorf("Serve returned %d after %d calls", got, len(f.cyoda.Calls()))
+	if got := f.status(); got != 499 || len(f.cyoda.Calls()) != 2 {
+		t.Errorf("Serve set %d after %d calls", got, len(f.cyoda.Calls()))
 	}
 }

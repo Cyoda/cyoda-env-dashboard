@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -130,6 +131,55 @@ func TestWriteEventWhenTheBrowserGoesAway(t *testing.T) {
 	}
 	if e := s.log.events(t, "write"); len(e) != 1 || e[0]["status"] != float64(499) || e[0]["person"] != "alice" {
 		t.Errorf("events %v", e)
+	}
+}
+
+// headerPanics is a ResponseWriter that fails when the answer starts.
+type headerPanics struct{ http.ResponseWriter }
+
+func (headerPanics) WriteHeader(int) { panic("boom") }
+
+type bodyPanics struct{}
+
+func (bodyPanics) Read([]byte) (int, error) { panic("boom") }
+
+func TestWriteEventWhenServePanics(t *testing.T) {
+	s := newStack(t)
+	s.cyoda.Handle(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, "{")
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}))
+	b := s.browser()
+	b.signIn()
+	rec := func() http.ResponseWriter { return httptest.NewRecorder() }
+	for name, c := range map[string]struct {
+		w      http.ResponseWriter
+		body   io.Reader
+		panics any
+		status int
+	}{
+		// A recorder has no connection to cut, so Serve has to panic.
+		"the answer breaks off": {rec(), strings.NewReader("{}"), http.ErrAbortHandler, 201},
+		"after cyoda's answer":  {headerPanics{rec()}, strings.NewReader("{}"), "boom", 201},
+		"before the call":       {rec(), bodyPanics{}, "boom", 0},
+	} {
+		before := len(s.log.events(t, "write"))
+		r := httptest.NewRequest("PUT", "/api/entity/JSON/"+anID, c.body)
+		r.Header.Set("Content-Type", "application/json")
+		r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: b.cookieValue(sessionCookieName)})
+		got := func() (v any) {
+			defer func() { v = recover() }()
+			s.handler.ServeHTTP(c.w, r)
+			return nil
+		}()
+		if got != c.panics {
+			t.Errorf("%s: panic %v, want %v", name, got, c.panics)
+		}
+		if e := s.log.events(t, "write")[before:]; len(e) != 1 || e[0]["status"] != float64(c.status) || e[0]["person"] != "alice" {
+			t.Errorf("%s: events %v, want one with status %d", name, e, c.status)
+		}
 	}
 }
 

@@ -68,10 +68,12 @@ func (s *server) api() http.Handler {
 			notFound(w, r)
 			return
 		}
-		status := s.Cyoda.Serve(w, r, person.Sub, m)
+		var status int
 		if m.Write {
-			s.writeEvent(r, person.Sub, m, status)
+			// Deferred, because a write may have run even if Serve panics.
+			defer func() { s.writeEvent(r, person.Sub, m, status) }()
 		}
+		s.Cyoda.Serve(w, r, person.Sub, m, &status)
 	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

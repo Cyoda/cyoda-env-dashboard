@@ -17,7 +17,8 @@ func (s *server) event(r *http.Request, name string, attrs ...slog.Attr) {
 }
 
 // writeEvent records an attempt to change something in cyoda-go, with the names
-// and ids of its path but never the query or the body, which hold the data.
+// and ids of its path but never the query or the body, which hold the data. The status is
+// that of cyoda.Proxy.Serve.
 func (s *server) writeEvent(r *http.Request, person string, m cyoda.Match, status int) {
 	s.event(r, "write",
 		slog.String("person", person),
