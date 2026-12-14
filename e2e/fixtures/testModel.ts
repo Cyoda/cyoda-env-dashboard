@@ -1,3 +1,5 @@
+import type { APIRequestContext, APIResponse } from '@playwright/test';
+import { readFixture } from '../dashboard/providers';
 import { test as authTest } from './auth';
 
 export interface ModelRef {
@@ -5,24 +7,99 @@ export interface ModelRef {
   modelVersion: number;
 }
 
-export const test = authTest.extend<{ model: ModelRef }>({
-  model: async ({ request }, use, testInfo) => {
-    const apiBase = process.env.CYODA_API_BASE_URL ?? '';
-    if (!apiBase) throw new Error('CYODA_API_BASE_URL must be set for tests that use the model fixture');
-    const entityName = `E2E_${testInfo.testId.replace(/[^A-Za-z0-9]/g, '_')}_${Date.now()}`;
-    const modelVersion = 1;
-    // No PUT /lock — locking enables data ingestion (Instances territory),
-    // not workflow authoring. Workflows can be authored against an unlocked model.
-    const post = await request.post(
-      `${apiBase}/model/import/JSON/SAMPLE_DATA/${entityName}/${modelVersion}`,
-      { data: { id: 1, name: 'sample' } },
-    );
-    if (!post.ok()) throw new Error(`Model setup failed (${post.status()}): ${await post.text()}`);
+/** A workflow that cyoda-go accepts, with the given states. */
+export const workflow = (name: string, states: Record<string, unknown>) => ({
+  version: '1.5',
+  name,
+  initialState: Object.keys(states)[0],
+  active: true,
+  states,
+});
 
-    await use({ entityName, modelVersion });
+async function accepted(answer: Promise<APIResponse>): Promise<APIResponse> {
+  const response = await answer;
+  if (!response.ok()) {
+    throw new Error(`cyoda-go answered ${response.status()} to ${response.url()}: ${await response.text()}`);
+  }
+  return response;
+}
 
-    // Cleanup — runs even if the test fails.
-    await request.delete(`${apiBase}/model/${entityName}/${modelVersion}`);
+/** Puts test data into cyoda-go, past the dashboard, as the client "demo-seed". */
+export class Cyoda {
+  constructor(private readonly api: APIRequestContext) {}
+
+  async importModel(model: ModelRef): Promise<void> {
+    // Not locked: that is for storing entities, and a workflow can be edited without.
+    const data = { id: 1, name: 'sample' };
+    await accepted(this.api.post(`model/import/JSON/SAMPLE_DATA/${model.entityName}/${model.modelVersion}`, { data }));
+  }
+
+  async deleteModel(model: ModelRef): Promise<void> {
+    await accepted(this.api.delete(`model/${model.entityName}/${model.modelVersion}`));
+  }
+
+  async importWorkflow(model: ModelRef, doc: ReturnType<typeof workflow>): Promise<void> {
+    const data = { importMode: 'MERGE', workflows: [doc] };
+    await accepted(this.api.post(`model/${model.entityName}/${model.modelVersion}/workflow/import`, { data }));
+  }
+
+  async createEntity(model: ModelRef, data: object): Promise<string> {
+    const response = await accepted(this.api.post(`entity/JSON/${model.entityName}/${model.modelVersion}`, { data }));
+    return (await response.json())[0].entityIds[0];
+  }
+
+  async updateEntity(id: string, data: object): Promise<void> {
+    await accepted(this.api.put(`entity/JSON/${id}`, { data }));
+  }
+
+  async deleteEntity(id: string): Promise<void> {
+    await accepted(this.api.delete(`entity/${id}`));
+  }
+}
+
+export interface Order {
+  id: string;
+  /** The address of the list that shows it. */
+  list: string;
+  data: { orderNumber: string; customer: string; quantity: number; note: string };
+}
+
+export const test = authTest.extend<{ cyoda: Cyoda; model: ModelRef; order: Order }>({
+  cyoda: async ({ playwright }, use) => {
+    const { cyodaUrl, seedClient } = readFixture();
+    const client = Buffer.from(`${seedClient.clientId}:${seedClient.clientSecret}`).toString('base64');
+    const anonymous = await playwright.request.newContext({ baseURL: cyodaUrl });
+    const response = await anonymous.post('/api/tenants/demo/oauth/token', {
+      headers: { Authorization: `Basic ${client}` },
+      form: { grant_type: 'client_credentials' },
+    });
+    if (!response.ok()) throw new Error(`cyoda-go gave the client demo-seed no token: ${response.status()}`);
+    const { access_token: token } = await response.json();
+    await anonymous.dispose();
+
+    const api = await playwright.request.newContext({
+      baseURL: `${cyodaUrl}/api/`,
+      extraHTTPHeaders: { Authorization: `Bearer ${token}` },
+    });
+    await use(new Cyoda(api));
+    await api.dispose();
+  },
+
+  /** A model of the test's own, without a workflow. */
+  model: async ({ cyoda }, use, testInfo) => {
+    const model = { entityName: `E2E_${testInfo.testId.replace(/[^A-Za-z0-9]/g, '_')}_${Date.now()}`, modelVersion: 1 };
+    await cyoda.importModel(model);
+    await use(model);
+    await cyoda.deleteModel(model);
+  },
+
+  /** An entity of the test's own, of the demo's model DemoOrder. */
+  order: async ({ cyoda }, use) => {
+    const { name, version } = readFixture().model;
+    const data = { orderNumber: `E2E-${Date.now()}`, customer: 'Test Ltd', quantity: 1, note: 'From a browser test' };
+    const id = await cyoda.createEntity({ entityName: name, modelVersion: version }, data);
+    await use({ id, data, list: `/instances?entityName=${name}&modelVersion=${version}` });
+    await cyoda.deleteEntity(id);
   },
 });
 

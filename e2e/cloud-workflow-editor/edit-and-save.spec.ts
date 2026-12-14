@@ -1,26 +1,17 @@
-import { test, expect } from '../fixtures/testModel';
+import { test, expect, workflow } from '../fixtures/testModel';
+import { REFUSES_SCHEMA_1_5 } from './versionCheck';
 
-test('edit transition name → save → reload → persisted', async ({ page, request, model }) => {
+test.fixme('edit transition name → save → reload → persisted', REFUSES_SCHEMA_1_5, async ({ page, cyoda, model }) => {
   // Seed a workflow via the import API so we don't depend on the create spec passing.
-  await request.post(`${process.env.CYODA_API_BASE_URL}/model/${model.entityName}/${model.modelVersion}/workflow/import`, {
-    data: {
-      importMode: 'MERGE',
-      workflows: [{
-        version: '1.0', name: 'wf1', initialState: 'draft', active: true,
-        states: { draft: { transitions: [{ name: 'oldName', next: 'draft', manual: false }] } },
-      }],
-    },
-  });
+  const transition = { name: 'oldName', next: 'draft', manual: true };
+  await cyoda.importWorkflow(model, workflow('wf1', { draft: { transitions: [transition] } }));
   await page.goto(`/workflow/${model.entityName}/${model.modelVersion}/wf1`);
-  // Switch to Tabular view (it's the default, but explicit is safer)
-  await page.getByRole('radio', { name: /Tabular/ }).click().catch(() => {});
-  // Open the Edit drawer for the row
-  await page.getByRole('button', { name: /^Edit$/ }).first().click();
-  // Now the drawer is open with TransitionForm; the Name field is the transition name
-  const nameInput = page.getByRole('textbox', { name: /^Name$/ }).last();
-  await nameInput.fill('newName');
-  await page.getByRole('button', { name: /^Done$/ }).click();
-  await page.getByRole('button', { name: /^Save$/ }).click();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Edit transition' });
+  await drawer.locator('.ant-form-item').filter({ hasText: 'Name' }).getByRole('textbox').fill('newName');
+  await drawer.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Workflow saved')).toBeVisible();
   await page.reload();
-  await expect(page.getByText('newName')).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'newName' })).toBeVisible();
 });

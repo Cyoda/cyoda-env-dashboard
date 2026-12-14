@@ -1,15 +1,13 @@
-import { test, expect } from '../fixtures/auth';
+import { test, expect } from '../fixtures/testModel';
+import { openOrder } from './open';
 
-test('fire a manual transition (smoke — selectors may need adjustment if no manual transitions exist)', async ({ page }) => {
-  await page.goto('/instances?entityName=DatasetExport&modelVersion=1');
-  await page.getByRole('button', { name: /^Open$/ }).first().click();
-  await page.getByRole('tab', { name: 'Details' }).click();
-  // The "Transition Entity" section either lists transitions or says "No transitions available".
-  const noTrans = page.getByText(/No transitions available/i);
-  if (await noTrans.isVisible()) {
-    test.skip(true, 'No manual transitions on this entity');
-  }
-  // Otherwise click the first transition button and confirm the modal flow.
-  // (Selectors deliberately loose — the precise UX of the transition modal
-  // depends on EntityTransitions rendering; tighten on first real run.)
+test('fire a manual transition', async ({ page, order }) => {
+  await openOrder(page, order);
+  const state = page.locator('.cloud-meta-row').filter({ hasText: 'State' });
+  await expect(state).toContainText('Open');
+  await page.getByRole('button', { name: 'Ship' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Fire' }).click();
+  await expect(page.getByText('Transition "Ship" fired')).toBeVisible();
+  await expect(state).toContainText('Shipped');
+  await expect(page.getByText('No manual transitions from this state')).toBeVisible();
 });

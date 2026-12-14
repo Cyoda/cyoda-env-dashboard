@@ -1,28 +1,29 @@
-import { test, expect } from '../fixtures/testModel';
+import { test, expect, workflow } from '../fixtures/testModel';
+import { REFUSES_SCHEMA_1_5 } from './versionCheck';
 
-test('add group condition with two simple children → save → reload preserves structure', async ({ page, request, model }) => {
-  await request.post(`${process.env.CYODA_API_BASE_URL}/model/${model.entityName}/${model.modelVersion}/workflow/import`, {
-    data: {
-      importMode: 'MERGE',
-      workflows: [{
-        version: '1.0', name: 'wf', initialState: 'draft', active: true,
-        states: { draft: { transitions: [{ name: 't', next: 'draft', manual: false }] } },
-      }],
-    },
-  });
+test.fixme('add group condition with two simple children → save → reload preserves structure', REFUSES_SCHEMA_1_5, async ({ page, cyoda, model }) => {
+  const transition = { name: 't', next: 'draft', manual: true };
+  await cyoda.importWorkflow(model, workflow('wf', { draft: { transitions: [transition] } }));
   await page.goto(`/workflow/${model.entityName}/${model.modelVersion}/wf`);
-  await page.getByRole('button', { name: /^Edit$/ }).first().click();
-  await page.getByRole('button', { name: /Add criterion/ }).click();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Edit transition' });
+  await drawer.getByRole('button', { name: '+ Add criterion' }).click();
   // Switch type from simple → group (no destructive content yet).
-  await page.locator('text=Type:').locator('xpath=following-sibling::*[1]').click();
-  await page.getByText('group', { exact: true }).click();
-  await page.getByRole('button', { name: /Add condition/ }).click();
-  await page.getByRole('button', { name: /Add condition/ }).click();
-  await page.getByRole('button', { name: /^Done$/ }).click();
-  await page.getByRole('button', { name: /^Save$/ }).click();
+  await drawer.locator('.ant-select').filter({ hasText: 'simple' }).click();
+  await page.getByTitle('group', { exact: true }).click();
+  const paths = drawer.getByPlaceholder('JSONPath e.g. $.field');
+  for (const [i, path] of ['$.id', '$.name'].entries()) {
+    await drawer.getByRole('button', { name: 'Add condition' }).click();
+    await paths.nth(i).fill(path);
+    await drawer.getByPlaceholder('Value').nth(i).fill('1');
+  }
+  await drawer.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Workflow saved')).toBeVisible();
   await page.reload();
   // Re-open to assert structure persisted
-  await page.getByRole('button', { name: /^Edit$/ }).first().click();
-  // Two simple inputs visible
-  await expect(page.locator('input[placeholder="JSONPath e.g. $.field"]')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(paths).toHaveCount(2);
+  await expect(paths.nth(0)).toHaveValue('$.id');
+  await expect(paths.nth(1)).toHaveValue('$.name');
 });

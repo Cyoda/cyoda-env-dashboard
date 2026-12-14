@@ -10,11 +10,7 @@
     "preview": "vite preview",
     "type-check": "tsc --noEmit",
     "test": "cd ../.. && vitest apps/saas-app",
-    "test:run": "cd ../.. && vitest run apps/saas-app",
-    "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui",
-    "test:e2e:headed": "playwright test --headed",
-    "test:e2e:report": "playwright show-report"
+    "test:run": "cd ../.. && vitest run apps/saas-app"
   },
   "dependencies": {
     "@ant-design/icons": "^5.5.1",

@@ -1,31 +1,25 @@
-import { test, expect } from '../fixtures/testModel';
+import { test, expect, workflow } from '../fixtures/testModel';
 
-test('dirty guard fires on browser back button', async ({ page, request, model }) => {
-  await request.post(`${process.env.CYODA_API_BASE_URL}/model/${model.entityName}/${model.modelVersion}/workflow/import`, {
-    data: {
-      importMode: 'MERGE',
-      workflows: [{
-        version: '1.0', name: 'wf', initialState: 'draft', active: true,
-        states: { draft: { transitions: [] } },
-      }],
-    },
-  });
+test('dirty guard fires on browser back button', async ({ page, cyoda, model }) => {
+  await cyoda.importWorkflow(model, workflow('wf', { draft: { transitions: [] } }));
+  const editor = `/workflow/${model.entityName}/${model.modelVersion}/wf`;
   // Visit a different page first so we have something to go back to.
-  await page.goto(`/workflows`);
-  await page.goto(`/workflow/${model.entityName}/${model.modelVersion}/wf`);
+  await page.goto('/workflows');
+  await page.goto(editor);
 
   // Make dirty.
-  await page.getByRole('textbox', { name: /^Name$/ }).fill('wf-edited');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('wf-edited');
 
   // Browser back path.
+  const question = page.getByRole('dialog').filter({ hasText: 'Discard unsaved changes?' });
   await page.goBack();
-  await expect(page.getByText(/Discard unsaved changes/i)).toBeVisible();
-  await page.getByRole('button', { name: /Stay/i }).click();
-  await expect(page).toHaveURL(new RegExp(`/workflow/${model.entityName}/${model.modelVersion}/wf$`));
+  await question.getByRole('button', { name: 'Stay' }).click();
+  await expect(question).toBeHidden();
+  await expect(page).toHaveURL(editor);
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('wf-edited');
 
   // Try again, this time discard.
   await page.goBack();
-  await expect(page.getByText(/Discard unsaved changes/i)).toBeVisible();
-  await page.getByRole('button', { name: /Discard/i }).click();
-  await expect(page).toHaveURL(new RegExp(`/workflows`));
+  await question.getByRole('button', { name: 'Discard' }).click();
+  await expect(page).toHaveURL('/workflows');
 });
