@@ -57,7 +57,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: tsc --noEmit (all in-scope packages)
+      - name: tsc --noEmit
         run: pnpm type-check
 
   test:

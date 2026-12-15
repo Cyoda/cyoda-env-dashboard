@@ -8,9 +8,6 @@
   "packageManager": "pnpm@9.15.4",
   "scripts": {
     "dev": "pnpm --filter @cyoda/saas-app dev",
-    "dev:all": "pnpm -r --parallel --if-present run dev",
-    "dev:saas": "pnpm --filter @cyoda/saas-app dev",
-    "build": "pnpm -r --if-present run build",
     "build:saas": "pnpm --filter @cyoda/saas-app run build",
     "test": "vitest",
     "test:run": "vitest run",
@@ -21,8 +18,8 @@
     "test:e2e:headed": "playwright test --headed",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "type-check": "pnpm -r --if-present run type-check",
-    "clean": "pnpm -r --if-present run clean && rm -rf node_modules",
+    "type-check": "pnpm --filter @cyoda/saas-app run type-check",
+    "clean": "rm -rf apps/saas-app/dist apps/saas-app/node_modules node_modules",
     "format": "prettier --write \"apps/saas-app/**/*.{ts,tsx,js,jsx,json,md}\""
   },
   "pnpm": {
@@ -31,7 +28,10 @@
       "@playwright/test",
       "esbuild",
       "playwright"
-    ]
+    ],
+    "overrides": {
+      "dompurify": "^3.2.4"
+    }
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
@@ -41,6 +41,7 @@
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
     "@types/node": "^22.10.7",
+    "@vitejs/plugin-react": "^4.3.4",
     "@vitest/coverage-v8": "^3.2.4",
     "@vitest/ui": "^3.2.4",
     "eslint": "^9.39.4",
@@ -56,12 +57,5 @@
   },
   "engines": {
     "node": ">=22.0.0"
-  },
-  "overrides": {
-    "dompurify": "^3.2.4"
-  },
-  "dependencies": {
-    "cytoscape": "^3.33.1",
-    "monaco-editor": "^0.54.0"
   }
 }
