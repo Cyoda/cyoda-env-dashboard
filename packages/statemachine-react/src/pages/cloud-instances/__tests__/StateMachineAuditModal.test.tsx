@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -124,16 +124,8 @@ describe('StateMachineAuditModal', () => {
       loadAuditEvents: vi.fn().mockReturnValue(new Promise(() => {})),
     } as any);
     renderIt({ open: true, entityId: 'eid' });
-    expect(screen.getByText('Minimum Severity:')).toBeInTheDocument();
+    expect(screen.getByText('Severity:')).toBeInTheDocument();
   });
-});
-
-describe('StateMachineAuditModal on cyoda-go', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.stubEnv('VITE_FEATURE_FLAG_IS_CYODA_GO', 'true');
-  });
-  afterEach(() => vi.unstubAllEnvs());
 
   // cyoda-go answers events of exactly the severity asked for: DEBUG alone hides the INFO ones.
   it('asks for events of every severity at first, and for one when it is chosen', async () => {

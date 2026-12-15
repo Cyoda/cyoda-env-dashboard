@@ -1,1 +1,1 @@
-export { WorkflowEditorCloud } from './WorkflowEditorCloud';
+export { WorkflowReadOnly as WorkflowEditorCloud } from './WorkflowReadOnly';

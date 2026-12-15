@@ -1,55 +1,33 @@
 /**
- * WorkflowsTable — Stage-B presentation component.
- *
- * Receives an array of WorkflowSummary plus per-row action handlers from the page.
- * Both the Delete and Deactivate buttons are disabled when the action would
- * leave the model with zero active workflows (the active-workflow invariant);
- * the gateway also enforces it. On cyoda-go there is no Delete, and the check
- * that runs before each action refuses, with its reason, what this would
- * disable.
+ * The workflows of one model, with the actions of each row. The page checks an
+ * action before it is written; the check refuses, with its reason, what would
+ * leave the model without an active workflow. There is no Delete.
  */
 
 import React from 'react';
-import { Table, Button, Space, Tag, Empty, Tooltip } from 'antd';
+import { Table, Button, Space, Tag, Empty } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { HelperFeatureFlags } from '@cyoda/http-api-react';
 import type { WorkflowSummary } from '../../gateways';
 
 export interface WorkflowsTableProps {
   workflows: WorkflowSummary[];
   loading: boolean;
-  /**
-   * Workflow names currently being activated/deactivated. The corresponding
-   * row's Activate/Deactivate button is disabled while in this set, preventing
-   * double-clicks that could overlap loadWorkflow + updateWorkflow round-trips.
-   */
-  pendingActiveNames?: ReadonlySet<string>;
   onEdit: (name: string) => void;
   onDuplicate: (name: string) => void;
   onRename: (name: string) => void;
   onDeactivate: (name: string) => void;
   onActivate: (name: string) => void;
-  onDelete: (name: string) => void;
 }
 
 export const WorkflowsTable: React.FC<WorkflowsTableProps> = ({
   workflows,
   loading,
-  pendingActiveNames,
   onEdit,
   onDuplicate,
   onRename,
   onDeactivate,
   onActivate,
-  onDelete,
 }) => {
-  // For both Delete and Deactivate: the model must keep at least one active
-  // workflow. The action is blocked iff this row's removal/deactivation
-  // would leave the model with zero active workflows.
-  const go = HelperFeatureFlags.isCyodaGo();
-  const wouldOrphanActive = (rowName: string): boolean =>
-    !go && workflows.filter((w) => w.active && w.name !== rowName).length === 0;
-
   const columns: ColumnsType<WorkflowSummary> = [
     {
       title: 'Name',
@@ -82,7 +60,7 @@ export const WorkflowsTable: React.FC<WorkflowsTableProps> = ({
       render: (_v, row) => (
         <Space>
           <Button size="small" onClick={() => onEdit(row.name)}>
-            {go ? 'Open' : 'Edit'}
+            Open
           </Button>
           <Button size="small" onClick={() => onDuplicate(row.name)}>
             Duplicate
@@ -91,66 +69,14 @@ export const WorkflowsTable: React.FC<WorkflowsTableProps> = ({
             Rename
           </Button>
           {row.active ? (
-            (() => {
-              const orphan = wouldOrphanActive(row.name);
-              const pending = pendingActiveNames?.has(row.name) ?? false;
-              const button = (
-                <Button
-                  size="small"
-                  loading={pending}
-                  disabled={pending || orphan}
-                  onClick={() => onDeactivate(row.name)}
-                >
-                  Deactivate
-                </Button>
-              );
-              return orphan ? (
-                <Tooltip title="Cannot leave the model with no active workflow.">
-                  <span style={{ display: 'inline-block', cursor: 'not-allowed' }}>
-                    {React.cloneElement(button, { style: { pointerEvents: 'none' } })}
-                  </span>
-                </Tooltip>
-              ) : (
-                button
-              );
-            })()
+            <Button size="small" onClick={() => onDeactivate(row.name)}>
+              Deactivate
+            </Button>
           ) : (
-            <Button
-              size="small"
-              loading={pendingActiveNames?.has(row.name)}
-              disabled={pendingActiveNames?.has(row.name)}
-              onClick={() => onActivate(row.name)}
-            >
+            <Button size="small" onClick={() => onActivate(row.name)}>
               Activate
             </Button>
           )}
-          {!go && (() => {
-            const orphan = wouldOrphanActive(row.name);
-            return orphan ? (
-              // Disabled <button> elements don't fire mouse events in most
-              // browsers, so antd Tooltip needs a wrapper element with hover
-              // capture. Spec §5.4 calls for a tooltip; native title doesn't
-              // fire on disabled buttons and looks foreign vs the rest of the
-              // app's antd Tooltips.
-              <Tooltip title="Cannot leave the model with no active workflow.">
-                <span style={{ display: 'inline-block', cursor: 'not-allowed' }}>
-                  <Button
-                    size="small"
-                    danger
-                    disabled
-                    style={{ pointerEvents: 'none' }}
-                    onClick={() => onDelete(row.name)}
-                  >
-                    Delete
-                  </Button>
-                </span>
-              </Tooltip>
-            ) : (
-              <Button size="small" danger onClick={() => onDelete(row.name)}>
-                Delete
-              </Button>
-            );
-          })()}
         </Space>
       ),
     },

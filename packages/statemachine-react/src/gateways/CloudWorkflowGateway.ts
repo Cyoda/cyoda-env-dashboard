@@ -7,11 +7,10 @@
  *   - POST /model/{entityName}/{modelVersion}/workflow/import
  *
  * Stateless — instantiation is free. The factory creates a fresh instance per
- * call (see `getWorkflowGateway()`); do not introduce a singleton cache here
- * without revisiting the HMR-flag-flip behavior the factory test pins.
+ * call (see `getWorkflowGateway()`).
  */
 
-import { axios, HelperFeatureFlags } from '@cyoda/http-api-react';
+import { axios } from '@cyoda/http-api-react';
 import { MustHaveActiveWorkflowError, RenameIncompleteError, WorkflowNotFoundError } from './errors';
 import { parseKeepingNumbers } from './exactJson';
 import type { WorkflowGateway } from './WorkflowGateway';
@@ -39,7 +38,7 @@ function importUrl(modelRef: ModelRef): string {
  * the gateway reads is left as cyoda-go exported it.
  */
 export function withAttachEntity(doc: WorkflowDoc): WorkflowDoc {
-  if (!HelperFeatureFlags.isCyodaGo() || !doc.states) return doc;
+  if (!doc.states) return doc;
   const states = Object.fromEntries(Object.entries(doc.states).map(([name, state]) => [name, !state.transitions ? state : {
     ...state,
     transitions: state.transitions.map((t) => !t.processors ? t : {
@@ -59,10 +58,6 @@ const quietly = { muteErrors: true } as unknown as Parameters<typeof axios.get>[
  * caller's to show, and an answer without a list of workflows is one.
  */
 async function exportedWorkflows(modelRef: ModelRef, options: { checked?: boolean } = {}): Promise<WorkflowDoc[]> {
-  if (!HelperFeatureFlags.isCyodaGo()) {
-    const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef));
-    return response.data.workflows ?? [];
-  }
   const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef), {
     ...(options.checked ? quietly : {}),
     // Numbers as cyoda-go wrote them (see exactJson.ts).
@@ -82,13 +77,11 @@ async function exportedWorkflows(modelRef: ModelRef, options: { checked?: boolea
  * on purpose (`allowCycles`), say by a scheduled transition that polls.
  */
 function reimport(importMode: WorkflowImportRequest['importMode'], workflows: WorkflowDoc[]): WorkflowImportRequest {
-  return HelperFeatureFlags.isCyodaGo()
-    ? { importMode, workflows: workflows.map(withAttachEntity), allowCycles: true }
-    : { importMode, workflows };
+  return { importMode, workflows: workflows.map(withAttachEntity), allowCycles: true };
 }
 
 /**
- * cyoda-go: the model's workflows in stored order, none if it never had one.
+ * The model's workflows in stored order, none if it never had one.
  * A failure is the caller's to show.
  */
 export async function readStoredWorkflows(modelRef: ModelRef): Promise<WorkflowDoc[]> {
@@ -102,7 +95,7 @@ export async function readStoredWorkflows(modelRef: ModelRef): Promise<WorkflowD
 }
 
 /**
- * cyoda-go: one import. Workflows it already holds go back as reimport()
+ * One import. Workflows cyoda-go already holds go back as reimport()
  * sends them. A file goes as it is, with cycles allowed: cyoda-go checks the
  * cycles of every workflow of the model, and those of the stored ones were let
  * in on purpose, while the file's own were named to the person, who confirmed

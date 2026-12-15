@@ -10,9 +10,6 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "dev": "vite --port 3014",
-    "build": "vite build",
-    "preview": "vite preview",
     "test": "cd ../.. && vitest run --environment jsdom packages/statemachine-react/src",
     "test:watch": "cd ../.. && vitest --environment jsdom packages/statemachine-react/src",
     "test:ui": "cd ../.. && vitest --ui --environment jsdom packages/statemachine-react/src",

@@ -33,7 +33,6 @@
     "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom"]
   },
   "include": ["src"],
-  "exclude": ["src/**/*.backup", "src/**/*.backup/**"],
-  "references": [{ "path": "./tsconfig.node.json" }]
+  "exclude": ["src/**/*.backup", "src/**/*.backup/**"]
 }
 

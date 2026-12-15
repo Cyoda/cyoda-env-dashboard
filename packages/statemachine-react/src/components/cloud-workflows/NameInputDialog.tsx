@@ -2,8 +2,7 @@
  * NameInputDialog — reusable name-input modal for Duplicate and Rename flows.
  *
  * Receives `existingNames` to enforce uniqueness client-side. Submits the
- * entered name via `onSubmit`. The page wires this to `useCopyWorkflow` (for
- * Duplicate) or `useRenameWorkflow` (for Rename).
+ * entered name via `onSubmit`; the page then checks the copy or the rename.
  */
 
 import React, { useEffect } from 'react';
@@ -27,8 +26,6 @@ export interface NameInputDialogProps {
    * conflict against itself.
    */
   allowedValue?: string;
-  /** When true, the OK button shows a spinner and is disabled. Wire to a mutation's isPending. */
-  confirmLoading?: boolean;
   onSubmit: (newName: string) => void;
   onCancel: () => void;
 }
@@ -40,7 +37,6 @@ export const NameInputDialog: React.FC<NameInputDialogProps> = ({
   initialValue,
   description,
   allowedValue,
-  confirmLoading,
   onSubmit,
   onCancel,
 }) => {
@@ -69,7 +65,6 @@ export const NameInputDialog: React.FC<NameInputDialogProps> = ({
       open={open}
       onOk={handleOk}
       onCancel={onCancel}
-      confirmLoading={confirmLoading}
       destroyOnHidden
     >
       {description && <p style={{ marginBottom: 16 }}>{description}</p>}

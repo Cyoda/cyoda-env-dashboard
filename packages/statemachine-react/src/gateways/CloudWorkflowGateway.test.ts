@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CloudWorkflowGateway, importWorkflows, readStoredWorkflows } from './CloudWorkflowGateway';
 import { MustHaveActiveWorkflowError, WorkflowNotFoundError } from './errors';
 
@@ -7,12 +7,12 @@ vi.mock('@cyoda/http-api-react', () => ({
     get: vi.fn(),
     post: vi.fn(),
   },
-  HelperFeatureFlags: {
-    isCyodaGo: () => import.meta.env.VITE_FEATURE_FLAG_IS_CYODA_GO === 'true',
-  },
 }));
 
 const { axios } = await import('@cyoda/http-api-react');
+
+/** Every export is read with its numbers as cyoda-go wrote them. */
+const keepingNumbers = expect.objectContaining({ transformResponse: expect.any(Function) });
 
 describe('CloudWorkflowGateway', () => {
   let gateway: CloudWorkflowGateway;
@@ -54,9 +54,7 @@ describe('CloudWorkflowGateway', () => {
 
       const result = await gateway.listWorkflows({ entityName: 'Customer', modelVersion: 1 });
 
-      expect(axios.get).toHaveBeenCalledWith(
-        '/model/Customer/1/workflow/export'
-      );
+      expect(axios.get).toHaveBeenCalledWith('/model/Customer/1/workflow/export', keepingNumbers);
       expect(result).toEqual([
         {
           name: 'Premium',
@@ -82,7 +80,7 @@ describe('CloudWorkflowGateway', () => {
 
       await gateway.listWorkflows({ entityName: 'Some/Class', modelVersion: 2 });
 
-      expect(axios.get).toHaveBeenCalledWith('/model/Some%2FClass/2/workflow/export');
+      expect(axios.get).toHaveBeenCalledWith('/model/Some%2FClass/2/workflow/export', keepingNumbers);
     });
 
     it('throws if modelRef is null', async () => {
@@ -110,7 +108,7 @@ describe('CloudWorkflowGateway', () => {
         'Standard'
       );
 
-      expect(axios.get).toHaveBeenCalledWith('/model/Customer/1/workflow/export');
+      expect(axios.get).toHaveBeenCalledWith('/model/Customer/1/workflow/export', keepingNumbers);
       expect(result).toEqual({
         version: '1.0',
         name: 'Standard',
@@ -180,10 +178,11 @@ describe('CloudWorkflowGateway', () => {
 
       await gateway.deleteWorkflow({ entityName: 'Customer', modelVersion: 1 }, 'DeleteMe');
 
-      expect(axios.get).toHaveBeenCalledWith('/model/Customer/1/workflow/export');
+      expect(axios.get).toHaveBeenCalledWith('/model/Customer/1/workflow/export', keepingNumbers);
       expect(axios.post).toHaveBeenCalledWith('/model/Customer/1/workflow/import', {
         importMode: 'REPLACE',
         workflows: [twoWorkflows.workflows[0]],
+        allowCycles: true,
       });
     });
 
@@ -217,6 +216,7 @@ describe('CloudWorkflowGateway', () => {
       expect(axios.post).toHaveBeenCalledWith('/model/Customer/1/workflow/import', {
         importMode: 'REPLACE',
         workflows: [data.workflows[0]],
+        allowCycles: true,
       });
     });
 
@@ -378,7 +378,7 @@ describe('CloudWorkflowGateway', () => {
         'PremiumCopy'
       );
 
-      expect(axios.get).toHaveBeenCalledWith('/model/Customer/1/workflow/export');
+      expect(axios.get).toHaveBeenCalledWith('/model/Customer/1/workflow/export', keepingNumbers);
       const expectedClone = {
         ...exportResponse.workflows[0],
         name: 'PremiumCopy',
@@ -386,6 +386,7 @@ describe('CloudWorkflowGateway', () => {
       expect(axios.post).toHaveBeenCalledWith('/model/Customer/1/workflow/import', {
         importMode: 'MERGE',
         workflows: [expectedClone],
+        allowCycles: true,
       });
       expect(result).toEqual({ key: 'PremiumCopy' });
     });
@@ -455,11 +456,13 @@ describe('CloudWorkflowGateway', () => {
       expect(axios.post).toHaveBeenNthCalledWith(1, '/model/Customer/1/workflow/import', {
         importMode: 'MERGE',
         workflows: [{ ...onlyOne.workflows[0], name: 'New' }],
+        allowCycles: true,
       });
       // Delete POST (REPLACE keeps only New)
       expect(axios.post).toHaveBeenNthCalledWith(2, '/model/Customer/1/workflow/import', {
         importMode: 'REPLACE',
         workflows: [{ ...onlyOne.workflows[0], name: 'New' }],
+        allowCycles: true,
       });
     });
 
@@ -539,7 +542,7 @@ describe('CloudWorkflowGateway loadWorkflow — typed not-found error', () => {
   });
 });
 
-describe('CloudWorkflowGateway on cyoda-go', () => {
+describe('CloudWorkflowGateway: what cyoda-go exported goes back as it is stored', () => {
   const model = { entityName: 'Customer', modelVersion: 1 };
   // As cyoda-go exports it: numbers as they were written, workflows in stored order.
   const exportText = '{"entityName":"Customer","modelVersion":1,"workflows":['
@@ -554,7 +557,6 @@ describe('CloudWorkflowGateway on cyoda-go', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv('VITE_FEATURE_FLAG_IS_CYODA_GO', 'true');
     gateway = new CloudWorkflowGateway();
     // Like axios: the answer's text goes through the transformResponse the call passes.
     (axios.get as any).mockImplementation(async (_url: string, config?: { transformResponse?: (t: string) => unknown }) => ({
@@ -562,8 +564,6 @@ describe('CloudWorkflowGateway on cyoda-go', () => {
     }));
     (axios.post as any).mockResolvedValue({ data: { success: true } });
   });
-
-  afterEach(() => vi.unstubAllEnvs());
 
   const posted = () => (axios.post as any).mock.calls.map(([, body]: [string, unknown]) => JSON.stringify(body));
 

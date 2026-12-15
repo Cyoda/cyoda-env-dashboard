@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import userEvent from '@testing-library/user-event';
-import { WorkflowEditorCloud } from '../WorkflowEditorCloud';
+import { WorkflowReadOnly } from '../WorkflowReadOnly';
 import { getWorkflowGateway } from '../../../gateways';
 import { parseKeepingNumbers } from '../../../gateways/exactJson';
 import { WorkflowNotFoundError } from '../../../gateways/errors';
@@ -33,8 +33,8 @@ function renderAt(url: string) {
         <MemoryRouter initialEntries={[url]}>
           <Routes>
             <Route path="/workflows" element={<Location />} />
-            <Route path="/workflow/:entityName/:modelVersion/new" element={<WorkflowEditorCloud />} />
-            <Route path="/workflow/:entityName/:modelVersion/:workflowName" element={<WorkflowEditorCloud />} />
+            <Route path="/workflow/:entityName/:modelVersion/new" element={<WorkflowReadOnly />} />
+            <Route path="/workflow/:entityName/:modelVersion/:workflowName" element={<WorkflowReadOnly />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>
@@ -79,18 +79,16 @@ const read = (blob: Blob) => new Promise<string>((resolve) => {
 /** The JSON shown, without the line breaks and indents it was laid out with. */
 const compact = (shown: string) => shown.replace(/\n */g, '').replace(/": /g, '":');
 
-describe('WorkflowEditorCloud on cyoda-go: a workflow is shown, not edited', () => {
+describe('WorkflowReadOnly: a workflow is shown, not edited', () => {
   let gw: ReturnType<typeof makeGateway>;
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv('VITE_FEATURE_FLAG_IS_CYODA_GO', 'true');
     gw = makeGateway();
     vi.mocked(getWorkflowGateway).mockReturnValue(gw as unknown as ReturnType<typeof getWorkflowGateway>);
   });
   // jsdom has neither, so they are put in for a test and taken out again after it.
   const { createObjectURL, revokeObjectURL } = URL;
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;
@@ -164,6 +162,12 @@ describe('WorkflowEditorCloud on cyoda-go: a workflow is shown, not edited', () 
     expect(await screen.findByTestId('location')).toHaveTextContent('/workflows?entityName=Orders&modelVersion=1');
   });
 
+  it('says so when the version in the address is not a number, and asks cyoda-go nothing', async () => {
+    renderAt('/workflow/Orders/abc/wf');
+    expect(await screen.findByText('Bad workflow URL')).toBeInTheDocument();
+    expect(gw.loadWorkflow).not.toHaveBeenCalled();
+  });
+
   it('opens a workflow named "new", at the old address too', async () => {
     gw.loadWorkflow.mockImplementation(async () => ({ ...(parseKeepingNumbers(exported) as object), name: 'new' }));
     renderAt('/workflow/Orders/1/new');
@@ -180,7 +184,7 @@ describe('WorkflowEditorCloud on cyoda-go: a workflow is shown, not edited', () 
           <MemoryRouter initialEntries={['/workflow/Orders/1/new']}>
             <Routes>
               <Route path="/workflows" element={<Location />} />
-              <Route path="/workflow/:entityName/:modelVersion/:workflowName" element={<WorkflowEditorCloud />} />
+              <Route path="/workflow/:entityName/:modelVersion/:workflowName" element={<WorkflowReadOnly />} />
             </Routes>
           </MemoryRouter>
         </QueryClientProvider>

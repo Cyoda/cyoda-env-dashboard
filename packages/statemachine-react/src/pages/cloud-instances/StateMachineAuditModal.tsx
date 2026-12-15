@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Alert, Button, Modal, Select, Space, Table, Tag, Typography } from 'antd';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { HelperFeatureFlags } from '@cyoda/http-api-react';
 import { getInstancesGateway, type AuditEvent } from '../../gateways';
 
 const { Text } = Typography;
@@ -19,8 +18,7 @@ export interface StateMachineAuditModalProps {
 
 export const StateMachineAuditModal: React.FC<StateMachineAuditModalProps> = ({ open, onClose, entityId, transactionId }) => {
   // cyoda-go answers the events of exactly the severity asked for, so it starts with all of them.
-  const go = HelperFeatureFlags.isCyodaGo();
-  const [severity, setSeverity] = useState<Severity | 'ALL'>(go ? 'ALL' : 'DEBUG');
+  const [severity, setSeverity] = useState<Severity | 'ALL'>('ALL');
   // The data changes are in the Audit tab itself; this window shows how the state machine ran.
   const query = useInfiniteQuery({
     queryKey: ['cloud-instances', 'audit', entityId, transactionId ?? null, severity],
@@ -66,10 +64,10 @@ export const StateMachineAuditModal: React.FC<StateMachineAuditModalProps> = ({ 
   return (
     <Modal open={open} onCancel={onClose} footer={null} width={1200} title={title}>
       <Space style={{ marginBottom: 12 }}>
-        <Text>{go ? 'Severity:' : 'Minimum Severity:'}</Text>
+        <Text>Severity:</Text>
         <Select value={severity} onChange={setSeverity} style={{ width: 120 }}
           options={[
-            ...(go ? [{ value: 'ALL', label: 'All' }] : []),
+            { value: 'ALL', label: 'All' },
             ...SEVERITIES.map((s) => ({ value: s, label: s })),
           ]} />
       </Space>

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -161,39 +161,6 @@ describe('WorkflowsCloud', () => {
     });
   });
 
-  it('Delete row action opens the DeleteWorkflowDialog with the kept-list', async () => {
-    vi.mocked(useEntityModelList).mockReturnValue({
-      data: [],
-      isLoading: false,
-      isSuccess: true,
-      isError: false,
-    } as any);
-    vi.mocked(useWorkflowsList).mockReturnValue({
-      data: [
-        // Both active so Premium's delete is enabled (would leave Standard active).
-        { name: 'Premium', desc: undefined, active: true, initialState: 'draft' },
-        { name: 'Standard', desc: undefined, active: true, initialState: 'pending' },
-      ],
-      isLoading: false,
-      dataUpdatedAt: Date.now(),
-    } as any);
-
-    renderPage('/workflows?entityName=Customer&modelVersion=1');
-
-    const deleteButtons = await screen.findAllByRole('button', { name: /^Delete$/ });
-    await userEvent.click(deleteButtons[0]);
-
-    await waitFor(() => {
-      // Dialog title mentions the target.
-      expect(screen.getByText(/Delete workflow "Premium"/)).toBeInTheDocument();
-    });
-    // Kept-list (rendered inside the dialog) shows the remaining workflow.
-    // Scope to the dialog because "Standard" also appears as a row in the
-    // underlying table behind the modal.
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Standard')).toBeInTheDocument();
-  });
-
   it('writes the picker selection back to the URL', async () => {
     vi.mocked(useEntityModelList).mockReturnValue({
       data: [
@@ -242,53 +209,10 @@ describe('WorkflowsCloud', () => {
     // Half-set URL params should NOT produce a modelRef.
     expect(useWorkflowsList).toHaveBeenCalledWith(null);
   });
-
-  it('does not show the Create button when no model is selected', () => {
-    vi.mocked(useEntityModelList).mockReturnValue({
-      data: [],
-      isLoading: false,
-      isSuccess: true,
-      isError: false,
-    } as any);
-    vi.mocked(useWorkflowsList).mockReturnValue({
-      data: undefined,
-      isLoading: false,
-    } as any);
-
-    renderPage('/workflows');
-
-    expect(screen.queryByRole('button', { name: /create new workflow/i })).not.toBeInTheDocument();
-  });
-
-  it('shows the Create button when a model is selected and navigates to /workflow/:e/:v/new', async () => {
-    vi.mocked(useEntityModelList).mockReturnValue({
-      data: [],
-      isLoading: false,
-      isSuccess: true,
-      isError: false,
-    } as any);
-    vi.mocked(useWorkflowsList).mockReturnValue({
-      data: [],
-      isLoading: false,
-    } as any);
-
-    renderPage('/workflows?entityName=Customer&modelVersion=1');
-
-    const createButton = screen.getByRole('button', { name: /create new workflow/i });
-    expect(createButton).toBeInTheDocument();
-
-    await userEvent.click(createButton);
-
-    // The MemoryRouter doesn't expose useLocation here without a probe component;
-    // verify the navigation by asserting the placeholder route's effect indirectly.
-    // For now, asserting the button exists + clicks without crashing is enough; the
-    // navigate target is unit-trivial (encodeURIComponent + template string).
-  });
 });
 
-describe('WorkflowsCloud on cyoda-go', () => {
+describe('WorkflowsCloud: the actions on a workflow', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_FEATURE_FLAG_IS_CYODA_GO', 'true');
     vi.mocked(useEntityModelList).mockReturnValue(
       { data: [], isLoading: false, isSuccess: true, isError: false } as unknown as ReturnType<typeof useEntityModelList>,
     );
@@ -297,7 +221,6 @@ describe('WorkflowsCloud on cyoda-go', () => {
       isLoading: false,
     } as unknown as ReturnType<typeof useWorkflowsList>);
   });
-  afterEach(() => vi.unstubAllEnvs());
 
   it('offers no new workflow, and opens a workflow rather than edits it', async () => {
     renderPage('/workflows?entityName=Customer&modelVersion=1');
