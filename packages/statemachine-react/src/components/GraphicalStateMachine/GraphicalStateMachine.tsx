@@ -57,6 +57,7 @@ export const GraphicalStateMachine: React.FC<GraphicalStateMachineProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout>>();
   
   const [isInitialized, setIsInitialized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -109,7 +110,7 @@ export const GraphicalStateMachine: React.FC<GraphicalStateMachineProps> = ({
 
     if (containerWidth === 0 || containerHeight === 0) {
       // Retry after a short delay
-      setTimeout(() => {
+      retryTimerRef.current = setTimeout(() => {
         setIsInitialized(false);
         init();
       }, 100);
@@ -588,6 +589,8 @@ export const GraphicalStateMachine: React.FC<GraphicalStateMachineProps> = ({
     if (transitions.length > 0 && !isInitialized) {
       init();
     }
+    // Stop waiting for the container's size
+    return () => clearTimeout(retryTimerRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transitions.length, isInitialized]); // Only re-init when transitions count or initialized state changes
 

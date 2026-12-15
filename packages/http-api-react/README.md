@@ -18,9 +18,12 @@ The HTTP client of the dashboard's web pages, and the helpers around it.
   its allow-list.
 - No request carries an `Authorization` header, and nothing here stores a
   token.
-- A 401 leads to the login page, once, however many calls fail together. 502
-  and 503 mean that the backend cannot reach cyoda-go or the provider; they are
-  shown as errors and do not end the session.
+- A 401 leads to the login page, once, however many calls fail together.
+- 502, 503 and 504 are shown as errors and do not end the session. 502 means
+  that the backend cannot reach cyoda-go, or that cyoda-go refuses the
+  backend's own credentials; 504, that cyoda-go did not answer in time. 503
+  means that the backend cannot read the session, or cannot confirm at the
+  provider that the person still has access.
 - `src/utils/errors.ts` shows the errors. A call with `muteErrors: true` shows
   none.
 - Sign-in and logout belong to the backend (`/auth/*`); the app calls them from
