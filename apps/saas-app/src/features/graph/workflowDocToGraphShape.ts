@@ -35,7 +35,6 @@ export function workflowDocToGraphShape(doc: WorkflowDoc): GraphShape {
         endStateName: t.next,
         automated: !t.manual,
         active: !t.disabled,
-        persisted: true,
         criteriaIds: critIds,
         endProcessesIds: procIds,
       });
@@ -44,8 +43,6 @@ export function workflowDocToGraphShape(doc: WorkflowDoc): GraphShape {
         processes.push({
           id: `p:${stateName}/${i}/${pi}`,
           name: p.name,
-          description: '',
-          persisted: true,
         });
       });
 
@@ -53,8 +50,6 @@ export function workflowDocToGraphShape(doc: WorkflowDoc): GraphShape {
         criteria.push({
           id: `c:${stateName}/${i}`,
           name: `${t.name || '(unnamed)'} criterion`,
-          description: '',
-          persisted: true,
         });
       }
     });

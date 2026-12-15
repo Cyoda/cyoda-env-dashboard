@@ -26,7 +26,6 @@ export const getStartStateNode = (
       entityId: transition.startStateId || '',
       id: transition.startStateId || '',
       title: transition.startStateName || '',
-      persisted: transition.persisted,
       type: 'state',
     },
     classes: stateClasses.join(' '),
@@ -59,7 +58,6 @@ export const getEndStateNode = (
       entityId: transition.endStateId || '',
       id: transition.endStateId || '',
       title: transition.endStateName || '',
-      persisted: transition.persisted,
       type: 'state',
     },
     classes: stateClasses.join(' '),
@@ -100,7 +98,6 @@ export const getStatesTransitionsEles = (
         source: transition.startStateId,
         target: transition.endStateId,
         title: `[${transition.automated ? 'A' : 'M'}] ${transition.name}`,
-        persisted: transition.persisted,
         type: 'edge',
       },
       classes: `edge hide-titles-edge ${transition.automated ? '' : 'edge-manual'}`,
@@ -171,20 +168,8 @@ export const getProcessesChildEles = ({
   maxY: number;
 }): NodeConfig[] => {
   if (!transition.endProcessesIds) return [];
-  return transition.endProcessesIds.reduce((result: NodeConfig[], processId: any, index: number) => {
-    // Handle both string IDs and object IDs
-    let process;
-    if (typeof processId === 'string') {
-      // Simple string ID
-      process = processesList.find((p: any) => p.id === processId);
-    } else {
-      // Object ID with persisted/runtime structure
-      process = processesList.find((p: any) => {
-        const pId = p.id?.persisted ? p.id.persistedId : p.id?.runtimeId || p.id;
-        const prId = processId.persisted ? processId.persistedId : processId.runtimeId;
-        return pId === prId;
-      });
-    }
+  return transition.endProcessesIds.reduce((result: NodeConfig[], processId: string, index: number) => {
+    const process = processesList.find((p) => p.id === processId);
 
     if (!process) {
       return result;
@@ -197,7 +182,6 @@ export const getProcessesChildEles = ({
         entityId: process.id,
         id: process.id + '-' + transition.id,
         title: ellipsis(process.name || process.id),
-        persisted: process.persisted,
         type: 'process',
       },
       classes: 'node-process',
@@ -308,20 +292,8 @@ export const getCriteriaChildrenEles = ({
   criteriaList: Criteria[];
 }): NodeConfig[] => {
   if (!transition.criteriaIds) return [];
-  return transition.criteriaIds.reduce((result: NodeConfig[], criteriaId: any, index: number) => {
-    // Handle both string IDs and object IDs
-    let criteria;
-    if (typeof criteriaId === 'string') {
-      // Simple string ID
-      criteria = criteriaList.find((c) => c.id === criteriaId);
-    } else {
-      // Object ID with persisted/runtime structure
-      criteria = criteriaList.find((c: any) => {
-        const cId = c.id?.persisted ? c.id.persistedId : c.id?.runtimeId || c.id;
-        const crId = criteriaId.persisted ? criteriaId.persistedId : criteriaId.runtimeId;
-        return cId === crId;
-      });
-    }
+  return transition.criteriaIds.reduce((result: NodeConfig[], criteriaId: string, index: number) => {
+    const criteria = criteriaList.find((c) => c.id === criteriaId);
 
     if (!criteria) {
       return result;
@@ -335,7 +307,6 @@ export const getCriteriaChildrenEles = ({
         id: transition.id + '-' + criteria.id,
         title: ellipsis(criteria.name || criteria.id),
         fullTitle: criteria.name,
-        persisted: criteria.persisted,
         type: 'criteria',
       },
       classes: 'node-criteria',

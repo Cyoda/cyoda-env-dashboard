@@ -44,12 +44,12 @@ describe('AppHeader', () => {
     expect(screen.queryByText(/business|technical|entity switch/i)).toBeNull();
   });
 
-  it('calls no processing API from the header', () => {
-    // The old header polled through axios, which uses XMLHttpRequest in jsdom.
+  it('makes no calls of its own', () => {
+    // axios uses XMLHttpRequest in jsdom.
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, 'open');
     render(
-      <MemoryRouter initialEntries={['/processing-ui']}>
+      <MemoryRouter initialEntries={['/workflows']}>
         <AppHeader />
       </MemoryRouter>,
     );

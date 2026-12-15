@@ -37,7 +37,6 @@ describe('workflowDocToGraphShape', () => {
     expect(t.endStateName).toBe('b');
     expect(t.automated).toBe(true);
     expect(t.active).toBe(true);
-    expect(t.persisted).toBe(true);
     expect(t.criteriaIds).toEqual([]);
     expect(t.endProcessesIds).toEqual([]);
   });
@@ -65,9 +64,7 @@ describe('workflowDocToGraphShape', () => {
     };
     const out = workflowDocToGraphShape(doc);
     expect(out.transitions[0].criteriaIds).toEqual(['c:a/0']);
-    expect(out.criteria).toEqual([{
-      id: 'c:a/0', name: 'check criterion', description: '', persisted: true,
-    }]);
+    expect(out.criteria).toEqual([{ id: 'c:a/0', name: 'check criterion' }]);
   });
 
   it('emits a Criteria row with derived name when transition name is empty', () => {
@@ -96,8 +93,8 @@ describe('workflowDocToGraphShape', () => {
     const out = workflowDocToGraphShape(doc);
     expect(out.transitions[0].endProcessesIds).toEqual(['p:a/0/0', 'p:a/0/1']);
     expect(out.processes).toEqual([
-      { id: 'p:a/0/0', name: 'p1', description: '', persisted: true },
-      { id: 'p:a/0/1', name: 'p2', description: '', persisted: true },
+      { id: 'p:a/0/0', name: 'p1' },
+      { id: 'p:a/0/1', name: 'p2' },
     ]);
   });
 

@@ -140,7 +140,7 @@ export const GraphicalStateMachine: React.FC<GraphicalStateMachineProps> = ({
         avoidOverlapPadding: 100, // Minimum distance between nodes
       }) as any,
       zoom: 1,
-      pan: { x: 0, y: 0 }, // Start at origin like Vue version
+      pan: { x: 0, y: 0 },
       minZoom: 0.1,
       maxZoom: 4,
       // Don't set autoungrabify - let it default to false
@@ -152,7 +152,7 @@ export const GraphicalStateMachine: React.FC<GraphicalStateMachineProps> = ({
 
     cyRef.current = cy;
 
-    // Listen for layout stop event to fit the graph (matching Vue implementation)
+    // Fit the graph into the view once the layout is done
     cy.one('layoutstop', () => {
       setTimeout(() => {
         cy.fit(undefined, 50);

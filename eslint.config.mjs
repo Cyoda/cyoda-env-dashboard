@@ -7,7 +7,6 @@ import globals from 'globals'
 export default tseslint.config(
   {
     ignores: [
-      '.old_project/**',
       '**/dist/**',
       '**/coverage/**',
       '**/node_modules/**',

@@ -29,11 +29,9 @@ interface MockTransition {
   endStateId: string;
   endStateName: string;
   automated: boolean;
-  persisted: boolean;
-  workflowId: string;
   active?: boolean;
   criteriaIds?: string[];
-  endProcessesIds?: any[];
+  endProcessesIds?: string[];
 }
 
 describe('GraphicalStateMachine Utils', () => {
@@ -725,8 +723,6 @@ describe('GraphicalStateMachine Utils', () => {
       endStateId: 'state-2',
       endStateName: 'End State',
       automated: false,
-      persisted: true,
-      workflowId: 'workflow-1',
       ...overrides,
     });
 
@@ -738,7 +734,6 @@ describe('GraphicalStateMachine Utils', () => {
         expect(result.data.id).toBe('state-1');
         expect(result.data.entityId).toBe('state-1');
         expect(result.data.title).toBe('Start State');
-        expect(result.data.persisted).toBe(true);
         expect(result.data.type).toBe('state');
       });
 
@@ -813,13 +808,6 @@ describe('GraphicalStateMachine Utils', () => {
     });
 
     describe('edge cases', () => {
-      it('should handle persisted false', () => {
-        const transition = createMockTransition({ persisted: false });
-        const result = getStartStateNode(transition as any, null, false);
-
-        expect(result.data.persisted).toBe(false);
-      });
-
       it('should handle empty state name', () => {
         const transition = createMockTransition({ startStateName: '' });
         const result = getStartStateNode(transition as any, null, false);
@@ -838,8 +826,6 @@ describe('GraphicalStateMachine Utils', () => {
       endStateId: 'state-2',
       endStateName: 'End State',
       automated: false,
-      persisted: true,
-      workflowId: 'workflow-1',
       ...overrides,
     });
 
@@ -851,7 +837,6 @@ describe('GraphicalStateMachine Utils', () => {
         expect(result.data.id).toBe('state-2');
         expect(result.data.entityId).toBe('state-2');
         expect(result.data.title).toBe('End State');
-        expect(result.data.persisted).toBe(true);
         expect(result.data.type).toBe('state');
       });
 
@@ -904,8 +889,6 @@ describe('GraphicalStateMachine Utils', () => {
       endStateId: 'state-2',
       endStateName: 'End State',
       automated: false,
-      persisted: true,
-      workflowId: 'workflow-1',
       ...overrides,
     });
 
@@ -1167,17 +1150,14 @@ describe('GraphicalStateMachine Utils', () => {
       endStateId: 'state-2',
       endStateName: 'End State',
       automated: false,
-      persisted: true,
-      workflowId: 'workflow-1',
       criteriaIds: [],
       ...overrides,
     });
 
-    const createMockCriteria = (id: string, name: string, persisted: boolean = true): Criteria => ({
+    const createMockCriteria = (id: string, name: string): Criteria => ({
       id,
       name,
-      persisted,
-    } as any);
+    });
 
     describe('basic functionality', () => {
       it('should create criteria child nodes', () => {
@@ -1229,7 +1209,7 @@ describe('GraphicalStateMachine Utils', () => {
 
       it('should use criteria id as title when name is missing', () => {
         const transition = createMockTransition({ criteriaIds: ['criteria-1'] });
-        const criteriaList = [{ id: 'criteria-1', name: '', persisted: true } as any];
+        const criteriaList = [{ id: 'criteria-1', name: '' }];
         const position = { x: 200, y: 300 };
 
         const result = getCriteriaChildrenEles({
@@ -1306,21 +1286,6 @@ describe('GraphicalStateMachine Utils', () => {
         expect(result[0].data.entityId).toBe('criteria-1');
         expect(result[1].data.entityId).toBe('criteria-2');
       });
-
-      it('should handle persisted false', () => {
-        const transition = createMockTransition({ criteriaIds: ['criteria-1'] });
-        const criteriaList = [createMockCriteria('criteria-1', 'Criteria One', false)];
-        const position = { x: 200, y: 300 };
-
-        const result = getCriteriaChildrenEles({
-          transition: transition as any,
-          criteriaCompoundEleId: 'trans-1-criteria',
-          criteriaList,
-          position,
-        });
-
-        expect(result[0].data.persisted).toBe(false);
-      });
     });
   });
 
@@ -1333,8 +1298,6 @@ describe('GraphicalStateMachine Utils', () => {
       endStateId: 'state-2',
       endStateName: 'End State',
       automated: false,
-      persisted: true,
-      workflowId: 'workflow-1',
       criteriaIds: [],
       ...overrides,
     });
@@ -1342,8 +1305,7 @@ describe('GraphicalStateMachine Utils', () => {
     const createMockCriteria = (id: string, name: string): Criteria => ({
       id,
       name,
-      persisted: true,
-    } as any);
+    });
 
     describe('basic functionality', () => {
       it('should create criteria compound element and children', () => {
@@ -1415,22 +1377,19 @@ describe('GraphicalStateMachine Utils', () => {
       endStateId: 'state-2',
       endStateName: 'End State',
       automated: false,
-      persisted: true,
-      workflowId: 'workflow-1',
       endProcessesIds: [],
       ...overrides,
     });
 
-    const createMockProcess = (id: string, name: string, persisted: boolean = true): Process => ({
-      id: persisted ? { persisted: true, persistedId: id } : { persisted: false, runtimeId: id },
+    const createMockProcess = (id: string, name: string): Process => ({
+      id,
       name,
-      persisted,
-    } as any);
+    });
 
     describe('basic functionality', () => {
       it('should create process child nodes', () => {
-        const processId1 = { persisted: true, persistedId: 'process-1' };
-        const processId2 = { persisted: true, persistedId: 'process-2' };
+        const processId1 = 'process-1';
+        const processId2 = 'process-2';
         const transition = createMockTransition({ endProcessesIds: [processId1, processId2] });
         const processesList = [
           createMockProcess('process-1', 'Process One'),
@@ -1457,7 +1416,7 @@ describe('GraphicalStateMachine Utils', () => {
 
       it('should apply ellipsis to long process names', () => {
         const longName = 'This is a very long process name that should be truncated';
-        const processId = { persisted: true, persistedId: 'process-1' };
+        const processId = 'process-1';
         const transition = createMockTransition({ endProcessesIds: [processId] });
         const processesList = [createMockProcess('process-1', longName)];
         const position = { x: 200, y: 300 };
@@ -1473,26 +1432,8 @@ describe('GraphicalStateMachine Utils', () => {
         expect(result[0].data.title).toBe('This is a very long process name that...');
       });
 
-      it('should handle process with persisted property', () => {
-        const processId = { persisted: true, persistedId: 'process-1' };
-        const transition = createMockTransition({ endProcessesIds: [processId] });
-        const processesList = [createMockProcess('process-1', 'Process One', true)];
-        const position = { x: 200, y: 300 };
-
-        const result = getProcessesChildEles({
-          transition: transition as any,
-          processesList,
-          parent: 'trans-1-processes',
-          compoundPosition: position,
-          maxY: 400,
-        });
-
-        expect(result[0].data.persisted).toBe(true);
-        expect(result[0].data.title).toBe('Process One');
-      });
-
-      it('should create unique ids combining process id object and transition id', () => {
-        const processId = { persisted: true, persistedId: 'process-1' };
+      it('should create unique ids combining process id and transition id', () => {
+        const processId = 'process-1';
         const transition = createMockTransition({ id: 'trans-123', endProcessesIds: [processId] });
         const processesList = [createMockProcess('process-1', 'Process One')];
         const position = { x: 200, y: 300 };
@@ -1505,17 +1446,16 @@ describe('GraphicalStateMachine Utils', () => {
           maxY: 400,
         });
 
-        // The id is process.id (object) + '-' + transition.id
-        expect(result[0].data.id).toContain('trans-123');
-        expect(result[0].data.entityId).toEqual({ persisted: true, persistedId: 'process-1' });
+        expect(result[0].data.id).toBe('process-1-trans-123');
+        expect(result[0].data.entityId).toBe('process-1');
       });
     });
 
     describe('positioning', () => {
       it('should position children using getChildPosition with maxY', () => {
-        const processId1 = { persisted: true, persistedId: 'p1' };
-        const processId2 = { persisted: true, persistedId: 'p2' };
-        const processId3 = { persisted: true, persistedId: 'p3' };
+        const processId1 = 'p1';
+        const processId2 = 'p2';
+        const processId3 = 'p3';
         const transition = createMockTransition({ endProcessesIds: [processId1, processId2, processId3] });
         const processesList = [
           createMockProcess('p1', 'P1'),
@@ -1545,80 +1485,6 @@ describe('GraphicalStateMachine Utils', () => {
       });
     });
 
-    describe('runtime vs persisted processes', () => {
-      it('should handle persisted processes', () => {
-        const processId = { persisted: true, persistedId: 'process-1' };
-        const transition = createMockTransition({ endProcessesIds: [processId] });
-        const processesList = [createMockProcess('process-1', 'Process One', true)];
-        const position = { x: 200, y: 300 };
-
-        const result = getProcessesChildEles({
-          transition: transition as any,
-          processesList,
-          parent: 'trans-1-processes',
-          compoundPosition: position,
-          maxY: 400,
-        });
-
-        expect(result).toHaveLength(1);
-        expect(result[0].data.persisted).toBe(true);
-      });
-
-      it('should handle runtime processes', () => {
-        const processId = { persisted: false, runtimeId: 'process-1' };
-        const transition = createMockTransition({ endProcessesIds: [processId] });
-        const processesList = [createMockProcess('process-1', 'Process One', false)];
-        const position = { x: 200, y: 300 };
-
-        const result = getProcessesChildEles({
-          transition: transition as any,
-          processesList,
-          parent: 'trans-1-processes',
-          compoundPosition: position,
-          maxY: 400,
-        });
-
-        expect(result).toHaveLength(1);
-        expect(result[0].data.persisted).toBe(false);
-      });
-
-      it('should match processes by persistedId when persisted', () => {
-        const processId = { persisted: true, persistedId: 'process-123' };
-        const transition = createMockTransition({ endProcessesIds: [processId] });
-        const processesList = [createMockProcess('process-123', 'Process One', true)];
-        const position = { x: 200, y: 300 };
-
-        const result = getProcessesChildEles({
-          transition: transition as any,
-          processesList,
-          parent: 'trans-1-processes',
-          compoundPosition: position,
-          maxY: 400,
-        });
-
-        expect(result).toHaveLength(1);
-        expect(result[0].data.title).toBe('Process One');
-      });
-
-      it('should match processes by runtimeId when not persisted', () => {
-        const processId = { persisted: false, runtimeId: 'process-456' };
-        const transition = createMockTransition({ endProcessesIds: [processId] });
-        const processesList = [createMockProcess('process-456', 'Process Two', false)];
-        const position = { x: 200, y: 300 };
-
-        const result = getProcessesChildEles({
-          transition: transition as any,
-          processesList,
-          parent: 'trans-1-processes',
-          compoundPosition: position,
-          maxY: 400,
-        });
-
-        expect(result).toHaveLength(1);
-        expect(result[0].data.title).toBe('Process Two');
-      });
-    });
-
     describe('edge cases', () => {
       it('should handle empty endProcessesIds', () => {
         const transition = createMockTransition({ endProcessesIds: [] });
@@ -1637,9 +1503,9 @@ describe('GraphicalStateMachine Utils', () => {
       });
 
       it('should skip processes not found in list', () => {
-        const processId1 = { persisted: true, persistedId: 'process-1' };
-        const processId2 = { persisted: true, persistedId: 'process-missing' };
-        const processId3 = { persisted: true, persistedId: 'process-2' };
+        const processId1 = 'process-1';
+        const processId2 = 'process-missing';
+        const processId3 = 'process-2';
         const transition = createMockTransition({ endProcessesIds: [processId1, processId2, processId3] });
         const processesList = [
           createMockProcess('process-1', 'Process One'),
@@ -1670,17 +1536,14 @@ describe('GraphicalStateMachine Utils', () => {
       endStateId: 'state-2',
       endStateName: 'End State',
       automated: false,
-      persisted: true,
-      workflowId: 'workflow-1',
       endProcessesIds: [],
       ...overrides,
     });
 
-    const createMockProcess = (id: string, name: string, persisted: boolean = true): Process => ({
-      id: persisted ? { persisted: true, persistedId: id } : { persisted: false, runtimeId: id },
+    const createMockProcess = (id: string, name: string): Process => ({
+      id,
       name,
-      persisted,
-    } as any);
+    });
 
     const createMockEndStateEle = (position: Position = { x: 300, y: 400 }) => ({
       position: () => position,
@@ -1692,7 +1555,7 @@ describe('GraphicalStateMachine Utils', () => {
 
     describe('basic functionality', () => {
       it('should create complete process element structure', () => {
-        const processId = { persisted: true, persistedId: 'process-1' };
+        const processId = 'process-1';
         const transition = createMockTransition({ endProcessesIds: [processId] });
         const processesList = [createMockProcess('process-1', 'Process One')];
         const endStateEle = createMockEndStateEle();
@@ -1715,7 +1578,7 @@ describe('GraphicalStateMachine Utils', () => {
       });
 
       it('should create source element with correct properties', () => {
-        const processId = { persisted: true, persistedId: 'process-1' };
+        const processId = 'process-1';
         const transition = createMockTransition({ endProcessesIds: [processId] });
         const processesList = [createMockProcess('process-1', 'Process One')];
         const endStateEle = createMockEndStateEle();
@@ -1740,7 +1603,7 @@ describe('GraphicalStateMachine Utils', () => {
       });
 
       it('should create parent compound element with correct properties', () => {
-        const processId = { persisted: true, persistedId: 'process-1' };
+        const processId = 'process-1';
         const transition = createMockTransition({ endProcessesIds: [processId] });
         const processesList = [createMockProcess('process-1', 'Process One')];
         const endStateEle = createMockEndStateEle();
@@ -1762,7 +1625,7 @@ describe('GraphicalStateMachine Utils', () => {
       });
 
       it('should create edge connecting source to parent', () => {
-        const processId = { persisted: true, persistedId: 'process-1' };
+        const processId = 'process-1';
         const transition = createMockTransition({ endProcessesIds: [processId] });
         const processesList = [createMockProcess('process-1', 'Process One')];
         const endStateEle = createMockEndStateEle();
@@ -1785,8 +1648,8 @@ describe('GraphicalStateMachine Utils', () => {
       });
 
       it('should create children process nodes', () => {
-        const processId1 = { persisted: true, persistedId: 'process-1' };
-        const processId2 = { persisted: true, persistedId: 'process-2' };
+        const processId1 = 'process-1';
+        const processId2 = 'process-2';
         const transition = createMockTransition({ endProcessesIds: [processId1, processId2] });
         const processesList = [
           createMockProcess('process-1', 'Process One'),
@@ -1812,7 +1675,7 @@ describe('GraphicalStateMachine Utils', () => {
 
     describe('positioning', () => {
       it('should calculate position from getProcessCompoundPosition', () => {
-        const processId = { persisted: true, persistedId: 'process-1' };
+        const processId = 'process-1';
         const transition = createMockTransition({ endProcessesIds: [processId] });
         const processesList = [createMockProcess('process-1', 'Process One')];
         const endStateEle = createMockEndStateEle({ x: 300, y: 400 });
@@ -1834,7 +1697,7 @@ describe('GraphicalStateMachine Utils', () => {
       });
 
       it('should use position from positionsMap when available', () => {
-        const processId = { persisted: true, persistedId: 'process-1' };
+        const processId = 'process-1';
         const transition = createMockTransition({ endProcessesIds: [processId] });
         const processesList = [createMockProcess('process-1', 'Process One')];
         const endStateEle = createMockEndStateEle();
@@ -1856,7 +1719,7 @@ describe('GraphicalStateMachine Utils', () => {
       });
 
       it('should lock parent when position is in map', () => {
-        const processId = { persisted: true, persistedId: 'process-1' };
+        const processId = 'process-1';
         const transition = createMockTransition({ endProcessesIds: [processId] });
         const processesList = [createMockProcess('process-1', 'Process One')];
         const endStateEle = createMockEndStateEle();
@@ -1877,7 +1740,7 @@ describe('GraphicalStateMachine Utils', () => {
       });
 
       it('should not lock parent when position is not in map', () => {
-        const processId = { persisted: true, persistedId: 'process-1' };
+        const processId = 'process-1';
         const transition = createMockTransition({ endProcessesIds: [processId] });
         const processesList = [createMockProcess('process-1', 'Process One')];
         const endStateEle = createMockEndStateEle();
@@ -1896,7 +1759,7 @@ describe('GraphicalStateMachine Utils', () => {
       });
 
       it('should pass maxY to children based on endStateEle position', () => {
-        const processId = { persisted: true, persistedId: 'process-1' };
+        const processId = 'process-1';
         const transition = createMockTransition({ endProcessesIds: [processId] });
         const processesList = [createMockProcess('process-1', 'Process One')];
         const endStatePosition = { x: 300, y: 500 };
@@ -1940,7 +1803,7 @@ describe('GraphicalStateMachine Utils', () => {
       });
 
       it('should return empty object when no children are created', () => {
-        const processId = { persisted: true, persistedId: 'process-missing' };
+        const processId = 'process-missing';
         const transition = createMockTransition({ endProcessesIds: [processId] });
         const processesList = [createMockProcess('process-1', 'Process One')];
         const endStateEle = createMockEndStateEle();
@@ -1961,9 +1824,9 @@ describe('GraphicalStateMachine Utils', () => {
 
     describe('real-world scenarios', () => {
       it('should handle multiple processes with complex positioning', () => {
-        const processId1 = { persisted: true, persistedId: 'p1' };
-        const processId2 = { persisted: true, persistedId: 'p2' };
-        const processId3 = { persisted: true, persistedId: 'p3' };
+        const processId1 = 'p1';
+        const processId2 = 'p2';
+        const processId3 = 'p3';
         const transition = createMockTransition({
           id: 'trans-approval',
           endProcessesIds: [processId1, processId2, processId3]
@@ -1993,27 +1856,6 @@ describe('GraphicalStateMachine Utils', () => {
 
         // Third child should be centered (odd count)
         expect(result.children[2].position?.x).toBe(result.position.x);
-      });
-
-      it('should handle runtime processes', () => {
-        const processId = { persisted: false, runtimeId: 'runtime-process-1' };
-        const transition = createMockTransition({ endProcessesIds: [processId] });
-        const processesList = [createMockProcess('runtime-process-1', 'Runtime Process', false)];
-        const endStateEle = createMockEndStateEle();
-        const transitionEdge = createMockTransitionEdge();
-        const positionsMap: PositionsMap = {};
-
-        const result = getProcessesEles({
-          transition: transition as any,
-          endStateEle,
-          positionsMap,
-          processesList,
-          transitionEdge,
-        });
-
-        expect(result.children).toHaveLength(1);
-        expect(result.children[0].data.persisted).toBe(false);
-        expect(result.children[0].data.title).toBe('Runtime Process');
       });
     });
   });

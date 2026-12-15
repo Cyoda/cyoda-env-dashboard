@@ -4,7 +4,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AxiosError } from 'axios';
-import { message, Modal, notification } from 'antd';
+import { message, Modal } from 'antd';
 import { HelperErrors } from './errors';
 
 // Mock Ant Design components
@@ -16,9 +16,6 @@ vi.mock('antd', () => ({
     info: vi.fn(),
   },
   Modal: {
-    error: vi.fn(),
-  },
-  notification: {
     error: vi.fn(),
   },
 }));
@@ -321,106 +318,39 @@ describe('HelperErrors', () => {
     });
   });
 
-  describe('error dictionary handling', () => {
-    it('should handle errors from dictionary', () => {
-      const error = {
-        isAxiosError: true,
-        response: {
-          status: 400,
-          data: {
-            errors: {
-              field1: 'NON_EXISTING_TRANSITION',
-              field2: 'ILLEGAL_UPDATE_CHANGES',
-            },
-          },
-        },
-        message: 'Request failed',
-      } as AxiosError;
+  describe('errors as cyoda-go and the backend send them', () => {
+    const answered = (status: number, data: object) =>
+      ({ isAxiosError: true, response: { status, data }, message: `Request failed with status code ${status}` }) as AxiosError;
 
-      HelperErrors.handler(error);
+    it('shows the detail of an error of cyoda-go', () => {
+      HelperErrors.handler(answered(400, {
+        type: 'about:blank',
+        title: 'Bad Request',
+        status: 400,
+        detail: 'TRANSITION_NOT_FOUND: transition "no-such-transition" not found in state "Open": transition not found',
+        instance: '/entity/JSON/4efcee30-f8c3-11f1-9ea0-9221af4f3d3e/no-such-transition',
+        properties: { errorCode: 'TRANSITION_NOT_FOUND' },
+      }));
 
-      // Should show notifications with messages from dictionary
-      expect(notification.error).toHaveBeenCalledTimes(2);
-      expect(notification.error).toHaveBeenCalledWith({
-        message: 'Error',
-        description: "Transition doesn't exist",
-      });
-      expect(notification.error).toHaveBeenCalledWith({
-        message: 'Error',
-        description: 'Such changes are not allowed on update, maybe you want to create new entity?',
-      });
+      expect(message.error).toHaveBeenCalledTimes(1);
+      expect(message.error).toHaveBeenCalledWith(
+        'Bad Request: TRANSITION_NOT_FOUND: transition "no-such-transition" not found in state "Open": transition not found',
+      );
+      expect(Modal.error).not.toHaveBeenCalled();
     });
 
-    it('should handle single error from dictionary', () => {
-      const error = {
-        isAxiosError: true,
-        response: {
-          status: 400,
-          data: {
-            errors: {
-              field1: 'NON_EXISTING_WORKFLOW',
-            },
-          },
-        },
-        message: 'Request failed',
-      } as AxiosError;
+    it('shows the detail of an error of the dashboard\'s backend', () => {
+      HelperErrors.handler(answered(403, {
+        code: 'cross_site',
+        detail: 'This request did not come from the dashboard.',
+        requestId: '7622d164b02223ba',
+        status: 403,
+        title: 'Forbidden',
+      }));
 
-      HelperErrors.handler(error);
-
-      expect(notification.error).toHaveBeenCalledTimes(1);
-      expect(notification.error).toHaveBeenCalledWith({
-        message: 'Error',
-        description: "Workflow doesn't exist",
-      });
-    });
-
-    it('should handle mixed known and unknown error codes', () => {
-      const error = {
-        isAxiosError: true,
-        response: {
-          status: 400,
-          data: {
-            errors: {
-              field1: 'NON_EXISTING_WORKFLOW',
-              field2: 'UNKNOWN_ERROR_CODE',
-            },
-          },
-        },
-        message: 'Request failed',
-      } as AxiosError;
-
-      HelperErrors.handler(error);
-
-      // Should show notifications for both, using fallback for unknown code
-      expect(notification.error).toHaveBeenCalledTimes(2);
-      expect(notification.error).toHaveBeenCalledWith({
-        message: 'Error',
-        description: "Workflow doesn't exist",
-      });
-      expect(notification.error).toHaveBeenCalledWith({
-        message: 'Error',
-        description: 'UNKNOWN_ERROR_CODE',
-      });
-    });
-
-    it('should not use dictionary for non-object errors', () => {
-      const error = {
-        isAxiosError: true,
-        response: {
-          status: 400,
-          data: {
-            errors: ['Error 1', 'Error 2'],
-          },
-        },
-        message: 'Request failed',
-      } as AxiosError;
-
-      HelperErrors.handler(error);
-
-      // Should handle as array, not dictionary
-      expect(notification.error).not.toHaveBeenCalled();
-      expect(message.error).toHaveBeenCalledWith('Bad Request: Error 1, Error 2');
+      expect(message.error).toHaveBeenCalledTimes(1);
+      expect(message.error).toHaveBeenCalledWith('Forbidden: This request did not come from the dashboard.');
+      expect(Modal.error).not.toHaveBeenCalled();
     });
   });
 });
-

@@ -55,8 +55,7 @@ export default defineConfig({
       '**/dist/**',
       '**/e2e/**',
       '**/*.spec.ts',
-      '**/*.spec.js',
-      '.old_project/**'
+      '**/*.spec.js'
     ]
   },
   resolve: {

@@ -50,10 +50,8 @@ describe('GraphicalStateMachine', () => {
       endStateName: 'End State',
       automated: true,
       active: true,
-      persisted: true,
       criteriaIds: [],
       endProcessesIds: [],
-      workflowId: 'workflow1',
     },
   ];
 
@@ -141,10 +139,8 @@ describe('GraphicalStateMachine', () => {
         endStateName: 'Another State',
         automated: false,
         active: false, // This one is inactive
-        persisted: true,
         criteriaIds: [],
         endProcessesIds: [],
-        workflowId: 'workflow1',
       },
     ];
 

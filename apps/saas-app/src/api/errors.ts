@@ -1,6 +1,5 @@
 import { AxiosError } from 'axios';
-import { message, Modal, notification } from 'antd';
-import ERROR_MESSAGES from './errorMessages.json';
+import { message, Modal } from 'antd';
 
 /**
  * Error handler utility
@@ -45,18 +44,6 @@ export class HelperErrors {
       return;
     }
 
-    // Check for errors from dictionary (like in Vue project)
-    if (data && data.errors && this.isErrorExistInDictionary(data.errors)) {
-      const messages = this.getAllErrorMessagesFromDictionaries(data.errors);
-      messages.forEach((msg) => {
-        notification.error({
-          message: 'Error',
-          description: msg,
-        });
-      });
-      return;
-    }
-
     // Extract error message
     let errorMessage = 'An error occurred';
     let errorDetail = '';
@@ -82,7 +69,7 @@ export class HelperErrors {
       errorMessage = error.message;
     }
 
-    // For server errors (500), show detailed modal like in Vue project
+    // A server error stays on the screen until it is closed
     if (status === 500) {
       const fullMessage = errorDetail
         ? `The Cyoda server encountered an unexpected error: ${errorMessage}\n\n${errorDetail}`
@@ -158,25 +145,6 @@ export class HelperErrors {
    */
   static error(msg: string): void {
     message.error(msg);
-  }
-
-  /**
-   * Check if error exists in dictionary
-   */
-  private static isErrorExistInDictionary(errors: any): boolean {
-    if (typeof errors !== 'object') return false;
-    return Object.values(errors).some((error) => {
-      return ERROR_MESSAGES[error as keyof typeof ERROR_MESSAGES];
-    });
-  }
-
-  /**
-   * Get all error messages from dictionaries
-   */
-  private static getAllErrorMessagesFromDictionaries(errors: any): string[] {
-    return Object.values(errors).map((error) => {
-      return ERROR_MESSAGES[error as keyof typeof ERROR_MESSAGES] || (error as string);
-    });
   }
 }
 
