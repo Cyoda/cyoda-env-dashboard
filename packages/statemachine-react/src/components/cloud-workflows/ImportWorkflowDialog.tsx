@@ -1,10 +1,11 @@
 /**
  * ImportWorkflowDialog — imports one workflow file into a model of cyoda-go
  * (spec 13a): what it changes against the stored workflow of its name, its
- * own cycles of automatic transitions, then the check, then the import.
+ * own cycles of automatic transitions, which the person confirms, then the
+ * check, then the import, which allows cycles.
  */
-import React, { useMemo, useState } from 'react';
-import { Alert, Button, Modal, Space, Typography } from 'antd';
+import React, { useMemo, useRef, useState } from 'react';
+import { Alert, Button, Checkbox, Modal, Space, Typography } from 'antd';
 import type { ModelRef, WorkflowDoc } from '../../gateways';
 import { ModelPicker } from './ModelPicker';
 import { ActionCheck } from './ActionCheck';
@@ -25,6 +26,11 @@ type FileState = { doc: WorkflowDoc; serial: number } | { error: string } | null
 
 const quoted = (items: string[]) => items.map((i) => `"${i}"`).join(', ');
 
+/** "a", "a and b", "a, b and c" */
+const joined = (items: string[]) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+
+const cycleText = (cycle: string[]) => cycle.join(' → ');
+
 const ChangeList: React.FC<{ name: string; model: ModelRef; changes: Changes | 'new' }> = ({ name, model, changes }) => {
   const where = `${model.entityName}.${model.modelVersion}`;
   if (changes === 'new') {
@@ -36,6 +42,7 @@ const ChangeList: React.FC<{ name: string; model: ModelRef; changes: Changes | '
     changes.transitionsAdded.length > 0 && `Transitions added: ${quoted(changes.transitionsAdded)}`,
     changes.transitionsRemoved.length > 0 && `Transitions removed: ${quoted(changes.transitionsRemoved)}`,
     changes.transitionsChanged.length > 0 && `Transitions changed: ${quoted(changes.transitionsChanged)}`,
+    ...changes.attachEntityChanged.map((c) => `Processor "${c.processor}" on "${c.transition}": attachEntity from ${c.from} to ${c.to}`),
     changes.criterionChanged && 'The workflow\'s criterion changes.',
     changes.active && (changes.active.to ? 'It becomes active.' : 'It becomes inactive.'),
   ].filter((line): line is string => typeof line === 'string');
@@ -45,6 +52,9 @@ const ChangeList: React.FC<{ name: string; model: ModelRef; changes: Changes | '
       {lines.length > 0
         ? <ul style={{ margin: 0, paddingLeft: 20 }}>{lines.map((l) => <li key={l}>{l}</li>)}</ul>
         : <Paragraph style={{ margin: 0 }}>States, transitions, criterion and active stay as they are.</Paragraph>}
+      {changes.attachEntityChanged.some((c) => c.to) && (
+        <Paragraph style={{ margin: '4px 0 0' }}>A processor without attachEntity in the file gets attachEntity true.</Paragraph>
+      )}
     </div>
   );
 };
@@ -52,19 +62,27 @@ const ChangeList: React.FC<{ name: string; model: ModelRef; changes: Changes | '
 export const ImportWorkflowDialog: React.FC<ImportWorkflowDialogProps> = ({ open, initialModel, onDone, onCancel }) => {
   const [model, setModel] = useState<ModelRef | null>(initialModel);
   const [file, setFile] = useState<FileState>(null);
+  const [cyclesConfirmed, setCyclesConfirmed] = useState(false);
+  // Only the read of the file chosen last counts.
+  const choice = useRef(0);
 
   const chooseFile = async (chosen: File | undefined) => {
+    const serial = ++choice.current;
+    setCyclesConfirmed(false);
     if (!chosen) return setFile(null);
+    let next: FileState;
     try {
-      setFile({ doc: await readWorkflowFile(chosen), serial: Date.now() });
+      next = { doc: await readWorkflowFile(chosen), serial };
     } catch (err) {
-      setFile({ error: (err as Error).message });
+      next = { error: (err as Error).message };
     }
+    if (serial === choice.current) setFile(next);
   };
 
   const doc = file && 'doc' in file ? file.doc : null;
   const action = useMemo<WorkflowAction | null>(() => (doc ? { kind: 'import', workflow: doc } : null), [doc]);
   const cycles = useMemo(() => (doc ? findUnguardedCycles(doc) : []), [doc]);
+  const cycleList = joined(cycles.map(cycleText));
 
   return (
     <Modal title="Import a workflow" open={open} onCancel={onCancel} footer={null} width={720} destroyOnHidden>
@@ -95,10 +113,16 @@ export const ImportWorkflowDialog: React.FC<ImportWorkflowDialogProps> = ({ open
             description={
               <>
                 <ul style={{ margin: '4px 0 8px', paddingLeft: 20 }}>
-                  {cycles.map((c) => <li key={c.join('>')}>{c.join(' → ')}</li>)}
+                  {cycles.map((c) => <li key={c.join('>')}>{cycleText(c)}</li>)}
                 </ul>
-                These automatic transitions have no criterion and go round without end. cyoda-go refuses such a
-                workflow unless an import allows cycles, which this one does not.
+                <Paragraph style={{ marginBottom: 8 }}>
+                  These automatic transitions have no criterion: an entity goes round them without end, waiting only
+                  where a transition is scheduled, as a workflow that polls does. cyoda-go takes such a workflow only
+                  from an import that allows cycles.
+                </Paragraph>
+                <Checkbox checked={cyclesConfirmed} onChange={(e) => setCyclesConfirmed(e.target.checked)}>
+                  Import "{doc?.name}" with the {cycles.length === 1 ? 'cycle' : 'cycles'} {cycleList}
+                </Checkbox>
               </>
             }
           />
@@ -109,6 +133,7 @@ export const ImportWorkflowDialog: React.FC<ImportWorkflowDialogProps> = ({ open
             modelRef={model}
             action={action}
             goLabel={`Import "${doc.name}"`}
+            confirmed={cycles.length === 0 || cyclesConfirmed}
             describe={(checked) => (
               <ChangeList name={doc.name} model={model} changes={describeChanges(checked.stored.find((w) => w.name === doc.name), doc)} />
             )}

@@ -36,7 +36,7 @@ describe('checkAction', () => {
   it('counts nothing for a refused action', async () => {
     vi.mocked(readStoredWorkflows).mockResolvedValue([stored[1]]);
     const checked = await checkAction(model, { kind: 'deactivate', name: 'plain' });
-    expect(checked.verdict.refusals).toEqual([{ kind: 'no-active' }]);
+    expect(checked.verdict.refusals).toEqual([{ kind: 'no-active', already: false }]);
     expect(countByState).not.toHaveBeenCalled();
   });
 

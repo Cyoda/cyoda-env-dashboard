@@ -1,16 +1,21 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ImportWorkflowDialog } from './ImportWorkflowDialog';
 import { checkAction, writeChecked, type Checked } from './actions/runCheck';
+import { readWorkflowFile } from './actions/importFile';
 import { useEntityModelList } from '../../hooks/useStatemachine';
 import type { WorkflowDoc } from '../../gateways';
 
 vi.mock('./actions/runCheck', async () => {
   const actual = await vi.importActual<typeof import('./actions/runCheck')>('./actions/runCheck');
   return { ...actual, checkAction: vi.fn(), writeChecked: vi.fn() };
+});
+vi.mock('./actions/importFile', async () => {
+  const actual = await vi.importActual<typeof import('./actions/importFile')>('./actions/importFile');
+  return { ...actual, readWorkflowFile: vi.fn(actual.readWorkflowFile) };
 });
 vi.mock('../../hooks/useStatemachine', async () => {
   const actual = await vi.importActual<typeof import('../../hooks/useStatemachine')>('../../hooks/useStatemachine');
@@ -85,17 +90,82 @@ describe('ImportWorkflowDialog', () => {
     expect(await screen.findByText('"returns" is new in Order.1. It is added after the model\'s other workflows.')).toBeInTheDocument();
   });
 
-  it('names the file\'s own cycles of automatic transitions', async () => {
-    renderDialog();
+  it('names the file\'s own cycles of automatic transitions, and imports it only when they are confirmed', async () => {
+    const { onDone } = renderDialog();
     const looping = {
       ...stored,
       states: {
-        Open: { transitions: [{ name: 'a', next: 'Wait', manual: false }] },
+        Open: { transitions: [{ name: 'a', next: 'Wait', manual: false }, { name: 'c', next: 'Done', manual: false }] },
         Wait: { transitions: [{ name: 'b', next: 'Open', manual: false, schedule: { delayMs: 1000 } }] },
+        Done: { transitions: [{ name: 'again', next: 'Done', manual: false }] },
       },
     };
     await chooseFile(fileOf(looping));
     expect(await screen.findByText('Open → Wait → Open')).toBeInTheDocument();
-    expect(screen.getByText(/cyoda-go refuses such a workflow unless an import allows cycles, which this one does not/)).toBeInTheDocument();
+    expect(screen.getByText('Done → Done')).toBeInTheDocument();
+    expect(screen.getByText(/cyoda-go takes such a workflow only from an import that allows cycles/)).toBeInTheDocument();
+
+    const go = await screen.findByRole('button', { name: 'Import "orders"' });
+    expect(go).toBeDisabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Import "orders" with the cycles Open → Wait → Open and Done → Done' }));
+    expect(go).toBeEnabled();
+    await userEvent.click(go);
+    expect(writeChecked).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(model, 'orders');
+  });
+
+  it('asks for no confirmation of a file without such a cycle', async () => {
+    renderDialog();
+    await chooseFile(fileOf(stored));
+    expect(await screen.findByRole('button', { name: 'Import "orders"' })).toBeEnabled();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByText('Cycles of automatic transitions')).not.toBeInTheDocument();
+  });
+
+  it('names a processor whose attachEntity the file changes', async () => {
+    const withProcessor = (config: object) => ({
+      ...stored,
+      states: { ...stored.states, Open: { transitions: [{ name: 'ship', next: 'Shipped', manual: true, processors: [{ type: 'externalized', name: 'notify', config }] }] } },
+    });
+    vi.mocked(checkAction).mockImplementation(async (modelRef) => ({
+      modelRef,
+      stored: [withProcessor({ calculationNodesTags: 'mail' }) as WorkflowDoc],
+      plan: { subject: 'orders', activates: true, after: [], write: { importMode: 'MERGE', workflows: [], stored: false } },
+      verdict: { refusals: [], stuck: [] },
+    }) as Checked);
+    renderDialog();
+    await chooseFile(fileOf(withProcessor({ calculationNodesTags: 'mail' })));
+    expect(await screen.findByText('Processor "notify" on "Open: ship": attachEntity from false to true')).toBeInTheDocument();
+    expect(screen.getByText('A processor without attachEntity in the file gets attachEntity true.')).toBeInTheDocument();
+  });
+
+  it('says nothing changes for a file that writes out the attachEntity false the stored workflow leaves out', async () => {
+    const withProcessor = (config: object) => ({
+      ...stored,
+      states: { ...stored.states, Open: { transitions: [{ name: 'ship', next: 'Shipped', manual: true, processors: [{ type: 'externalized', name: 'notify', config }] }] } },
+    });
+    vi.mocked(checkAction).mockImplementation(async (modelRef) => ({
+      modelRef,
+      stored: [withProcessor({ calculationNodesTags: 'mail' }) as WorkflowDoc],
+      plan: { subject: 'orders', activates: true, after: [], write: { importMode: 'MERGE', workflows: [], stored: false } },
+      verdict: { refusals: [], stuck: [] },
+    }) as Checked);
+    renderDialog();
+    await chooseFile(fileOf(withProcessor({ attachEntity: false, calculationNodesTags: 'mail' })));
+    expect(await screen.findByText('States, transitions, criterion and active stay as they are.')).toBeInTheDocument();
+  });
+
+  it('keeps the file chosen last when the read of an earlier one ends after it', async () => {
+    let finishFirst: (doc: WorkflowDoc) => void = () => {};
+    vi.mocked(readWorkflowFile).mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+    renderDialog();
+    await chooseFile(fileOf({ ...stored, name: 'first' }));
+    await chooseFile(fileOf({ ...stored, name: 'second' }));
+    expect(await screen.findByRole('button', { name: 'Import "second"' })).toBeInTheDocument();
+    finishFirst({ ...stored, name: 'first' });
+    await new Promise((r) => setTimeout(r, 0));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Import "second"' })).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Import "first"' })).not.toBeInTheDocument();
+    expect(checkAction).not.toHaveBeenCalledWith(model, expect.objectContaining({ workflow: expect.objectContaining({ name: 'first' }) }));
   });
 });

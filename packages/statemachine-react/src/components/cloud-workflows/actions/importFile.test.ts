@@ -75,6 +75,7 @@ describe('describeChanges', () => {
       transitionsAdded: ['Open: hold'],
       transitionsRemoved: ['Open: cancel'],
       transitionsChanged: ['Open: ship'],
+      attachEntityChanged: [],
       criterionChanged: false,
     });
   });
@@ -83,6 +84,49 @@ describe('describeChanges', () => {
     const stored = doc({ Open: { transitions: [t('ship', 'Done')] }, Done: {} });
     const next = doc({ Open: { transitions: [t('ship', 'Done', { disabled: false, processors: [], criterion: null })] }, Done: { transitions: [] } });
     expect(describeChanges(stored, next)).toMatchObject({ transitionsChanged: [], statesAdded: [], statesRemoved: [] });
+  });
+
+  describe('attachEntity of a processor', () => {
+    // cyoda-go 0.9.1 exports attachEntity only when it is true, and an import without it stores true.
+    const p = (config?: object) => ({ type: 'externalized' as const, name: 'notify', ...(config ? { config } : {}) });
+    const withProcessor = (processor: object) => doc({ Open: { transitions: [t('ship', 'Done', { processors: [processor] })] }, Done: {} });
+
+    it('reads it as false where the stored workflow leaves it out, and as true where the file does', () => {
+      const stored = withProcessor(p({ calculationNodesTags: 'mail' }));
+      const file = withProcessor(p({ calculationNodesTags: 'mail' }));
+      expect(describeChanges(stored, file)).toMatchObject({
+        transitionsChanged: ['Open: ship'],
+        attachEntityChanged: [{ transition: 'Open: ship', processor: 'notify', from: false, to: true }],
+      });
+    });
+
+    it('sees no change in a file that writes out the false the stored workflow leaves out', () => {
+      const stored = withProcessor(p({ calculationNodesTags: 'mail' }));
+      const file = withProcessor(p({ attachEntity: false, calculationNodesTags: 'mail' }));
+      expect(describeChanges(stored, file)).toMatchObject({ transitionsChanged: [], attachEntityChanged: [] });
+    });
+
+    it('reads a processor without settings the same way on each side', () => {
+      expect(describeChanges(withProcessor(p({})), withProcessor(p()))).toMatchObject({
+        attachEntityChanged: [{ transition: 'Open: ship', processor: 'notify', from: false, to: true }],
+      });
+      expect(describeChanges(withProcessor(p({ attachEntity: true })), withProcessor(p()))).toMatchObject({
+        transitionsChanged: [], attachEntityChanged: [],
+      });
+    });
+
+    it('names a change from true to false', () => {
+      const stored = withProcessor(p({ attachEntity: true }));
+      expect(describeChanges(stored, withProcessor(p({ attachEntity: false })))).toMatchObject({
+        attachEntityChanged: [{ transition: 'Open: ship', processor: 'notify', from: true, to: false }],
+      });
+    });
+
+    it('does not take the order of the settings for a change', () => {
+      const stored = withProcessor(p({ calculationNodesTags: 'mail', retryPolicy: 'FIXED' }));
+      const file = withProcessor(p({ retryPolicy: 'FIXED', attachEntity: false, calculationNodesTags: 'mail' }));
+      expect(describeChanges(stored, file)).toMatchObject({ transitionsChanged: [], attachEntityChanged: [] });
+    });
   });
 
   it('says when the criterion or active changes', () => {

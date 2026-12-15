@@ -1,14 +1,18 @@
 /**
  * A workflow of cyoda-go, shown and not edited: workflows are written with
  * coding agents and reach an environment by CI/CD or import. The graph and the
- * JSON show the workflow as cyoda-go exported it, and Export saves that JSON.
+ * JSON show the workflow as cyoda-go exported it, and Export saves that JSON,
+ * with one difference: a processor's attachEntity false, which cyoda-go 0.9.1
+ * leaves out of an export, is written out, since an import without it stores
+ * true. So the file imports back to what is stored.
  */
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { Button, Radio, Result, Space, Spin, Tag, Typography } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import type { WorkflowDoc } from '../../gateways';
 import { WorkflowNotFoundError } from '../../gateways/errors';
+import { withAttachEntity } from '../../gateways/CloudWorkflowGateway';
 import { useWorkflowDoc } from '../../hooks/useStatemachine';
 import { GraphicalView } from './views/GraphicalView';
 import { ConfigView } from './views/ConfigView';
@@ -38,6 +42,7 @@ export const WorkflowReadOnly: React.FC = () => {
   const isOldNewAddress = params.workflowName === undefined;
 
   const query = useWorkflowDoc(modelRef, params.workflowName ?? 'new', !isBadRef);
+  const doc = useMemo(() => (query.data ? withAttachEntity(query.data) : undefined), [query.data]);
 
   if (isBadRef) {
     return <Result status="404" title="Bad workflow URL" subTitle="entityName or modelVersion missing or invalid." extra={<a href="/workflows">Back to workflows</a>} />;
@@ -48,7 +53,6 @@ export const WorkflowReadOnly: React.FC = () => {
   if (query.isError) {
     return <Result status="warning" title={(query.error as Error).message} extra={<Link to={list}>Back to workflows</Link>} />;
   }
-  const doc = query.data;
   if (!doc) return <Spin style={{ margin: 24 }} />;
 
   return (

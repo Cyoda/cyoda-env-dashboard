@@ -57,6 +57,13 @@ const exported = [
   '{"name":"expire","next":"done","manual":false,"schedule":{"delayMs":86400000}}]}}}',
 ].join('');
 
+/**
+ * What the page shows and exports: the export with attachEntity false written
+ * out where cyoda-go left it out, so that the file imports back to what is
+ * stored (an import without it stores true).
+ */
+const shownJson = exported.replace('"config":{"calculationNodesTags":"mail"}', '"config":{"attachEntity":false,"calculationNodesTags":"mail"}');
+
 const makeGateway = () => ({
   loadWorkflow: vi.fn().mockImplementation(async () => parseKeepingNumbers(exported)),
   saveWorkflow: vi.fn(), copyWorkflow: vi.fn(), deleteWorkflow: vi.fn(), renameWorkflow: vi.fn(), listWorkflows: vi.fn(),
@@ -96,11 +103,12 @@ describe('WorkflowEditorCloud on cyoda-go: a workflow is shown, not edited', () 
     expect(screen.getByRole('heading', { name: 'wf' })).toBeInTheDocument();
   });
 
-  it('shows the JSON exactly as cyoda-go exported it', async () => {
+  it('shows the JSON as cyoda-go exported it, with the attachEntity false it leaves out written out', async () => {
+    expect(shownJson).not.toBe(exported);
     renderAt('/workflow/Orders/1/wf');
     await userEvent.click(await screen.findByText('JSON'));
     const shown = screen.getByTestId('workflow-json').textContent!;
-    expect(compact(shown)).toBe(exported);
+    expect(compact(shown)).toBe(shownJson);
     expect(shown).toContain('"limit": 1.0');
     expect(shown).toContain('12345678901234567890');
   });
@@ -133,7 +141,7 @@ describe('WorkflowEditorCloud on cyoda-go: a workflow is shown, not edited', () 
     expect(downloads).toEqual([{ href: 'blob:workflow', download: 'wf.json' }]);
     expect(files).toHaveLength(1);
     expect(files[0].type).toBe('application/json');
-    expect(compact(await read(files[0]))).toBe(exported);
+    expect(compact(await read(files[0]))).toBe(shownJson);
     // Revoked once the click has been handled, not during it.
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:workflow'));
   });

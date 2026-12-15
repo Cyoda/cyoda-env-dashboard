@@ -34,9 +34,11 @@ function importUrl(modelRef: ModelRef): string {
 /**
  * cyoda-go 0.9.1 exports a processor's `attachEntity` only when it is true,
  * while an import without it means true. Written out in what is sent back, a
- * false stays false. The workflow read is left as cyoda-go exported it.
+ * false stays false; written out in what the read-only page shows and exports,
+ * a file the dashboard hands out imports back to what is stored. The workflow
+ * the gateway reads is left as cyoda-go exported it.
  */
-function withAttachEntity(doc: WorkflowDoc): WorkflowDoc {
+export function withAttachEntity(doc: WorkflowDoc): WorkflowDoc {
   if (!HelperFeatureFlags.isCyodaGo() || !doc.states) return doc;
   const states = Object.fromEntries(Object.entries(doc.states).map(([name, state]) => [name, !state.transitions ? state : {
     ...state,
@@ -52,17 +54,25 @@ function withAttachEntity(doc: WorkflowDoc): WorkflowDoc {
 /** A call whose failure the caller shows, instead of the usual notification. */
 const quietly = { muteErrors: true } as unknown as Parameters<typeof axios.get>[1];
 
-/** The model's workflows as cyoda-go exports them. */
-async function exportedWorkflows(modelRef: ModelRef, options: { quiet?: boolean } = {}): Promise<WorkflowDoc[]> {
+/**
+ * The model's workflows as cyoda-go exports them. `checked`: a failure is the
+ * caller's to show, and an answer without a list of workflows is one.
+ */
+async function exportedWorkflows(modelRef: ModelRef, options: { checked?: boolean } = {}): Promise<WorkflowDoc[]> {
   if (!HelperFeatureFlags.isCyodaGo()) {
     const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef));
     return response.data.workflows ?? [];
   }
   const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef), {
-    ...(options.quiet ? quietly : {}),
+    ...(options.checked ? quietly : {}),
     // Numbers as cyoda-go wrote them (see exactJson.ts).
     transformResponse: (text: unknown) => (typeof text === 'string' ? parseKeepingNumbers(text) : text),
   });
+  if (options.checked && !Array.isArray(response.data?.workflows)) {
+    throw new Error(
+      `cyoda-go answered the export of ${modelRef.entityName}.${modelRef.modelVersion} in a form the dashboard cannot read: it holds no list of workflows.`,
+    );
+  }
   return response.data.workflows ?? [];
 }
 
@@ -83,7 +93,7 @@ function reimport(importMode: WorkflowImportRequest['importMode'], workflows: Wo
  */
 export async function readStoredWorkflows(modelRef: ModelRef): Promise<WorkflowDoc[]> {
   try {
-    return await exportedWorkflows(modelRef, { quiet: true });
+    return await exportedWorkflows(modelRef, { checked: true });
   } catch (err) {
     const code = (err as { response?: { data?: { properties?: { errorCode?: unknown } } } }).response?.data?.properties?.errorCode;
     if (code === 'WORKFLOW_NOT_FOUND') return [];
@@ -93,14 +103,18 @@ export async function readStoredWorkflows(modelRef: ModelRef): Promise<WorkflowD
 
 /**
  * cyoda-go: one import. Workflows it already holds go back as reimport()
- * sends them; a file goes as it is, and cyoda-go checks its cycles as usual.
- * A failure is the caller's to show.
+ * sends them. A file goes as it is, with cycles allowed: cyoda-go checks the
+ * cycles of every workflow of the model, and those of the stored ones were let
+ * in on purpose, while the file's own were named to the person, who confirmed
+ * them (ImportWorkflowDialog). A failure is the caller's to show.
  */
 export async function importWorkflows(
   modelRef: ModelRef,
   write: { importMode: 'MERGE' | 'REPLACE'; workflows: WorkflowDoc[]; stored: boolean },
 ): Promise<void> {
-  const body = write.stored ? reimport(write.importMode, write.workflows) : { importMode: write.importMode, workflows: write.workflows };
+  const body = write.stored
+    ? reimport(write.importMode, write.workflows)
+    : { importMode: write.importMode, workflows: write.workflows, allowCycles: true };
   await axios.post(importUrl(modelRef), body, quietly);
 }
 

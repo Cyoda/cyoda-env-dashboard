@@ -656,6 +656,13 @@ describe('CloudWorkflowGateway on cyoda-go', () => {
       expect(await readStoredWorkflows(model)).toEqual([]);
     });
 
+    it('does not read an answer without a list of workflows as no workflows', async () => {
+      vi.mocked(axios.get).mockResolvedValueOnce({ data: { entityName: 'Customer', modelVersion: 1 } });
+      await expect(readStoredWorkflows(model)).rejects.toThrow(
+        'cyoda-go answered the export of Customer.1 in a form the dashboard cannot read: it holds no list of workflows.',
+      );
+    });
+
     it('passes on any other failure to read', async () => {
       const problem = { status: 404, data: { properties: { errorCode: 'MODEL_NOT_FOUND' } } };
       vi.mocked(axios.get).mockRejectedValueOnce(Object.assign(new Error('Request failed'), { response: problem }));
@@ -672,10 +679,10 @@ describe('CloudWorkflowGateway on cyoda-go', () => {
       expect(processorsOf(posted()[0], 'p')).toEqual(processorsSent);
     });
 
-    it('sends an imported file as it is, and lets cyoda-go check its cycles', async () => {
+    it('sends an imported file as it is, with cycles allowed: the person has confirmed those of the file', async () => {
       const [, p] = JSON.parse(workflowsOf(withProcessors));
       await importWorkflows(model, { importMode: 'MERGE', workflows: [p], stored: false });
-      expect(posted()).toEqual([JSON.stringify({ importMode: 'MERGE', workflows: [p] })]);
+      expect(posted()).toEqual([JSON.stringify({ importMode: 'MERGE', workflows: [p], allowCycles: true })]);
     });
   });
 });

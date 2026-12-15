@@ -45,7 +45,7 @@ export async function checkAction(modelRef: ModelRef, action: WorkflowAction): P
     throw new CheckIncompleteError(problemText(err));
   }
   const plan = planAction(stored, action);
-  if (refusals(plan).length > 0) return { modelRef, stored, plan, verdict: check(stored, plan, new Map()) };
+  if (refusals(stored, plan).length > 0) return { modelRef, stored, plan, verdict: check(stored, plan, new Map()) };
 
   let counts: Map<string, Record<string, number>>;
   try {

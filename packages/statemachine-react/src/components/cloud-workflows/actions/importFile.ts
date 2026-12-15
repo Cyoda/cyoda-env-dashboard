@@ -2,8 +2,8 @@
  * A workflow file chosen for import, and what it changes against the stored
  * workflow of the same name.
  */
-import { parseKeepingNumbers } from '../../../gateways/exactJson';
-import type { TransitionDefinition, WorkflowDoc } from '../../../gateways';
+import { ExactNumber, parseKeepingNumbers } from '../../../gateways/exactJson';
+import type { ProcessorDefinition, TransitionDefinition, WorkflowDoc } from '../../../gateways';
 
 /** The dashboard's limit on a request body. */
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -50,6 +50,14 @@ export async function readWorkflowFile(file: Blob): Promise<WorkflowDoc> {
   return value as unknown as WorkflowDoc;
 }
 
+export interface AttachEntityChange {
+  /** "state: transition" */
+  transition: string;
+  processor: string;
+  from: boolean;
+  to: boolean;
+}
+
 export interface Changes {
   statesAdded: string[];
   statesRemoved: string[];
@@ -57,38 +65,75 @@ export interface Changes {
   transitionsAdded: string[];
   transitionsRemoved: string[];
   transitionsChanged: string[];
+  /** Processors of transitions on both sides whose attachEntity changes. */
+  attachEntityChanged: AttachEntityChange[];
   criterionChanged: boolean;
   active?: { from: boolean; to: boolean };
 }
 
-/** A transition as text, without the values cyoda-go leaves out of an export. */
-function transitionText(t: TransitionDefinition): string {
-  const { disabled, processors, criterion, ...rest } = t;
-  return JSON.stringify({
-    ...rest,
-    ...(disabled ? { disabled } : {}),
-    ...(processors && processors.length > 0 ? { processors } : {}),
-    ...(criterion !== undefined && criterion !== null ? { criterion } : {}),
-  });
+/**
+ * A processor's attachEntity. cyoda-go 0.9.1 exports it only when it is true,
+ * so a stored workflow without it means false; an import without it stores
+ * true, so a file without it means true.
+ */
+type Side = 'stored' | 'file';
+function attachEntity(p: ProcessorDefinition, side: Side): boolean {
+  const value = (p.config as { attachEntity?: unknown } | undefined)?.attachEntity;
+  return typeof value === 'boolean' ? value : side === 'file';
 }
 
-function transitions(doc: WorkflowDoc): Map<string, string> {
-  const result = new Map<string, string>();
+/** JSON whose objects have their keys in order, so that only content counts. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!value || typeof value !== 'object' || value instanceof ExactNumber) return value;
+  return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical((value as Record<string, unknown>)[k])]));
+}
+
+/** A transition as text, without the values cyoda-go leaves out of an export, attachEntity written out. */
+function transitionText(t: TransitionDefinition, side: Side): string {
+  const { disabled, processors, criterion, ...rest } = t;
+  return JSON.stringify(canonical({
+    ...rest,
+    ...(disabled ? { disabled } : {}),
+    ...(processors && processors.length > 0
+      ? { processors: processors.map((p) => ({ ...p, config: { ...p.config, attachEntity: attachEntity(p, side) } })) }
+      : {}),
+    ...(criterion !== undefined && criterion !== null ? { criterion } : {}),
+  }));
+}
+
+function transitions(doc: WorkflowDoc): Map<string, TransitionDefinition> {
+  const result = new Map<string, TransitionDefinition>();
   for (const [state, def] of Object.entries(doc.states ?? {})) {
-    for (const t of def?.transitions ?? []) result.set(`${state}: ${t.name}`, transitionText(t));
+    for (const t of def?.transitions ?? []) result.set(`${state}: ${t.name}`, t);
   }
   return result;
 }
 
 const without = (a: Iterable<string>, b: { has(key: string): boolean }) => [...a].filter((k) => !b.has(k));
 
-/** What `next` changes against the stored workflow of its name; 'new' if there is none. */
+/** The processors at the same place and of the same name in both, whose attachEntity differs. */
+function attachEntityChanges(key: string, before: TransitionDefinition, after: TransitionDefinition): AttachEntityChange[] {
+  return (after.processors ?? []).flatMap((p, i) => {
+    const old = before.processors?.[i];
+    if (!old || old.name !== p.name) return [];
+    const from = attachEntity(old, 'stored');
+    const to = attachEntity(p, 'file');
+    return from === to ? [] : [{ transition: key, processor: p.name, from, to }];
+  });
+}
+
+/**
+ * What the file's workflow `next` changes against the stored workflow of its
+ * name; 'new' if there is none.
+ */
 export function describeChanges(stored: WorkflowDoc | undefined, next: WorkflowDoc): Changes | 'new' {
   if (!stored) return 'new';
   const before = new Set(Object.keys(stored.states ?? {}));
   const after = new Set(Object.keys(next.states ?? {}));
   const tBefore = transitions(stored);
   const tAfter = transitions(next);
+  const both = [...tAfter].filter(([k]) => tBefore.has(k));
   const wasActive = stored.active !== false;
   const isActive = next.active !== false;
   return {
@@ -96,8 +141,9 @@ export function describeChanges(stored: WorkflowDoc | undefined, next: WorkflowD
     statesRemoved: without(before, after),
     transitionsAdded: without(tAfter.keys(), tBefore),
     transitionsRemoved: without(tBefore.keys(), tAfter),
-    transitionsChanged: [...tAfter].filter(([k, text]) => tBefore.has(k) && tBefore.get(k) !== text).map(([k]) => k),
-    criterionChanged: JSON.stringify(stored.criterion ?? null) !== JSON.stringify(next.criterion ?? null),
+    transitionsChanged: both.filter(([k, t]) => transitionText(tBefore.get(k)!, 'stored') !== transitionText(t, 'file')).map(([k]) => k),
+    attachEntityChanged: both.flatMap(([k, t]) => attachEntityChanges(k, tBefore.get(k)!, t)),
+    criterionChanged: JSON.stringify(canonical(stored.criterion ?? null)) !== JSON.stringify(canonical(next.criterion ?? null)),
     ...(wasActive !== isActive ? { active: { from: wasActive, to: isActive } } : {}),
   };
 }

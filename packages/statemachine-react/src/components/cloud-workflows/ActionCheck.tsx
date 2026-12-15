@@ -18,6 +18,8 @@ export interface ActionCheckProps {
   goLabel: string;
   /** Shown above the verdict, e.g. what an import changes. */
   describe?: (checked: Checked) => React.ReactNode;
+  /** False while the caller still waits for a confirmation of its own, e.g. of a file's cycles. */
+  confirmed?: boolean;
   onDone: () => void;
   onCancel: () => void;
 }
@@ -37,6 +39,9 @@ function listNames(names: Array<string | null>): string {
 }
 
 function refusalText(r: Refusal): string {
+  if (r.kind === 'no-active' && r.already) {
+    return 'This model has no active workflow, so cyoda-go runs every entity on its default workflow. Activate one of its workflows first, or import an active one.';
+  }
   if (r.kind === 'no-active') {
     return 'No active workflow would be left in this model, and cyoda-go would run every entity on its default workflow. Activate another workflow first.';
   }
@@ -58,7 +63,7 @@ const StuckWarning: React.FC<{ stuck: Stuck[] }> = ({ stuck }) => (
   <Alert
     type="error"
     showIcon
-    message="Entities would be stuck"
+    message="Entities would be stuck; some of them may be stuck already"
     description={
       <>
         <ul style={{ margin: '4px 0 8px', paddingLeft: 20 }}>
@@ -91,7 +96,7 @@ function NotChecked({ notChecked }: { notChecked: NonNullable<Verdict['notChecke
   );
 }
 
-export const ActionCheck: React.FC<ActionCheckProps> = ({ modelRef, action, goLabel, describe, onDone, onCancel }) => {
+export const ActionCheck: React.FC<ActionCheckProps> = ({ modelRef, action, goLabel, describe, confirmed = true, onDone, onCancel }) => {
   const [status, setStatus] = useState<Status>({ kind: 'checking' });
   const [typed, setTyped] = useState('');
   const [uncheckedAccepted, setUncheckedAccepted] = useState(false);
@@ -138,7 +143,7 @@ export const ActionCheck: React.FC<ActionCheckProps> = ({ modelRef, action, goLa
   const { verdict, plan } = checked;
   const refused = verdict.refusals.length > 0;
   const nameMatches = typed === plan.subject;
-  const canGo = !refused && !writeError && (verdict.stuck.length === 0 || nameMatches) && (!verdict.notChecked || uncheckedAccepted);
+  const canGo = confirmed && !refused && !writeError && (verdict.stuck.length === 0 || nameMatches) && (!verdict.notChecked || uncheckedAccepted);
 
   const go = async () => {
     setStatus({ kind: 'checked', checked, writing: true });

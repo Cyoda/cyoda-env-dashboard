@@ -1,16 +1,20 @@
+import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { readFixture } from '../dashboard/providers';
 import { test, expect, workflow, workflowText, type ModelRef } from '../fixtures/testModel';
+import { ordersText } from './orders';
 
 const listOf = (model: ModelRef) => `/workflows?entityName=${model.entityName}&modelVersion=${model.modelVersion}`;
 
 /** Chooses a file in the import dialog of the model's list, and gives the dialog. */
-async function importFile(page: Page, model: ModelRef, doc: object) {
+async function importFile(page: Page, model: ModelRef, doc: object | string | Buffer) {
   await page.goto(listOf(model));
   await page.getByRole('button', { name: 'Import workflow' }).click();
   const dialog = page.getByRole('dialog', { name: 'Import a workflow' });
   await dialog.getByLabel('Workflow file').setInputFiles({
-    name: 'workflow.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)),
+    name: 'workflow.json',
+    mimeType: 'application/json',
+    buffer: Buffer.isBuffer(doc) ? doc : Buffer.from(typeof doc === 'string' ? doc : JSON.stringify(doc)),
   });
   return dialog;
 }
@@ -64,7 +68,7 @@ test('an import that drops the state of the demo\'s entities warns with their nu
     const dialog = await importFile(page, demo, withoutOpen);
 
     await expect(dialog.getByText('States removed: "Open"')).toBeVisible();
-    await expect(dialog.getByText('Entities would be stuck')).toBeVisible();
+    await expect(dialog.getByText('Entities would be stuck; some of them may be stuck already')).toBeVisible();
     const entities = open === 1 ? '1 entity' : `${open} entities`;
     await expect(dialog.getByText(`${entities} of workflow "demo-order" in state "Open"`)).toBeVisible();
     await expect(dialog.getByText(/keep the old states in the workflow and move the entities out of them first/)).toBeVisible();
@@ -124,4 +128,64 @@ test('copy and rename keep the order of the workflows, next to a polling one', a
   await rename.getByRole('button', { name: 'Rename to "primary"' }).click();
   await expect(page.getByText('Renamed "first" to "primary"')).toBeVisible();
   expect(await cyoda.exportWorkflows(model)).toBe(afterCopy.replace(first, first.replace('"name":"first"', '"name":"primary"')));
+});
+
+test('a workflow exported from the dashboard imports back unchanged, its processor\'s attachEntity false included', async ({ page, cyoda, model }) => {
+  await cyoda.importWorkflow(model, ordersText);
+  const before = await cyoda.exportWorkflows(model);
+  // cyoda-go 0.9.1 leaves the false out; an import without it would store true.
+  expect(ordersText).toContain('"attachEntity":false');
+  expect(workflowText(before, 'orders')).not.toContain('attachEntity');
+
+  await page.goto(`/workflow/${model.entityName}/${model.modelVersion}/orders`);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Export/ }).click()]);
+  const dialog = await importFile(page, model, await readFile(await download.path()));
+
+  await expect(dialog.getByText(`It replaces the stored workflow "orders" of ${model.entityName}.1, in its place.`)).toBeVisible();
+  await expect(dialog.getByText('States, transitions, criterion and active stay as they are.')).toBeVisible();
+  await expect(dialog.getByText(/^Checked:/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Import "orders"' }).click();
+  await expect(page.getByText(`Imported "orders" into ${model.entityName}.1`)).toBeVisible();
+  expect(await cyoda.exportWorkflows(model)).toBe(before);
+});
+
+test('an import names a processor whose attachEntity a file without it turns from false to true', async ({ page, cyoda, model }) => {
+  await cyoda.importWorkflow(model, ordersText);
+  const withoutAttachEntity = ordersText.replace('"attachEntity":false,', '');
+  expect(withoutAttachEntity).not.toBe(ordersText);
+  const dialog = await importFile(page, model, withoutAttachEntity);
+
+  await expect(dialog.getByText('Transitions changed: "open: approve"')).toBeVisible();
+  await expect(dialog.getByText('Processor "notify" on "open: approve": attachEntity from false to true')).toBeVisible();
+  await expect(dialog.getByText('A processor without attachEntity in the file gets attachEntity true.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Import "orders"' }).click();
+  await expect(page.getByText(`Imported "orders" into ${model.entityName}.1`)).toBeVisible();
+  expect(workflowText(await cyoda.exportWorkflows(model), 'orders')).toContain('"attachEntity":true');
+});
+
+test('next to a stored polling workflow, a file without a cycle is imported, and one with a cycle once the person confirms it', async ({ page, cyoda, model }) => {
+  await cyoda.importWorkflow(model, { ...workflow('main', { draft: {} }), criterion: named });
+  await cyoda.importWorkflow(model, poll, { allowCycles: true });
+
+  const plain = workflow('plain', { draft: {} });
+  let dialog = await importFile(page, model, plain);
+  await expect(dialog.getByText(/^Checked:/)).toBeVisible();
+  await expect(dialog.getByText('Cycles of automatic transitions')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Import "plain"' }).click();
+  await expect(page.getByText(`Imported "plain" into ${model.entityName}.1`)).toBeVisible();
+  expect(workflowText(await cyoda.exportWorkflows(model), 'plain')).toBe(JSON.stringify(plain));
+
+  const loop = { ...poll, name: 'loop' };
+  dialog = await importFile(page, model, loop);
+  await expect(dialog.getByText('Cycles of automatic transitions')).toBeVisible();
+  await expect(dialog.getByText('waiting → checking → waiting', { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/^Checked:/)).toBeVisible();
+  const go = dialog.getByRole('button', { name: 'Import "loop"' });
+  await expect(go).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: 'Import "loop" with the cycle waiting → checking → waiting' }).check();
+  await go.click();
+  await expect(page.getByText(`Imported "loop" into ${model.entityName}.1`)).toBeVisible();
+  // As cyoda-go keeps poll, in its order of states.
+  const exported = await cyoda.exportWorkflows(model);
+  expect(workflowText(exported, 'loop')).toBe(workflowText(exported, 'poll').replace('"name":"poll"', '"name":"loop"'));
 });

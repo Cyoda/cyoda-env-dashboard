@@ -49,12 +49,21 @@ describe('ActionCheck', () => {
   });
 
   it('gives the reason for a refusal and no way to go ahead', async () => {
-    vi.mocked(checkAction).mockResolvedValue(checked({ refusals: [{ kind: 'no-active' }], stuck: [] }));
+    vi.mocked(checkAction).mockResolvedValue(checked({ refusals: [{ kind: 'no-active', already: false }], stuck: [] }));
     renderCheck();
     expect(await screen.findByText('This cannot be done')).toBeInTheDocument();
     expect(screen.getByText(/No active workflow would be left in this model/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Deactivate "orders"' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  });
+
+  it('says so when the model has no active workflow already', async () => {
+    vi.mocked(checkAction).mockResolvedValue(checked({ refusals: [{ kind: 'no-active', already: true }], stuck: [] }));
+    renderCheck();
+    expect(await screen.findByText(
+      'This model has no active workflow, so cyoda-go runs every entity on its default workflow. Activate one of its workflows first, or import an active one.',
+    )).toBeInTheDocument();
+    expect(screen.queryByText(/would be left/)).not.toBeInTheDocument();
   });
 
   it('names a workflow that would never be chosen, and the one before it', async () => {
@@ -69,7 +78,7 @@ describe('ActionCheck', () => {
       stuck: [{ workflow: 'orders', state: 'Shipped', count: 3 }, { workflow: null, state: 'Open', count: 1 }],
     }));
     renderCheck();
-    expect(await screen.findByText('Entities would be stuck')).toBeInTheDocument();
+    expect(await screen.findByText('Entities would be stuck; some of them may be stuck already')).toBeInTheDocument();
     expect(screen.getByText('3 entities of workflow "orders" in state "Shipped"')).toBeInTheDocument();
     expect(screen.getByText('1 entity of cyoda-go\'s default workflow in state "Open"')).toBeInTheDocument();
     expect(screen.getByText(/keep the old states in the workflow and move the entities out of them first, as part of a planned change/)).toBeInTheDocument();

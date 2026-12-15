@@ -47,7 +47,8 @@ export interface Population {
 }
 
 export type Refusal =
-  | { kind: 'no-active' }
+  /** `already`: the model has no active workflow before the action either. */
+  | { kind: 'no-active'; already: boolean }
   | { kind: 'never-chosen'; workflow: string; catchAll: string };
 
 /** Entities in a state their workflow does not declare. workflow null: the default workflow. */
@@ -177,9 +178,9 @@ export function populationKey(condition: QueryCondition | undefined): string {
   return JSON.stringify(condition ?? null);
 }
 
-export function refusals(plan: Plan): Refusal[] {
+export function refusals(stored: WorkflowDoc[], plan: Plan): Refusal[] {
   const active = plan.after.filter(isActive);
-  if (active.length === 0) return [{ kind: 'no-active' }];
+  if (active.length === 0) return [{ kind: 'no-active', already: !stored.some(isActive) }];
   if (plan.activates) {
     const catchAll = active.slice(0, active.findIndex((w) => w.name === plan.subject)).find(takesAll);
     if (catchAll) return [{ kind: 'never-chosen', workflow: plan.subject, catchAll: catchAll.name }];
@@ -227,7 +228,7 @@ export function toCount(stored: WorkflowDoc[], plan: Plan): Population[] {
  * state of every population that toCount names.
  */
 export function check(stored: WorkflowDoc[], plan: Plan, counts: ReadonlyMap<string, StateCounts>): Verdict {
-  const refused = refusals(plan);
+  const refused = refusals(stored, plan);
   if (refused.length > 0) return { refusals: refused, stuck: [] };
 
   const stuck: Stuck[] = [];

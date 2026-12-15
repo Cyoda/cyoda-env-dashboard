@@ -107,6 +107,9 @@ Go mode targets **cyoda-go 0.9.0 and later** and is tested against 0.9.1. It doe
 not edit what is inside a workflow: workflows are written with coding agents and
 reach an environment by CI/CD or import. Opening a workflow shows its graph and
 its JSON as cyoda-go exported it, with Export; there is no new-workflow page.
+The JSON and the exported file write out a processor's `attachEntity: false`,
+which cyoda-go 0.9.1 leaves out of an export while an import without it stores
+true, so that the file imports back to what is stored.
 
 The list imports a workflow file and activates, deactivates, copies and renames
 whole workflows, each as one workflow import. Before each, it counts by state
@@ -114,7 +117,10 @@ whole workflows, each as one workflow import. Before each, it counts by state
 handle, refuses an action that leaves no active workflow or activates one that
 is never chosen, and warns, with the numbers, about entities that would be left
 in a state their workflow does not declare (spec section 13a). There is no
-delete.
+delete. An import names what the file changes, `attachEntity` included, and the
+file's own unguarded cycles of automatic transitions, which the person confirms;
+it is sent with `allowCycles`, so that the cycles of stored workflows never
+block it.
 
 ## How to add a new panel
 

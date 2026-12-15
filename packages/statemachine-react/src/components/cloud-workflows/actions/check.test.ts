@@ -132,26 +132,35 @@ describe('populations: which entities each active workflow handles', () => {
 describe('refusals', () => {
   it('refuses an action that leaves no active workflow', () => {
     const plan = planAction([wf('only', ['Open']), wf('off', ['Open'], { active: false })], { kind: 'deactivate', name: 'only' });
-    expect(refusals(plan)).toEqual([{ kind: 'no-active' }]);
-    expect(check([], plan, new Map())).toEqual({ refusals: [{ kind: 'no-active' }], stuck: [] });
+    const stored = [wf('only', ['Open']), wf('off', ['Open'], { active: false })];
+    expect(refusals(stored, plan)).toEqual([{ kind: 'no-active', already: false }]);
+    expect(check(stored, plan, new Map())).toEqual({ refusals: [{ kind: 'no-active', already: false }], stuck: [] });
+  });
+
+  it('says when the model has no active workflow already', () => {
+    const stored = [wf('off', ['Open'], { active: false })];
+    const plan = planAction(stored, { kind: 'copy', name: 'off', newName: 'off2' });
+    expect(refusals(stored, plan)).toEqual([{ kind: 'no-active', already: true }]);
+    expect(refusals([], planAction([], { kind: 'import', workflow: wf('new', ['Open'], { active: false }) })))
+      .toEqual([{ kind: 'no-active', already: true }]);
   });
 
   it('refuses to activate a workflow that an earlier active one without criterion always comes before', () => {
     const stored = [wf('all', ['Open']), wf('later', ['Open'], { active: false, criterion: simple('k', 1) })];
     const plan = planAction(stored, { kind: 'activate', name: 'later' });
-    expect(refusals(plan)).toEqual([{ kind: 'never-chosen', workflow: 'later', catchAll: 'all' }]);
+    expect(refusals(stored, plan)).toEqual([{ kind: 'never-chosen', workflow: 'later', catchAll: 'all' }]);
   });
 
   it('refuses to import an active workflow behind a catch-all, and lets in an inactive one', () => {
     const stored = [wf('all', ['Open'])];
-    expect(refusals(planAction(stored, { kind: 'import', workflow: wf('new', ['Open']) })))
+    expect(refusals(stored, planAction(stored, { kind: 'import', workflow: wf('new', ['Open']) })))
       .toEqual([{ kind: 'never-chosen', workflow: 'new', catchAll: 'all' }]);
-    expect(refusals(planAction(stored, { kind: 'import', workflow: wf('new', ['Open'], { active: false }) }))).toEqual([]);
+    expect(refusals(stored, planAction(stored, { kind: 'import', workflow: wf('new', ['Open'], { active: false }) }))).toEqual([]);
   });
 
   it('does not try to prove a criterion always true: only a missing one takes every entity', () => {
     const stored = [wf('wide', ['Open'], { criterion: { type: 'group', operator: 'AND', conditions: [] } }), wf('later', ['Open'], { active: false })];
-    expect(refusals(planAction(stored, { kind: 'activate', name: 'later' }))).toEqual([]);
+    expect(refusals(stored, planAction(stored, { kind: 'activate', name: 'later' }))).toEqual([]);
   });
 });
 
@@ -160,7 +169,7 @@ describe('check: entities left in a state their workflow does not declare', () =
     const k = simple('kind', 'review');
     const stored = [wf('reviewed', ['Open', 'Review', 'Done'], { criterion: k }), wf('plain', ['Open', 'Done'])];
     const plan = planAction(stored, { kind: 'deactivate', name: 'reviewed' });
-    expect(refusals(plan)).toEqual([]);
+    expect(refusals(stored, plan)).toEqual([]);
     expect(toCount(stored, plan)).toEqual([expect.objectContaining({ workflow: expect.objectContaining({ name: 'plain' }), condition: undefined })]);
 
     const verdict = check(stored, plan, counts([undefined, { Open: 4, Review: 3, Done: 1 }]));
