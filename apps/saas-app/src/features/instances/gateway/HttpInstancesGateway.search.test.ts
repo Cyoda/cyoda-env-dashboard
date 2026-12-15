@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { message } from 'antd';
 import { AxiosError, AxiosHeaders, type AxiosAdapter } from 'axios';
 import { axios } from '../../../api';
 import { HttpInstancesGateway } from './HttpInstancesGateway';
@@ -43,6 +44,8 @@ describe('HttpInstancesGateway.search reads the answer of cyoda-go', () => {
 
   it('keeps the message of an error', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {}); // the instance logs every error
+    // The real one starts React work that can run after the test environment is gone.
+    vi.spyOn(message, 'error').mockImplementation(() => ({}) as ReturnType<typeof message.error>);
     answer(400, 'application/problem+json', '{"detail":"INVALID_CONDITION: no"}');
     await expect(search()).rejects.toMatchObject({ response: { data: { detail: 'INVALID_CONDITION: no' } } });
   });
