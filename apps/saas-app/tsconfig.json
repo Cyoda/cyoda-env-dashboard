@@ -29,7 +29,6 @@
       "@cyoda/ui-lib-react": ["../../packages/ui-lib-react/src"],
       "@cyoda/ui-lib-react/*": ["../../packages/ui-lib-react/src/*"],
       "@cyoda/http-api-react": ["../../packages/http-api-react/src"],
-      "@cyoda/cyoda-sass-react": ["../../packages/cyoda-sass-react/src"],
       "@cyoda/statemachine-react": ["../../packages/statemachine-react/src"],
       "@cyoda/cobi-react": ["./src/cobi-react.d.ts"]
     },

@@ -31,7 +31,6 @@ export default defineConfig(() => {
     exclude: [
       '@cyoda/ui-lib-react',
       '@cyoda/http-api-react',
-      '@cyoda/cyoda-sass-react',
       '@cyoda/statemachine-react',
     ],
     esbuildOptions: {
@@ -48,7 +47,6 @@ export default defineConfig(() => {
       '@': path.resolve(__dirname, './src'),
       '@cyoda/ui-lib-react': path.resolve(__dirname, '../../packages/ui-lib-react/src'),
       '@cyoda/http-api-react': path.resolve(__dirname, '../../packages/http-api-react/src'),
-      '@cyoda/cyoda-sass-react': path.resolve(__dirname, '../../packages/cyoda-sass-react/src'),
       '@cyoda/statemachine-react': path.resolve(__dirname, '../../packages/statemachine-react/src'),
     },
   },

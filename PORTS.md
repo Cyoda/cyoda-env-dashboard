@@ -30,7 +30,6 @@ iterating on a single package without bringing up `apps/saas-app`.
 | Port   | Workspace                                | Start command                                              |
 |--------|------------------------------------------|------------------------------------------------------------|
 | `3001` | `packages/cobi-react` (legacy)           | `pnpm --filter @cyoda/cobi-react dev`                      |
-| `3011` | `packages/cyoda-sass-react` (legacy)     | `pnpm --filter @cyoda/cyoda-sass-react dev`                |
 | `3014` | `packages/statemachine-react`            | `pnpm --filter @cyoda/statemachine-react dev`              |
 
 `packages/ui-lib-react` and `packages/http-api-react` are libraries with no
@@ -44,7 +43,6 @@ which serve only the Java platform, is listed in
 |--------|-----------------------------------------------------------------------------------------|
 | `5173` | `apps/saas-app/vite.config.ts` (`server.port`)                                          |
 | `3001` | `packages/cobi-react/vite.config.ts`                                                    |
-| `3011` | `packages/cyoda-sass-react/vite.config.ts`                                              |
 | `3014` | `packages/statemachine-react/package.json` (`dev` script: `vite --port 3014`)           |
 | `5180` | `deploy/local/compose.yaml` (`ports`)                                                    |
 | `8191`, `8192` | `deploy/local/demo/compose.yaml` (`ports`)                                       |

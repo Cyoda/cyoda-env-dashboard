@@ -57,8 +57,7 @@ export default defineConfig({
       '**/*.spec.ts',
       '**/*.spec.js',
       '.old_project/**',
-      'packages/cobi-react/**',
-      'packages/cyoda-sass-react/**'
+      'packages/cobi-react/**'
     ]
   },
   resolve: {
