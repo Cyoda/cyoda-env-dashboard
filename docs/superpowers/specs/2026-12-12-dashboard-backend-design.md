@@ -263,8 +263,21 @@ request or response bodies.
 ## 15. Order of work
 
 1. This project.
-2. **cyoda-go 0.9.1 compatibility** for the workflow editor and API calls. Until it lands, the editor's own
-   version check blocks saving any existing workflow.
+2. **cyoda-go 0.9.1 compatibility** of the workflow editor and of the calls of Workflows and Instances:
+   done as part of this project. The editor takes schema versions 1.1 to 1.5, saves a workflow with every
+   field and number as cyoda-go exported it, and asks before it stores a workflow next to a cycle of
+   automatic transitions (a schedule that polls). Left over, each small enough for an issue of its own:
+   - cyoda-go 0.9.1 exports a processor's `attachEntity: false` by leaving it out, and an import without it
+     means `true`. The dashboard puts the `false` back; cyoda-go should export it.
+   - The forms show a transition's `schedule`, `lifecycle` and `array` conditions, and a function
+     condition's pre-check and settings, without changing them; the Config view is read-only. Editing them
+     needs a JSON editor.
+   - A name changed in the editor saves a copy under the new name and keeps the old workflow, which stays
+     ahead of the copy in selection. Rename belongs in the list, where it already is.
+   - Delete, copy and rename read all workflows and write them back with no check that nobody changed them
+     in between, and a delete sends all the others through the checks of cyoda-go 0.9 again.
+   - Instances: an advanced search with more than 1,000 matches is refused (`SEARCH_RESULT_LIMIT`)
+     instead of paged, and the state machine audit shows the first 50 events of a transaction only.
 3. **The new Entity Viewer**, starting with its own design.
 4. **Removing Java-platform code** from `main`.
 5. **Release pipeline and versioning**, including deployment to Cloud Run.
