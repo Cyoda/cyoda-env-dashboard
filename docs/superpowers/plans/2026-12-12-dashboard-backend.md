@@ -483,7 +483,7 @@ The whole allow-list. `POST /search/direct` is a read and is not logged as a wri
 | Method | Path | Write |
 | --- | --- | --- |
 | GET | `/model/` | |
-| GET | `/model/export/SIMPLE_VIEW/{name}/{version}` | |
+| ~~GET~~ | ~~`/model/export/SIMPLE_VIEW/{name}/{version}`~~ | |
 | GET | `/model/{name}/{version}/workflow/export` | |
 | POST | `/model/{name}/{version}/workflow/import` | yes |
 | GET | `/entity/{name}/{version}` | |
@@ -491,9 +491,11 @@ The whole allow-list. `POST /search/direct` is a read and is not logged as a wri
 | GET | `/entity/{id}/changes` | |
 | PUT | `/entity/JSON/{id}` | yes |
 | PUT | `/entity/JSON/{id}/{transition}` | yes |
-| DELETE | `/entity/{id}` | yes |
+| ~~DELETE~~ | ~~`/entity/{id}`~~ | ~~yes~~ |
 | POST | `/search/direct/{name}/{version}` | |
 | GET | `/audit/entity/{id}` | |
+
+The two struck rows were removed from the allow-list after the plan was written, because no screen calls them.
 
 - [ ] **Step 1: Write the failing route tests**
 
