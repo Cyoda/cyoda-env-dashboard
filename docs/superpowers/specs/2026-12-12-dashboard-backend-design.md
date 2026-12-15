@@ -153,10 +153,10 @@ dashboard's own origin, and bodies must be JSON.
   The rule is to resolve names if a standard way exists and otherwise to leave ids, so they stay ids.
 - If no token can be obtained for a person, the request fails. It never falls back to another identity.
 - **Allow-list. [call]** Only the method and path combinations that the cyoda-go screens use
-  are passed on. The list is derived from the frontend code during planning and covers: listing and
-  exporting models, exporting and importing workflows, listing, reading, searching and updating entities,
-  firing transitions, deleting one entity, change history, and audit events. Deleting every entity of a
-  model, client and key administration, and `/admin` are refused with 404.
+  are passed on. The list is derived from the frontend code and covers: listing models, exporting and
+  importing workflows, listing, reading, searching, counting by state and updating entities, firing
+  transitions, change history, and audit events. Deleting entities, exporting models, client and key
+  administration, and `/admin` are refused with 404.
 - Applications may refuse the dashboard, and that is correct. An application can, for example, accept an
   approval only from its own client ids. The dashboard shows cyoda's message and does nothing else: an
   application's own approval rules are not to be bypassed from here. **[call]**

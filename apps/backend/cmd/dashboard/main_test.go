@@ -54,7 +54,7 @@ func TestNoSecretsInLogsOrAnswers(t *testing.T) {
 	s.cyoda.RevokeTokens()
 	s.cyoda.FailExchange(401, "MARK-refusal")
 	s.cyoda.FailExchange(401, "MARK-refusal")
-	b.want(502, "DELETE", "/api/entity/"+anID, "")
+	b.want(502, "PUT", "/api/entity/JSON/"+anID+"/approve", `{}`)
 
 	s.provider.Claims["role"] = "guest"
 	other := s.browser()
@@ -140,7 +140,7 @@ func TestLogLines(t *testing.T) {
 	b := s.browser()
 	b.signIn()
 	s.cyoda.FailExchange(503, "")
-	b.want(502, "DELETE", "/api/entity/"+anID, "")
+	b.want(502, "PUT", "/api/entity/JSON/"+anID+"/approve", `{}`)
 	s.provider.TokenStatus = 503
 	time.Sleep(250 * time.Millisecond)
 	b.want(200, "GET", "/auth/session", "")
@@ -246,7 +246,7 @@ func TestStopAnswersAWriteThatTakesTooLong(t *testing.T) {
 	}
 	got := make(chan result, 1)
 	go func() {
-		a, err := b.try("DELETE", "/api/entity/"+anID, "")
+		a, err := b.try("PUT", "/api/entity/JSON/"+anID+"/approve", `{}`)
 		got <- result{a, err}
 	}()
 	<-arrived
@@ -270,12 +270,12 @@ func TestStopAnswersAWriteThatTakesTooLong(t *testing.T) {
 	// Everything must have happened by now, because the process ends here.
 	events := map[any]int{}
 	for _, e := range s.log.event(t, "write") {
-		events[e["method"]]++
+		events[e["pattern"]]++
 		if e["person"] != "alice" || e["status"] != float64(499) {
 			t.Errorf("event %v", e)
 		}
 	}
-	if len(events) != 2 || events["DELETE"] != 1 || events["PUT"] != 1 {
+	if len(events) != 2 || events["/entity/JSON/{id}/{transition}"] != 1 || events["/entity/JSON/{id}"] != 1 {
 		t.Errorf("write events %v", events)
 	}
 	if n := len(s.cyoda.Calls()); n != 1 {

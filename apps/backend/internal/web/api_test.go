@@ -61,7 +61,6 @@ func TestWriteEvent(t *testing.T) {
 		{"POST", "/model/Purchase%20Order/1/workflow/import", "/model/{name}/{version}/workflow/import", map[string]any{"name": "Purchase Order", "version": "1"}},
 		{"PUT", "/entity/JSON/" + anID, "/entity/JSON/{id}", map[string]any{"id": anID}},
 		{"PUT", "/entity/JSON/" + anID + "/Approve%20it", "/entity/JSON/{id}/{transition}", map[string]any{"id": anID, "transition": "Approve it"}},
-		{"DELETE", "/entity/" + anID, "/entity/{id}", map[string]any{"id": anID}},
 	} {
 		for _, status = range []int{200, 409} {
 			before := len(s.log.events(t, "write"))
@@ -86,14 +85,14 @@ func TestWriteEvent(t *testing.T) {
 	// Not answered by cyoda, but still somebody's attempt.
 	before := len(s.log.events(t, "write"))
 	status = 401
-	wantProblem(t, b.call("DELETE", "/api/entity/"+anID, ""), 502, "cyoda_refused")
+	wantProblem(t, b.call("PUT", "/api/entity/JSON/"+anID, `{}`), 502, "cyoda_refused")
 	wantProblem(t, b.call("POST", "/api/model/Order/1/workflow/import", strings.Repeat(" ", 10<<20+1)), 413, "body_too_large")
 	if e := s.log.events(t, "write")[before:]; len(e) != 2 || e[0]["status"] != float64(502) || e[1]["status"] != float64(413) {
 		t.Errorf("events %v", e)
 	}
 
 	status, before = 200, len(s.log.events(t, "write"))
-	for _, path := range []string{"/model/", "/model/export/SIMPLE_VIEW/Order/1", "/model/Order/1/workflow/export",
+	for _, path := range []string{"/model/", "/model/Order/1/workflow/export",
 		"/entity/Order/1", "/entity/" + anID, "/entity/" + anID + "/changes", "/audit/entity/" + anID} {
 		if a := b.call("GET", "/api"+path, ""); a.StatusCode != 200 {
 			t.Errorf("GET %s: %d", path, a.StatusCode)
@@ -122,7 +121,7 @@ func TestWriteEventWhenTheBrowserGoesAway(t *testing.T) {
 	}))
 	b := s.browser()
 	b.signIn()
-	if resp, err := b.client.Do(b.request(ctx, "DELETE", "/api/entity/"+anID, "")); err == nil {
+	if resp, err := b.client.Do(b.request(ctx, "PUT", "/api/entity/JSON/"+anID, `{}`)); err == nil {
 		resp.Body.Close()
 		t.Fatal("the request was answered")
 	}
@@ -188,6 +187,7 @@ func TestNotAllowedIs404BeforeAnyToken(t *testing.T) {
 	s.cyoda.Handle(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	refused := []struct{ method, path string }{
 		{"GET", "/api"}, {"GET", "/api/"}, {"GET", "/api/clients"}, {"POST", "/api/clients"}, {"DELETE", "/api/entity/Order/1"},
+		{"DELETE", "/api/entity/" + anID}, {"GET", "/api/model/export/SIMPLE_VIEW/Order/1"},
 		{"PATCH", "/api/entity/" + anID}, {"HEAD", "/api/model/"}, {"GET", "/api/entity/a%2Fb/1"},
 		// The router would answer these with a redirect.
 		{"GET", "/api//model/"}, {"GET", "/api/model//1/workflow/export"}, {"GET", "/api/x/../model/"}, {"GET", "/api/entity/%2e%2e/1"},
@@ -225,7 +225,7 @@ func TestNotAllowedIs404BeforeAnyToken(t *testing.T) {
 	}
 
 	// Another site learns nothing, and changes nothing with the person's cookie.
-	wantProblem(t, b.call("DELETE", "/api/entity/"+anID, "", "Origin", "https://evil.example"), 403, "cross_site")
+	wantProblem(t, b.call("PUT", "/api/entity/JSON/"+anID, `{}`, "Origin", "https://evil.example"), 403, "cross_site")
 	wantProblem(t, b.call("PUT", "/api/entity/JSON/"+anID, "a=1", "Content-Type", "text/plain"), 415, "unsupported_media_type")
 	if n := len(s.cyoda.Calls()); n != 0 {
 		t.Errorf("%d calls", n)

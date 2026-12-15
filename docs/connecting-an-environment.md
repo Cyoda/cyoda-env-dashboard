@@ -12,7 +12,8 @@ reached at `https://dashboard.acme.example` (for the local run, at
 
 ## Read this first
 
-Everybody the dashboard admits can change or delete any entity of the tenant.
+Everybody the dashboard admits can change any entity and any workflow of the
+tenant.
 The dashboard calls cyoda-go with an on-behalf-of token. Such a token carries
 the roles of the dashboard's cyoda client, never the roles of the person, and
 cyoda-go has no per-person permissions. The only protection is the access rule

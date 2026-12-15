@@ -32,7 +32,6 @@ call on to cyoda-go only if it is on its allow-list,
 | Call | Used for |
 | --- | --- |
 | `GET /model/` | The model picker |
-| `GET /model/export/SIMPLE_VIEW/{name}/{version}` | No routed screen calls it at present |
 | `GET /model/{name}/{version}/workflow/export` | Listing and opening workflows |
 | `POST /model/{name}/{version}/workflow/import` | Every workflow action |
 | `POST /entity/stats/{name}/{version}/query` | The check before a workflow action |
@@ -40,9 +39,9 @@ call on to cyoda-go only if it is on its allow-list,
 | `POST /search/direct/{name}/{version}` | The advanced search |
 | `GET /entity/{id}`, `GET /entity/{id}/changes`, `GET /audit/entity/{id}` | One entity, its history and its audit |
 | `PUT /entity/JSON/{id}`, `PUT /entity/JSON/{id}/{transition}` | Changing an entity, firing a transition |
-| `DELETE /entity/{id}` | No routed screen calls it at present; the browser tests delete their own entities with it |
 
-Any other call answers 404 without reaching cyoda-go. A new screen that needs
+Any other call answers 404 without reaching cyoda-go, among them deleting an
+entity and exporting a model. A new screen that needs
 another call has to add it to the allow-list.
 
 ## How the pages choose the cyoda-go variant

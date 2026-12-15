@@ -421,10 +421,10 @@ func TestNoToken(t *testing.T) {
 
 	f := newFront(t, time.Minute, unused)
 	f.cyoda.FailExchange(403, `{"error":"access_denied"}`)
-	res, body := f.send("DELETE", "/entity/"+anID, nil)
+	res, body := f.send("PUT", "/entity/JSON/"+anID+"/approve", nil)
 	wantProblem(t, res, body, 502, "cyoda_refused")
 	f.cyoda.FailExchange(503, "")
-	res, body = f.send("DELETE", "/entity/"+anID, nil)
+	res, body = f.send("PUT", "/entity/JSON/"+anID+"/approve", nil)
 	wantProblem(t, res, body, 502, "cyoda_unreachable")
 	if n := len(f.cyoda.Calls()); n != 0 {
 		t.Errorf("%d calls without a token", n)
@@ -718,7 +718,7 @@ func TestAnswersKeepTheirLength(t *testing.T) {
 			w.(http.Flusher).Flush()
 			_, _ = io.WriteString(w, c.body)
 		})
-		res, body := f.send("DELETE", "/entity/"+anID, nil)
+		res, body := f.send("PUT", "/entity/JSON/"+anID+"/approve", nil)
 		if res.StatusCode != c.status || body != c.body || res.ContentLength != c.length ||
 			res.Header.Get("Content-Length") != c.header || strings.Join(res.TransferEncoding, ",") != c.encoding {
 			t.Errorf("%s: %d %q, length %d, %v %v", name, res.StatusCode, body, res.ContentLength, res.TransferEncoding, res.Header)
@@ -786,7 +786,7 @@ func TestWritesRunOnce(t *testing.T) {
 	})
 	for _, c := range []struct{ method, path, body string }{
 		{"PUT", "/entity/JSON/" + anID, "{}"}, {"PUT", "/entity/JSON/" + anID + "/approve", ""},
-		{"DELETE", "/entity/" + anID, ""}, {"POST", "/model/Order/1/workflow/import", "{}"},
+		{"POST", "/model/Order/1/workflow/import", "{}"},
 	} {
 		f.send("GET", "/model/", nil) // leaves a connection to use again
 		before := len(f.cyoda.Calls())
@@ -806,7 +806,7 @@ func TestBrowserGoesAway(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { <-reached; cancel() }()
-	req, _ := http.NewRequestWithContext(ctx, "DELETE", f.url+"/api/entity/"+anID, nil)
+	req, _ := http.NewRequestWithContext(ctx, "PUT", f.url+"/api/entity/JSON/"+anID+"/approve", nil)
 	if _, err := http.DefaultClient.Do(req); err == nil {
 		t.Error("the request was answered")
 	}
@@ -822,7 +822,7 @@ func TestBrowserGoesAway(t *testing.T) {
 	}))
 	ctx, cancel = context.WithCancel(context.Background())
 	defer cancel()
-	req, _ = http.NewRequestWithContext(ctx, "DELETE", f.url+"/api/entity/"+anID, nil)
+	req, _ = http.NewRequestWithContext(ctx, "PUT", f.url+"/api/entity/JSON/"+anID+"/approve", nil)
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

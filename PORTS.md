@@ -59,9 +59,10 @@ which serve only the Java platform, is listed in
 
 ## Rules
 
-1. **Do not change the ports of the dashboard.** `5180` is the address that the
-   local runs register at the sign-in provider (`/auth/callback`), and the
-   browser tests use it. `5173` is where `pnpm dev` serves the pages.
+1. **Do not change the ports of the dashboard.** For local runs, the sign-in
+   provider must allow `http://localhost:5180/auth/callback` as callback
+   address, and the browser tests use `5180`. `5173` is where `pnpm dev` serves
+   the pages.
 2. **No two workspaces may share a port.** When adding a new package, pick an
    unused port from this file and update the table.
 3. **Standalone packages do not collide with the app.** You can run

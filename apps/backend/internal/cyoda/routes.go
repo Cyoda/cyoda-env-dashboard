@@ -17,7 +17,6 @@ var routes = []struct {
 	write           bool
 }{
 	{http.MethodGet, "/model/", false},
-	{http.MethodGet, "/model/export/SIMPLE_VIEW/{name}/{version}", false},
 	{http.MethodGet, "/model/{name}/{version}/workflow/export", false},
 	{http.MethodPost, "/model/{name}/{version}/workflow/import", true},
 	{http.MethodGet, "/entity/{name}/{version}", false},
@@ -25,7 +24,6 @@ var routes = []struct {
 	{http.MethodGet, "/entity/{id}/changes", false},
 	{http.MethodPut, "/entity/JSON/{id}", true},
 	{http.MethodPut, "/entity/JSON/{id}/{transition}", true},
-	{http.MethodDelete, "/entity/{id}", true},
 	{http.MethodPost, "/search/direct/{name}/{version}", false},      // a query with a body
 	{http.MethodPost, "/entity/stats/{name}/{version}/query", false}, // a count with a body
 	{http.MethodGet, "/audit/entity/{id}", false},

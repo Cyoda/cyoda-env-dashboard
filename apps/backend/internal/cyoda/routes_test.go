@@ -16,7 +16,6 @@ func TestAllowed(t *testing.T) {
 		write                 bool
 	}{
 		{"GET", "/model/", "/model/", nil, false},
-		{"GET", "/model/export/SIMPLE_VIEW/Order/1", "/model/export/SIMPLE_VIEW/{name}/{version}", params{"name": "Order", "version": "1"}, false},
 		{"GET", "/model/Order/12/workflow/export", "/model/{name}/{version}/workflow/export", params{"name": "Order", "version": "12"}, false},
 		{"POST", "/model/Order/1/workflow/import", "/model/{name}/{version}/workflow/import", params{"name": "Order", "version": "1"}, true},
 		{"GET", "/entity/Order/1234567890", "/entity/{name}/{version}", params{"name": "Order", "version": "1234567890"}, false},
@@ -25,7 +24,6 @@ func TestAllowed(t *testing.T) {
 		{"GET", "/entity/" + anID + "/changes", "/entity/{id}/changes", params{"id": anID}, false},
 		{"PUT", "/entity/JSON/" + anID, "/entity/JSON/{id}", params{"id": anID}, true},
 		{"PUT", "/entity/JSON/" + anID + "/Approve%20it", "/entity/JSON/{id}/{transition}", params{"id": anID, "transition": "Approve it"}, true},
-		{"DELETE", "/entity/" + anID, "/entity/{id}", params{"id": anID}, true},
 		{"POST", "/search/direct/Order/1", "/search/direct/{name}/{version}", params{"name": "Order", "version": "1"}, false},
 		{"POST", "/entity/stats/Order/1/query", "/entity/stats/{name}/{version}/query", params{"name": "Order", "version": "1"}, false},
 		{"POST", "/entity/stats/Purchase%20Order/12/query", "/entity/stats/{name}/{version}/query", params{"name": "Purchase Order", "version": "12"}, false},
@@ -47,6 +45,8 @@ func TestRefused(t *testing.T) {
 		"DELETE /entity/Order/1", "DELETE /model/Order/1", "GET /entity/stats", "POST /entity/JSON/Order/1",
 		"GET /clients", "POST /clients", "GET /oauth/keys/trusted", "GET /admin/x",
 		"GET /platform-api/entity/fetch/transitions",
+		// No screen of the dashboard deletes an entity or reads a model's export.
+		"DELETE /entity/" + anID, "GET /model/export/SIMPLE_VIEW/Order/1",
 		"PATCH /entity/" + anID, "HEAD /entity/" + anID, "HEAD /model/", "PATCH /entity/JSON/" + anID, "get /model/",
 		"GET /entity/not-a-uuid", "GET /entity/Order/1x", "GET /model", "GET /model//1/workflow/export", "GET /entity/Order/1/",
 		"GET ", "GET /", "GET model/", "GET //model/", "GET /model//", "GET /%6dodel/", "GET /MODEL/",
