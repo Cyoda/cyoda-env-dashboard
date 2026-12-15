@@ -3,8 +3,8 @@
  * AND tab close / refresh (via beforeunload) with confirmation.
  *
  * Intentional limitation: in-app sidebar/menu link clicks are NOT guarded,
- * because the app uses BrowserRouter (not a data router), and react-router-dom
- * v6's useBlocker — which would catch internal navigate() calls — only works
+ * because the app uses BrowserRouter (not a data router), and React Router's
+ * useBlocker — which would catch internal navigate() calls — only works
  * with createBrowserRouter. Migrating the app to a data router is tracked as
  * a follow-up; until then, sidebar navigation away from a dirty editor is
  * a silent data-loss path.

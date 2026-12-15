@@ -41,9 +41,9 @@ export default defineConfig(() => {
     },
   },
   resolve: {
-    // The packages ask for another major version than the app. With two copies
-    // in the build, their screens don't find the app's <BrowserRouter> and fail.
-    dedupe: ['react-router-dom'],
+    // The app and its packages must share one React Router. With two copies in
+    // the build, the packages' screens don't find the app's <BrowserRouter> and fail.
+    dedupe: ['react-router', 'react-router-dom'],
     alias: {
       '@': path.resolve(__dirname, './src'),
       '@cyoda/ui-lib-react': path.resolve(__dirname, '../../packages/ui-lib-react/src'),

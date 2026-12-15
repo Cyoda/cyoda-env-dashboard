@@ -266,12 +266,7 @@ const ThemedApp: React.FC = () => {
     <ConfigProvider theme={theme}>
       <AntdApp>
         <QueryClientProvider client={queryClient}>
-          <BrowserRouter
-            future={{
-              v7_startTransition: true,
-              v7_relativeSplatPath: true,
-            }}
-          >
+          <BrowserRouter>
             <Suspense fallback={<LoadingFallback />}>
               <ErrorBoundary>
                 <AppRoutes />
