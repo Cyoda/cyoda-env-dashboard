@@ -1,11 +1,10 @@
 /**
- * Cloud workflow type definitions.
- *
- * These types model the cloud workflow API documented in
- * `docs/cyoda-cloud/api/openapi-workflow.yml`.
+ * The workflow documents of cyoda-go, as its workflow export and import carry
+ * them. `cyoda help workflows` describes them, `cyoda help openapi yaml` prints
+ * their schemas.
  */
 
-/** Identifier of an entity model in the cloud API. */
+/** Identifier of an entity model in cyoda-go. */
 export interface ModelRef {
   entityName: string;
   modelVersion: number;
@@ -14,13 +13,12 @@ export interface ModelRef {
 /** Import mode for the workflow/import endpoint. */
 export type WorkflowImportMode = 'REPLACE' | 'ACTIVATE' | 'MERGE';
 
-/** Execution mode of an externalized processor. COMMIT_BEFORE_DISPATCH is cyoda-go's. */
+/** Execution mode of an externalized processor. */
 export type ProcessorExecutionMode = 'SYNC' | 'ASYNC_SAME_TX' | 'ASYNC_NEW_TX' | 'COMMIT_BEFORE_DISPATCH';
 
 /**
- * QueryCondition is the cloud's polymorphic condition tree (simple / group / function).
- * Defined in openapi-common.yml; the fields differ per kind, so its shape is left
- * open here.
+ * A condition tree (simple / group / function), `QueryConditionDto` in
+ * cyoda-go's schemas. The fields differ per kind, so its shape is left open here.
  */
 export type QueryCondition = Record<string, unknown>;
 
@@ -31,7 +29,7 @@ export interface ExternalizedFunctionConfig {
   responseTimeoutMs?: number;
   retryPolicy?: string;
   context?: string;
-  /** cyoda-go 0.9: the processor may run more than once for one callout. */
+  /** The processor may run more than once for one callout. */
   idempotent?: boolean;
   [key: string]: unknown;
 }
@@ -42,25 +40,14 @@ export interface ExternalizedProcessorConfig extends ExternalizedFunctionConfig 
   crossoverToAsyncMs?: number;
 }
 
-/** Configuration for a scheduled-transition processor. */
-export interface ScheduledTransitionConfig {
-  delayMs: number;
-  /** Timeout for the scheduled transition (ms). Optional per openapi-common.yml. */
-  timeoutMs?: number;
-  transition: string;
-}
-
-/**
- * Polymorphic processor definition (externalized or scheduled). cyoda-go
- * knows "externalized" only; it schedules a transition instead.
- */
+/** Definition of a processor. cyoda-go knows no other type than "externalized". */
 export interface ProcessorDefinition {
-  type: 'externalized' | 'scheduled';
+  type: 'externalized';
   name: string;
   executionMode?: ProcessorExecutionMode;
-  /** cyoda-go, with COMMIT_BEFORE_DISPATCH only. */
+  /** With COMMIT_BEFORE_DISPATCH only. */
   startNewTxOnDispatch?: boolean;
-  config?: ExternalizedProcessorConfig | ScheduledTransitionConfig;
+  config?: ExternalizedProcessorConfig;
 }
 
 /** Definition of a state transition. */
@@ -71,7 +58,7 @@ export interface TransitionDefinition {
   disabled?: boolean;
   processors?: ProcessorDefinition[];
   criterion?: QueryCondition;
-  /** cyoda-go: the transition fires by itself, at a time this sets. */
+  /** The transition fires by itself, at a time this sets. */
   schedule?: Record<string, unknown>;
 }
 
@@ -80,9 +67,7 @@ export interface StateDefinition {
   transitions?: TransitionDefinition[];
 }
 
-/**
- * Full cloud workflow document — matches `WorkflowConfiguration` in openapi-workflow.yml.
- */
+/** A whole workflow, `WorkflowConfigurationDto` in cyoda-go's schemas. */
 export interface WorkflowDoc {
   /**
    * Schema version of THIS workflow document (e.g. "1.0"). Distinct from
@@ -121,6 +106,6 @@ export interface WorkflowExportResponse {
 export interface WorkflowImportRequest {
   workflows: WorkflowDoc[];
   importMode?: WorkflowImportMode;
-  /** cyoda-go: skip the check for cycles of automatic transitions. */
+  /** Skip the check for cycles of automatic transitions. */
   allowCycles?: boolean;
 }

@@ -1,8 +1,7 @@
 # Screens and the calls behind them
 
-The dashboard on this branch serves cyoda-go 0.9.0 and later. It routes two
-screens, Workflows and Instances. The support for the older Java platform lives
-on the branch `java-platform`.
+The dashboard serves cyoda-go 0.9.0 and later. It has two screens, Workflows and
+Instances.
 
 ## Routed screens
 
@@ -13,11 +12,11 @@ own; the screens come from `@cyoda/statemachine-react`.
 | Route | Page | What it shows |
 | --- | --- | --- |
 | `/login` | `apps/saas-app/src/pages/Login.tsx` | One button that starts the sign-in at the environment's provider, and the reason when a sign-in was refused |
-| `/workflows` | `Workflows` → `WorkflowsCloud` | A model's workflows, with import, activate, deactivate, copy and rename, each checked first ([workflows.md](./workflows.md)) |
-| `/workflow/:entityName/:modelVersion/:workflowName` | `WorkflowEditorCloud` → `WorkflowReadOnly` | One workflow, read-only, as a graph or as JSON, with Export |
-| `/workflow/:entityName/:modelVersion/new` | `WorkflowEditorCloud` → `WorkflowReadOnly` | The address of the former new-workflow page: shows a workflow named `new` if the model has one, and otherwise leads to the model's list of workflows |
-| `/instances` | `Instances` → `InstancesCloud` | The entities of a model; search by id, and an advanced search by condition |
-| `/instances/:instanceId` | `InstanceDetail` → `InstanceDetailCloud` | One entity in four tabs, Details, Workflow, Audit and Data Lineage: its data, which can be changed, its transitions, which can be fired, its history, the state machine audit and the data lineage |
+| `/workflows` | `WorkflowsCloud` | A model's workflows, with import, activate, deactivate, copy and rename, each checked first ([workflows.md](./workflows.md)) |
+| `/workflow/:entityName/:modelVersion/:workflowName` | `WorkflowReadOnly` | One workflow, read-only, as a graph or as JSON, with Export |
+| `/workflow/:entityName/:modelVersion/new` | `WorkflowReadOnly` | The address of the former new-workflow page: shows a workflow named `new` if the model has one, and otherwise leads to the model's list of workflows |
+| `/instances` | `InstancesCloud` | The entities of a model; search by id, and an advanced search by condition |
+| `/instances/:instanceId` | `InstanceDetailCloud` | One entity in four tabs, Details, Workflow, Audit and Data Lineage: its data, which can be changed, its transitions, which can be fired, its history, the state machine audit and the data lineage |
 | anything else | | Redirects to `/workflows` |
 
 The menu has Workflow, Instances, Logout, the version of the app and the
@@ -41,14 +40,11 @@ call on to cyoda-go only if it is on its allow-list,
 | `PUT /entity/JSON/{id}`, `PUT /entity/JSON/{id}/{transition}` | Changing an entity, firing a transition |
 
 Any other call answers 404 without reaching cyoda-go, among them deleting an
-entity and exporting a model. A new screen that needs
-another call has to add it to the allow-list.
+entity and exporting a model. A new screen that needs another call has to add it
+to the allow-list.
 
-## Settings of the web build
-
-The app has no feature flags: every screen goes through the backend to
-cyoda-go. It learns the environment's name and the provider's display name from
-`GET /auth/session`.
+The web build takes no settings. The page learns the environment's name and the
+provider's display name from `GET /auth/session`.
 
 ## Adding a screen
 

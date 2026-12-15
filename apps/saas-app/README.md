@@ -58,13 +58,14 @@ build.
   `Authorization` header (`packages/http-api-react/src/config/axios.ts`). The
   backend adds the person's cyoda token and passes the call on if it is on its
   allow-list.
-- A 401 from `/api` leads to the login page. 502 and 503 mean that the backend
-  cannot reach cyoda-go or the provider; they are shown as errors and keep the
-  session.
+- A 401 from `/api` leads to the login page. 502, 503 and 504 are shown as
+  errors and keep the session;
+  [`packages/http-api-react`](../../packages/http-api-react/README.md) says what
+  each of them means.
 - `src/auth/session.ts` asks `GET /auth/session` who is signed in and logs out
   with `POST /auth/logout`, then follows the provider's end-session address.
 - `src/auth/startup.ts` removes what older versions of the dashboard left in
-  the browser: stored tokens and the Technical view setting.
+  the browser: stored tokens and a setting that nothing reads any more.
 
 ## Layout
 

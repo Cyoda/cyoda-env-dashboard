@@ -1,6 +1,6 @@
 import { HelperStorage } from '@cyoda/http-api-react';
 
-// The setting of the Technical view, which showed the old platform's entities.
+// A setting of earlier versions that nothing reads any more.
 const TECHNICAL_VIEW_KEY = 'cyoda_global_ui_settings';
 const OLD_AUTH_PREFIXES = ['oidc.', '@@auth0'];
 

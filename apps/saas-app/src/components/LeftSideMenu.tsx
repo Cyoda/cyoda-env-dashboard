@@ -302,50 +302,6 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed, onCollaps
         width={600}
       >
         <div>
-          <h2>Platform</h2>
-          <div className="detail-tree-item">
-            <div className="title-value">
-              <div className="name">Version:</div>
-              <div className="value">-</div>
-            </div>
-          </div>
-          <div className="detail-tree-item">
-            <div className="title-value">
-              <div className="name">Build Time:</div>
-              <div className="value">-</div>
-            </div>
-          </div>
-          <div className="detail-tree-item">
-            <div className="title-value">
-              <div className="name">Branch Name:</div>
-              <div className="value">-</div>
-            </div>
-          </div>
-
-          <hr style={{ margin: '16px 0', border: 'none', borderTop: '1px solid #d9d9d9' }} />
-
-          <h2>Client</h2>
-          <div className="detail-tree-item">
-            <div className="title-value">
-              <div className="name">Version:</div>
-              <div className="value">-</div>
-            </div>
-          </div>
-          <div className="detail-tree-item">
-            <div className="title-value">
-              <div className="name">Build Time:</div>
-              <div className="value">-</div>
-            </div>
-          </div>
-          <div className="detail-tree-item">
-            <div className="title-value">
-              <div className="name">Branch Name:</div>
-              <div className="value">-</div>
-            </div>
-          </div>
-
-          <hr style={{ margin: '16px 0', border: 'none', borderTop: '1px solid #d9d9d9' }} />
-
           <h2>UI</h2>
           <div className="detail-tree-item">
             <div className="title-value">

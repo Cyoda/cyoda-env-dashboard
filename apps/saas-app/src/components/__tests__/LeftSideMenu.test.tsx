@@ -164,6 +164,19 @@ describe('LeftSideMenu', () => {
     });
   });
 
+  it('shows the version of the web pages, and no other', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderWithRouter(<LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} />);
+    await user.click(screen.getByText('Version App'));
+
+    const dialog = await screen.findByRole('dialog');
+    const texts = (selector: string) =>
+      Array.from(dialog.querySelectorAll(selector)).map((element) => element.textContent);
+    expect(texts('h2')).toEqual(['UI']);
+    expect(texts('.name')).toEqual(['Version:', 'Build Time:', 'Branch Name:']);
+    expect(texts('.value')).toEqual(['1.0.0', expect.stringMatching(/^\d{4}-\d\d-\d\dT/), 'main']);
+  });
+
   describe('Logout Modal', () => {
     it('should open logout modal when clicking logout menu item', async () => {
       const user = userEvent.setup({ delay: null });

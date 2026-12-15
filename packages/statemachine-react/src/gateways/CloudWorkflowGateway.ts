@@ -1,10 +1,11 @@
 /**
- * CloudWorkflowGateway — calls the cloud document-based workflow API.
+ * CloudWorkflowGateway — reads and writes whole workflow documents.
  *
- * Maps WorkflowGateway operations to the two endpoints documented in
- * `docs/cyoda-cloud/api/openapi-workflow.yml`:
+ * Maps WorkflowGateway operations to two endpoints of cyoda-go:
  *   - GET  /model/{entityName}/{modelVersion}/workflow/export
  *   - POST /model/{entityName}/{modelVersion}/workflow/import
+ * `cyoda help workflows` describes them, `cyoda help openapi yaml` prints their
+ * schemas.
  *
  * Stateless — instantiation is free. The factory creates a fresh instance per
  * call (see `getWorkflowGateway()`).

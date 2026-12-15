@@ -36,7 +36,7 @@ describe('CloudInstancesGateway.search reads the answer of cyoda-go', () => {
     expect((await search()).items.map((item) => item.entityId)).toEqual(ids);
   });
 
-  it('an array, as Cyoda Cloud may answer', async () => {
+  it('an array', async () => {
     answer(200, 'application/json', `[${entity('a')}]`);
     expect((await search()).items.map((item) => item.entityId)).toEqual(['a']);
   });

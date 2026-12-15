@@ -46,7 +46,7 @@ export interface CyodaCloudEntityMeta {
 }
 
 /**
- * Extract the pure entity JSON from a Cyoda Cloud entity envelope.
+ * Extract the pure entity JSON from the envelope cyoda-go returns it in.
  * This is the format expected by PUT /entity/JSON/{entityId} endpoints.
  *
  * @param envelope - The answer of GET /entity/{entityId}
@@ -62,7 +62,7 @@ export function extractCyodaEntityData(envelope: CyodaCloudEntityEnvelope | Reco
 }
 
 /**
- * Extract metadata from a Cyoda Cloud entity envelope.
+ * Extract the metadata from the envelope of an entity.
  * Contains state, previousTransition, creationDate, lastUpdateTime, etc.
  *
  * @param envelope - The answer of GET /entity/{entityId}

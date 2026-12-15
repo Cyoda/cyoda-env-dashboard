@@ -10,21 +10,6 @@
   </head>
   <body>
     <div id="root"></div>
-    <script>
-      // Polyfill for Buffer (required by csv-parse)
-      window.Buffer = window.Buffer || {
-        from: function(data) {
-          if (typeof data === 'string') {
-            return new TextEncoder().encode(data);
-          }
-          return data;
-        },
-        isBuffer: function(obj) {
-          return obj instanceof Uint8Array;
-        }
-      };
-      window.global = window;
-    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
