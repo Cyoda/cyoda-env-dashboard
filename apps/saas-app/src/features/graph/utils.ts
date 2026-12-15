@@ -11,8 +11,6 @@ import type {
   NodeConfig 
 } from './types';
 
-export const NONE_STATE_ID = 'noneState';
-
 export const getStartStateNode = (
   transition: Transition, 
   positionsMap: null | PositionsMap, 
@@ -23,17 +21,12 @@ export const getStartStateNode = (
   
   const node: NodeConfig = {
     data: {
-      entityId: transition.startStateId || '',
       id: transition.startStateId || '',
       title: transition.startStateName || '',
       type: 'state',
     },
     classes: stateClasses.join(' '),
   };
-
-  if (node.data.id === NONE_STATE_ID) {
-    node.classes = 'node-state node-state-none';
-  }
 
   if (positionsMap && transition.startStateId) {
     node.position = positionsMap[transition.startStateId];
@@ -55,7 +48,6 @@ export const getEndStateNode = (
   
   const node: NodeConfig = {
     data: {
-      entityId: transition.endStateId || '',
       id: transition.endStateId || '',
       title: transition.endStateName || '',
       type: 'state',
@@ -93,7 +85,6 @@ export const getStatesTransitionsEles = (
 
     result.push({
       data: {
-        entityId: transition.id,
         id: transition.id,
         source: transition.startStateId,
         target: transition.endStateId,
@@ -179,7 +170,6 @@ export const getProcessesChildEles = ({
       group: 'nodes',
       data: {
         parent,
-        entityId: process.id,
         id: process.id + '-' + transition.id,
         title: ellipsis(process.name || process.id),
         type: 'process',
@@ -303,10 +293,8 @@ export const getCriteriaChildrenEles = ({
       group: 'nodes',
       data: {
         parent: criteriaCompoundEleId,
-        entityId: criteria.id,
         id: transition.id + '-' + criteria.id,
         title: ellipsis(criteria.name || criteria.id),
-        fullTitle: criteria.name,
         type: 'criteria',
       },
       classes: 'node-criteria',
@@ -333,7 +321,7 @@ export const getCriteriaEles = ({
 }): any => {
   const criteriaCompoundEleId = transition.id + '-criteria';
   const criteriaCompoundEle = {
-    data: { id: criteriaCompoundEleId, title: 'Criteria', transitionId: transition.id },
+    data: { id: criteriaCompoundEleId, title: 'Criteria' },
     classes: 'compound-criteria',
     grabbable: false,
     selectable: false,

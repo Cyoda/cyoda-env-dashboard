@@ -86,14 +86,6 @@ export const getStyleForTheme = (theme: 'light' | 'dark'): CytoscapeStylesheet[]
     },
   },
   {
-    selector: '.node-state-none',
-    style: {
-      'background-color': '#0d9488', // Darker teal
-      'border-width': 3,
-      'border-color': '#14b8a6', // Neon teal
-    },
-  },
-  {
     selector: '.node-process',
     style: {
       'background-color': '#3b82f6', // Blue

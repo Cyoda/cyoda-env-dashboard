@@ -35,14 +35,11 @@ export interface PositionsMap {
 export interface NodeConfig {
   data: {
     id: string;
-    entityId?: string;
     title?: string;
-    fullTitle?: string;
     type?: string;
     source?: string;
     target?: string;
     parent?: string;
-    transitionId?: string;
   };
   classes?: string;
   position?: Position;

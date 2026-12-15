@@ -6,7 +6,6 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   ellipsis,
   positionBetween,
-  NONE_STATE_ID,
   fillPositionsMap,
   getChildPosition,
   getProcessCompoundPosition,
@@ -35,12 +34,6 @@ interface MockTransition {
 }
 
 describe('GraphicalStateMachine Utils', () => {
-  describe('NONE_STATE_ID', () => {
-    it('should have the correct constant value', () => {
-      expect(NONE_STATE_ID).toBe('noneState');
-    });
-  });
-
   describe('ellipsis', () => {
     describe('basic functionality', () => {
       it('should return string as-is when shorter than limit', () => {
@@ -732,7 +725,6 @@ describe('GraphicalStateMachine Utils', () => {
         const result = getStartStateNode(transition as any, null, false);
 
         expect(result.data.id).toBe('state-1');
-        expect(result.data.entityId).toBe('state-1');
         expect(result.data.title).toBe('Start State');
         expect(result.data.type).toBe('state');
       });
@@ -756,22 +748,6 @@ describe('GraphicalStateMachine Utils', () => {
         const result = getStartStateNode(transition as any, null, false);
 
         expect(result.classes).toBe('node-state');
-      });
-    });
-
-    describe('NONE_STATE_ID handling', () => {
-      it('should set special class for noneState', () => {
-        const transition = createMockTransition({ startStateId: 'noneState' });
-        const result = getStartStateNode(transition as any, null, false);
-
-        expect(result.classes).toBe('node-state node-state-none');
-      });
-
-      it('should override current-state class for noneState', () => {
-        const transition = createMockTransition({ startStateId: 'noneState' });
-        const result = getStartStateNode(transition as any, null, true);
-
-        expect(result.classes).toBe('node-state node-state-none');
       });
     });
 
@@ -835,7 +811,6 @@ describe('GraphicalStateMachine Utils', () => {
         const result = getEndStateNode(transition as any, null, false);
 
         expect(result.data.id).toBe('state-2');
-        expect(result.data.entityId).toBe('state-2');
         expect(result.data.title).toBe('End State');
         expect(result.data.type).toBe('state');
       });
@@ -1065,19 +1040,6 @@ describe('GraphicalStateMachine Utils', () => {
         expect(states[1].data.id).toBe('state-1');
         expect(edges).toHaveLength(1);
       });
-
-      it('should handle noneState correctly', () => {
-        const transitions = [
-          createMockTransition({
-            startStateId: 'noneState',
-            startStateName: 'None',
-          }),
-        ];
-        const result = getStatesTransitionsEles(transitions as any, null, null);
-
-        const noneState = result.find(el => el.data.id === 'noneState');
-        expect(noneState?.classes).toBe('node-state node-state-none');
-      });
     });
 
     describe('real-world scenarios', () => {
@@ -1178,16 +1140,13 @@ describe('GraphicalStateMachine Utils', () => {
         expect(result).toHaveLength(2);
 
         expect(result[0].data.id).toBe('trans-1-criteria-1');
-        expect(result[0].data.entityId).toBe('criteria-1');
         expect(result[0].data.title).toBe('Criteria One');
-        expect(result[0].data.fullTitle).toBe('Criteria One');
         expect(result[0].data.type).toBe('criteria');
         expect(result[0].data.parent).toBe('trans-1-criteria');
         expect(result[0].classes).toBe('node-criteria');
         expect(result[0].grabbable).toBe(false);
 
         expect(result[1].data.id).toBe('trans-1-criteria-2');
-        expect(result[1].data.entityId).toBe('criteria-2');
       });
 
       it('should apply ellipsis to long criteria names', () => {
@@ -1204,7 +1163,6 @@ describe('GraphicalStateMachine Utils', () => {
         });
 
         expect(result[0].data.title).toBe('This is a very long criteria name that...');
-        expect(result[0].data.fullTitle).toBe(longName);
       });
 
       it('should use criteria id as title when name is missing', () => {
@@ -1283,8 +1241,7 @@ describe('GraphicalStateMachine Utils', () => {
 
         // Missing criteria is silently skipped; only the two resolvable criteria are returned
         expect(result).toHaveLength(2);
-        expect(result[0].data.entityId).toBe('criteria-1');
-        expect(result[1].data.entityId).toBe('criteria-2');
+        expect(result.map((r) => r.data.title)).toEqual(['Criteria One', 'Criteria Two']);
       });
     });
   });
@@ -1322,7 +1279,6 @@ describe('GraphicalStateMachine Utils', () => {
         expect(result.parent).toBeDefined();
         expect(result.parent.data.id).toBe('trans-1-criteria');
         expect(result.parent.data.title).toBe('Criteria');
-        expect(result.parent.data.transitionId).toBe('trans-1');
         expect(result.parent.classes).toBe('compound-criteria');
         expect(result.parent.grabbable).toBe(false);
         expect(result.parent.selectable).toBe(false);
@@ -1447,7 +1403,6 @@ describe('GraphicalStateMachine Utils', () => {
         });
 
         expect(result[0].data.id).toBe('process-1-trans-123');
-        expect(result[0].data.entityId).toBe('process-1');
       });
     });
 
