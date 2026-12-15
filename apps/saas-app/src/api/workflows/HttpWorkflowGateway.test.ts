@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { CloudWorkflowGateway, importWorkflows, readStoredWorkflows } from './CloudWorkflowGateway';
+import { HttpWorkflowGateway, importWorkflows, readStoredWorkflows } from './HttpWorkflowGateway';
 import { WorkflowNotFoundError } from './errors';
 
 vi.mock('../index', () => ({
@@ -14,16 +14,16 @@ const { axios } = await import('../index');
 /** Every export is read with its numbers as cyoda-go wrote them. */
 const keepingNumbers = expect.objectContaining({ transformResponse: expect.any(Function) });
 
-describe('CloudWorkflowGateway', () => {
-  let gateway: CloudWorkflowGateway;
+describe('HttpWorkflowGateway', () => {
+  let gateway: HttpWorkflowGateway;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    gateway = new CloudWorkflowGateway();
+    gateway = new HttpWorkflowGateway();
   });
 
   it('can be instantiated', () => {
-    expect(gateway).toBeInstanceOf(CloudWorkflowGateway);
+    expect(gateway).toBeInstanceOf(HttpWorkflowGateway);
   });
 
   describe('listWorkflows', () => {
@@ -133,12 +133,12 @@ describe('CloudWorkflowGateway', () => {
   });
 });
 
-describe('CloudWorkflowGateway loadWorkflow — typed not-found error', () => {
+describe('HttpWorkflowGateway loadWorkflow — typed not-found error', () => {
   it('throws WorkflowNotFoundError when the named workflow is missing', async () => {
     (axios.get as any).mockResolvedValueOnce({
       data: { entityName: 'Customer', modelVersion: 1, workflows: [] },
     });
-    const gw = new CloudWorkflowGateway();
+    const gw = new HttpWorkflowGateway();
     await expect(
       gw.loadWorkflow({ entityName: 'Customer', modelVersion: 1 }, 'missing'),
     ).rejects.toBeInstanceOf(WorkflowNotFoundError);
@@ -148,14 +148,14 @@ describe('CloudWorkflowGateway loadWorkflow — typed not-found error', () => {
     (axios.get as any).mockResolvedValueOnce({
       data: { entityName: 'Customer', modelVersion: 1, workflows: [] },
     });
-    const gw = new CloudWorkflowGateway();
+    const gw = new HttpWorkflowGateway();
     await expect(
       gw.loadWorkflow({ entityName: 'Customer', modelVersion: 1 }, 'missing'),
     ).rejects.toThrow(/Workflow "missing" not found in model Customer v1/);
   });
 });
 
-describe('CloudWorkflowGateway: what cyoda-go exported goes back as it is stored', () => {
+describe('HttpWorkflowGateway: what cyoda-go exported goes back as it is stored', () => {
   const model = { entityName: 'Customer', modelVersion: 1 };
   // As cyoda-go exports it: numbers as they were written, workflows in stored order.
   const exportText = '{"entityName":"Customer","modelVersion":1,"workflows":['
@@ -166,11 +166,11 @@ describe('CloudWorkflowGateway: what cyoda-go exported goes back as it is stored
   /** The text of one workflow in the export. */
   const exported = (name: string) => exportText.match(new RegExp(`\\{"version":"1.5","name":"${name}".*?"states":\\{"s":\\{\\}\\}\\}`))![0];
 
-  let gateway: CloudWorkflowGateway;
+  let gateway: HttpWorkflowGateway;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    gateway = new CloudWorkflowGateway();
+    gateway = new HttpWorkflowGateway();
     // Like axios: the answer's text goes through the transformResponse the call passes.
     (axios.get as any).mockImplementation(async (_url: string, config?: { transformResponse?: (t: string) => unknown }) => ({
       data: config?.transformResponse ? config.transformResponse(exportText) : JSON.parse(exportText),

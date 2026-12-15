@@ -21,7 +21,7 @@ export const StateMachineAuditModal: React.FC<StateMachineAuditModalProps> = ({ 
   const [severity, setSeverity] = useState<Severity | 'ALL'>('ALL');
   // The data changes are in the Audit tab itself; this window shows how the state machine ran.
   const query = useInfiniteQuery({
-    queryKey: ['cloud-instances', 'audit', entityId, transactionId ?? null, severity],
+    queryKey: ['instances', 'audit', entityId, transactionId ?? null, severity],
     queryFn: ({ pageParam }) => getInstancesGateway().loadAuditEvents(entityId, {
       eventType: 'StateMachine',
       limit: 50,

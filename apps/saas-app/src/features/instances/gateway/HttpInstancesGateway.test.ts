@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { axios } from '../../../api';
-import { CloudInstancesGateway } from './CloudInstancesGateway';
+import { HttpInstancesGateway } from './HttpInstancesGateway';
 import { TooManyEntityIdsError } from './errors';
 
 vi.mock('../../../api', async () => {
@@ -18,12 +18,12 @@ vi.mock('../../../api', async () => {
 
 const ref = { entityName: 'Customer', modelVersion: 1 };
 
-describe('CloudInstancesGateway.list', () => {
+describe('HttpInstancesGateway.list', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('GETs /entity/{entityName}/{modelVersion} with pageSize and pageNumber', async () => {
     (axios.get as any).mockResolvedValueOnce({ data: [] });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     await gw.list(ref, { pageSize: 20, pageNumber: 0 });
     expect(axios.get).toHaveBeenCalledWith(
       '/entity/Customer/1',
@@ -33,7 +33,7 @@ describe('CloudInstancesGateway.list', () => {
 
   it('with entityIds: falls through to /search/direct with synthesized OR-of-EQUALS group', async () => {
     (axios.post as any).mockResolvedValueOnce({ data: [] });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     await gw.list(ref, { entityIds: ['a', 'b', 'c'] });
 
     expect(axios.post).toHaveBeenCalledWith(
@@ -53,7 +53,7 @@ describe('CloudInstancesGateway.list', () => {
   });
 
   it('throws TooManyEntityIdsError when >100 IDs are passed (no axios call)', async () => {
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     const ids = Array.from({ length: 101 }, (_, i) => `id-${i}`);
     await expect(gw.list(ref, { entityIds: ids })).rejects.toBeInstanceOf(TooManyEntityIdsError);
     expect(axios.get).not.toHaveBeenCalled();
@@ -67,7 +67,7 @@ describe('CloudInstancesGateway.list', () => {
         { type: 'ENTITY', data: {}, meta: { id: 'e2', state: 'DONE' } },
       ],
     });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     const result = await gw.list(ref, { pageSize: 20, pageNumber: 0 });
     // hasMore is true iff items.length === pageSize. With pageSize=20 and 2 items, hasMore is false.
     expect(result.hasMore).toBe(false);
@@ -79,19 +79,19 @@ describe('CloudInstancesGateway.list', () => {
     (axios.get as any).mockResolvedValueOnce({
       data: Array.from({ length: 20 }, (_, i) => ({ type: 'ENTITY', data: {}, meta: { id: `e${i}`, state: 'NEW' } })),
     });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     const result = await gw.list(ref, { pageSize: 20, pageNumber: 0 });
     expect(result.hasMore).toBe(true);
     expect(result.items).toHaveLength(20);
   });
 });
 
-describe('CloudInstancesGateway.search', () => {
+describe('HttpInstancesGateway.search', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('POSTs /search/direct/{entityName}/{modelVersion} with the criterion as the body', async () => {
     (axios.post as any).mockResolvedValueOnce({ data: [{ type: 'ENTITY', data: {}, meta: { id: 'e1' } }] });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     const criterion = { type: 'simple', jsonPath: '$.x', operation: 'EQUALS', value: 'y' };
     await gw.search(ref, criterion);
     expect(axios.post).toHaveBeenCalledWith(
@@ -103,7 +103,7 @@ describe('CloudInstancesGateway.search', () => {
 
   it('passes limit and pointInTime as query params when provided', async () => {
     (axios.post as any).mockResolvedValueOnce({ data: [] });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     await gw.search(ref, {}, { limit: 50, pointInTime: '2026-04-17T00:00:00Z' });
     expect(axios.post).toHaveBeenCalledWith(
       '/search/direct/Customer/1',
@@ -113,7 +113,7 @@ describe('CloudInstancesGateway.search', () => {
   });
 });
 
-describe('CloudInstancesGateway.load', () => {
+describe('HttpInstancesGateway.load', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('GETs /entity/{entityId} and extracts data + meta from the envelope', async () => {
@@ -124,7 +124,7 @@ describe('CloudInstancesGateway.load', () => {
         meta: { id: 'eid', state: 'ACTIVE', creationDate: '2026-04-01T00:00:00Z' },
       },
     });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     const result = await gw.load('eid');
     expect(axios.get).toHaveBeenCalledWith('/entity/eid', undefined);
     expect(result.data).toEqual({ name: 'Acme' });
@@ -133,7 +133,7 @@ describe('CloudInstancesGateway.load', () => {
 
   it('passes pointInTime and transactionId as query params', async () => {
     (axios.get as any).mockResolvedValueOnce({ data: { type: 'ENTITY', data: {}, meta: {} } });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     await gw.load('eid', { pointInTime: '2026-04-01T00:00:00Z', transactionId: 'tx1' });
     expect(axios.get).toHaveBeenCalledWith(
       '/entity/eid',
@@ -143,13 +143,13 @@ describe('CloudInstancesGateway.load', () => {
 
   it('URL-encodes entityId', async () => {
     (axios.get as any).mockResolvedValueOnce({ data: { type: 'ENTITY', data: {}, meta: {} } });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     await gw.load('a/b');
     expect(axios.get).toHaveBeenCalledWith('/entity/a%2Fb', undefined);
   });
 });
 
-describe('CloudInstancesGateway.loadChanges', () => {
+describe('HttpInstancesGateway.loadChanges', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('GETs /entity/{entityId}/changes and maps timeOfChange→timestamp, passes fieldsChangedCount', async () => {
@@ -170,7 +170,7 @@ describe('CloudInstancesGateway.loadChanges', () => {
         },
       ],
     });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     const changes = await gw.loadChanges('eid');
     expect(axios.get).toHaveBeenCalledWith('/entity/eid/changes', undefined);
     expect(changes).toHaveLength(2);
@@ -189,7 +189,7 @@ describe('CloudInstancesGateway.loadChanges', () => {
 
   it('passes pointInTime as query param', async () => {
     (axios.get as any).mockResolvedValueOnce({ data: [] });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     await gw.loadChanges('eid', { pointInTime: '2026-04-01T00:00:00Z' });
     expect(axios.get).toHaveBeenCalledWith(
       '/entity/eid/changes',
@@ -198,14 +198,14 @@ describe('CloudInstancesGateway.loadChanges', () => {
   });
 });
 
-describe('CloudInstancesGateway.loadAuditEvents', () => {
+describe('HttpInstancesGateway.loadAuditEvents', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('GETs /audit/entity/{entityId} without params when none provided', async () => {
     (axios.get as any).mockResolvedValueOnce({
       data: { items: [], pagination: { hasNext: false } },
     });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     const result = await gw.loadAuditEvents('eid');
     expect(axios.get).toHaveBeenCalledWith('/audit/entity/eid', undefined);
     expect(result).toEqual({ items: [], hasNext: false, nextCursor: undefined });
@@ -215,7 +215,7 @@ describe('CloudInstancesGateway.loadAuditEvents', () => {
     (axios.get as any).mockResolvedValueOnce({
       data: { items: [], pagination: { hasNext: false } },
     });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     await gw.loadAuditEvents('eid', { cursor: 'c1', limit: 50, severity: 'DEBUG' });
     expect(axios.get).toHaveBeenCalledWith(
       '/audit/entity/eid',
@@ -227,7 +227,7 @@ describe('CloudInstancesGateway.loadAuditEvents', () => {
     (axios.get as any).mockResolvedValueOnce({
       data: { items: [], pagination: { hasNext: false } },
     });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     await gw.loadAuditEvents('eid', { transactionId: 'tx-1', severity: 'DEBUG' });
     expect(axios.get).toHaveBeenCalledWith(
       '/audit/entity/eid',
@@ -239,7 +239,7 @@ describe('CloudInstancesGateway.loadAuditEvents', () => {
     vi.mocked(axios.get).mockResolvedValueOnce({
       data: { items: [], pagination: { hasNext: false } },
     });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     await gw.loadAuditEvents('eid', { eventType: 'StateMachine' });
     expect(axios.get).toHaveBeenCalledWith(
       '/audit/entity/eid',
@@ -265,7 +265,7 @@ describe('CloudInstancesGateway.loadAuditEvents', () => {
         pagination: { hasNext: true, nextCursor: 'cursor-next' },
       },
     });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     const result = await gw.loadAuditEvents('eid', { severity: 'INFO', limit: 10 });
     expect(result.hasNext).toBe(true);
     expect(result.nextCursor).toBe('cursor-next');
@@ -279,18 +279,18 @@ describe('CloudInstancesGateway.loadAuditEvents', () => {
 
   it('URL-encodes entityId', async () => {
     (axios.get as any).mockResolvedValueOnce({ data: { items: [], pagination: {} } });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     await gw.loadAuditEvents('a/b');
     expect(axios.get).toHaveBeenCalledWith('/audit/entity/a%2Fb', undefined);
   });
 });
 
-describe('CloudInstancesGateway.fireTransition', () => {
+describe('HttpInstancesGateway.fireTransition', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('PUTs /entity/JSON/{entityId}/{transition} with the body verbatim', async () => {
     (axios.put as any).mockResolvedValueOnce({ data: {} });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     const body = { foo: 'bar', baz: 42 };
     await gw.fireTransition('eid', 'submit', body);
     expect(axios.put).toHaveBeenCalledWith('/entity/JSON/eid/submit', body);
@@ -298,18 +298,18 @@ describe('CloudInstancesGateway.fireTransition', () => {
 
   it('URL-encodes entityId and transition', async () => {
     (axios.put as any).mockResolvedValueOnce({ data: {} });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     await gw.fireTransition('a/b', 'go to next', {});
     expect(axios.put).toHaveBeenCalledWith('/entity/JSON/a%2Fb/go%20to%20next', {});
   });
 });
 
-describe('CloudInstancesGateway.fireLoopback', () => {
+describe('HttpInstancesGateway.fireLoopback', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('PUTs /entity/JSON/{entityId} with no transition path segment', async () => {
     (axios.put as any).mockResolvedValueOnce({ data: {} });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     const body = { foo: 'bar' };
     await gw.fireLoopback('eid', body);
     expect(axios.put).toHaveBeenCalledWith('/entity/JSON/eid', body);
@@ -317,18 +317,18 @@ describe('CloudInstancesGateway.fireLoopback', () => {
 
   it('URL-encodes entityId', async () => {
     (axios.put as any).mockResolvedValueOnce({ data: {} });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     await gw.fireLoopback('a/b', {});
     expect(axios.put).toHaveBeenCalledWith('/entity/JSON/a%2Fb', {});
   });
 });
 
-describe('CloudInstancesGateway.delete', () => {
+describe('HttpInstancesGateway.delete', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('DELETEs /entity/{entityId}', async () => {
     (axios.delete as any).mockResolvedValueOnce({ data: undefined });
-    const gw = new CloudInstancesGateway();
+    const gw = new HttpInstancesGateway();
     await gw.delete('eid');
     expect(axios.delete).toHaveBeenCalledWith('/entity/eid');
   });

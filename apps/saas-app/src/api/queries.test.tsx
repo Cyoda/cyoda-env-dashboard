@@ -1,12 +1,12 @@
 /**
- * Tests for useStatemachine hooks
+ * Tests for the query hooks
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
-import { useWorkflowsList, useWorkflowDoc, useEntityModelList } from './useStatemachine';
+import { useWorkflowsList, useWorkflowDoc, useEntityModelList } from './queries';
 import { getWorkflowGateway } from './workflows';
 import { makeMockGateway } from './workflows/__test_utils__/mockGateway';
 import { getEntityModelList } from './index';
@@ -27,7 +27,7 @@ vi.mock('./index', async () => {
   };
 });
 
-describe('useStatemachine hooks', () => {
+describe('query hooks', () => {
   let queryClient: QueryClient;
 
   beforeEach(() => {

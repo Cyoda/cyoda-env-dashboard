@@ -1,6 +1,5 @@
 /**
  * Cytoscape Layout Configurations
- * Migrated from: .old_project/packages/cyoda-ui-lib/src/components-library/patterns/GraphicalStatemachineMap/layouts.ts
  */
 
 export const childrenLayout = {

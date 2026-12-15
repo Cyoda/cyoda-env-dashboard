@@ -3,7 +3,7 @@
  * its model. Both calls need a model; null, before one is selected, is refused.
  *
  * Writing is separate: every change is checked first (runCheck.ts) and written
- * with importWorkflows() of CloudWorkflowGateway.ts.
+ * with importWorkflows() of HttpWorkflowGateway.ts.
  */
 
 import type { ModelRef, WorkflowDoc, WorkflowSummary } from './workflowDocTypes';

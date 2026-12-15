@@ -1,6 +1,5 @@
 /**
  * Helper class for localStorage operations
- * Migrated from @cyoda/ui-lib/src/helpers/HelperStorage
  */
 export class HelperStorage {
   private storage: Storage;

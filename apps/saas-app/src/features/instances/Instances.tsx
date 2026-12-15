@@ -1,5 +1,5 @@
 /**
- * InstancesCloud — cloud-mode instances list page.
+ * Instances — the list of a model's entities.
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.6
  */
@@ -15,7 +15,7 @@ import { AdvancedSearchDrawer } from './AdvancedSearchDrawer';
 const { Title } = Typography;
 const PAGE_SIZE = 20;
 
-export const InstancesCloud: React.FC = () => {
+export const Instances: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const entityName = searchParams.get('entityName') ?? '';
@@ -31,8 +31,8 @@ export const InstancesCloud: React.FC = () => {
   const [searchResults, setSearchResults] = useState<EntitySummary[] | null>(null);
 
   const query = useQuery({
-    queryKey: ['cloud-instances', 'list', modelRef, page, filteredIds],
-    // URL `page` is 1-indexed for humans; cloud API is 0-indexed.
+    queryKey: ['instances', 'list', modelRef, page, filteredIds],
+    // URL `page` is 1-indexed for humans; the API of cyoda-go is 0-indexed.
     queryFn: () => filteredIds
       ? getInstancesGateway().list(modelRef!, { entityIds: filteredIds })
       : getInstancesGateway().list(modelRef!, { pageSize: PAGE_SIZE, pageNumber: page - 1 }),

@@ -26,17 +26,17 @@ export function getEntityModelList() {
 /**
  * Envelope structure returned by GET /entity/{entityId}
  */
-export interface CyodaCloudEntityEnvelope {
+export interface CyodaEntityEnvelope {
   type?: string;
   data?: Record<string, unknown>;
-  meta?: CyodaCloudEntityMeta;
+  meta?: CyodaEntityMeta;
   [key: string]: unknown;
 }
 
 /**
  * Metadata from the entity envelope (state, dates, transition info)
  */
-export interface CyodaCloudEntityMeta {
+export interface CyodaEntityMeta {
   id?: string;
   state?: string;
   creationDate?: string;
@@ -52,7 +52,7 @@ export interface CyodaCloudEntityMeta {
  * @param envelope - The answer of GET /entity/{entityId}
  * @returns The pure entity data, or the envelope itself as fallback
  */
-export function extractCyodaEntityData(envelope: CyodaCloudEntityEnvelope | Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+export function extractCyodaEntityData(envelope: CyodaEntityEnvelope | Record<string, unknown> | undefined): Record<string, unknown> | undefined {
   if (!envelope) return undefined;
   if ('data' in envelope && typeof envelope.data === 'object' && envelope.data !== null) {
     return envelope.data as Record<string, unknown>;
@@ -68,10 +68,10 @@ export function extractCyodaEntityData(envelope: CyodaCloudEntityEnvelope | Reco
  * @param envelope - The answer of GET /entity/{entityId}
  * @returns The metadata object, or undefined if not available
  */
-export function extractCyodaEntityMeta(envelope: CyodaCloudEntityEnvelope | Record<string, unknown> | undefined): CyodaCloudEntityMeta | undefined {
+export function extractCyodaEntityMeta(envelope: CyodaEntityEnvelope | Record<string, unknown> | undefined): CyodaEntityMeta | undefined {
   if (!envelope) return undefined;
   if ('meta' in envelope && typeof envelope.meta === 'object' && envelope.meta !== null) {
-    return envelope.meta as CyodaCloudEntityMeta;
+    return envelope.meta as CyodaEntityMeta;
   }
   return undefined;
 }

@@ -5,6 +5,7 @@
 import type { ModelRef } from '../../api/workflows';
 import type { PositionsMap } from './types';
 
+/** Browsers hold saved positions under this key, so its name must not change. */
 export function positionsKey(modelRef: ModelRef, workflowName: string): string {
   return `cyoda.cloud-workflow-editor.positions:${modelRef.entityName}/${modelRef.modelVersion}/${workflowName}`;
 }

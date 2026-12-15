@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
-import { InstanceDetailCloud } from '../InstanceDetailCloud';
+import { InstanceDetail } from '../InstanceDetail';
 import { getWorkflowGateway } from '../../../api/workflows';
 import { getInstancesGateway } from '../gateway';
 
@@ -24,7 +24,7 @@ function renderAt(url: string) {
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[url]}>
           <Routes>
-            <Route path="/instances/:instanceId" element={<InstanceDetailCloud />} />
+            <Route path="/instances/:instanceId" element={<InstanceDetail />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>
@@ -32,7 +32,7 @@ function renderAt(url: string) {
   );
 }
 
-describe('InstanceDetailCloud — shell', () => {
+describe('InstanceDetail — shell', () => {
   beforeEach(() => {
     vi.mocked(getInstancesGateway).mockReturnValue({
       load: vi.fn().mockResolvedValue({ data: {}, meta: { id: 'eid', state: 'NEW' } }),

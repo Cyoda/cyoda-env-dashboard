@@ -1,5 +1,5 @@
 /**
- * InstanceDetailCloud — cloud-mode instance detail page with 5 tabs.
+ * InstanceDetail — one entity, in four tabs.
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.8
  */
@@ -16,7 +16,7 @@ import { useResolvedWorkflowName } from './useResolvedWorkflowName';
 
 const { Title, Text } = Typography;
 
-export const InstanceDetailCloud: React.FC = () => {
+export const InstanceDetail: React.FC = () => {
   const { instanceId: entityId } = useParams<{ instanceId: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();

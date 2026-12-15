@@ -1,7 +1,6 @@
 /**
  * Cytoscape Stylesheet
- * Migrated from: .old_project/packages/cyoda-ui-lib/src/components-library/patterns/GraphicalStatemachineMap/style.ts
- * Updated: Added theme support for light/dark modes
+ * For the light and the dark theme
  */
 
 // cytoscape's recent d.ts renamed `Stylesheet`; the shapes returned here are

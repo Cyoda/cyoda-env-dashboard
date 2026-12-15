@@ -4,7 +4,6 @@ import ERROR_MESSAGES from './errorMessages.json';
 
 /**
  * Error handler utility
- * Migrated from @cyoda/ui-lib/src/helpers/HelperErrors
  */
 export class HelperErrors {
   /**
@@ -163,7 +162,6 @@ export class HelperErrors {
 
   /**
    * Check if error exists in dictionary
-   * Migrated from Vue project
    */
   private static isErrorExistInDictionary(errors: any): boolean {
     if (typeof errors !== 'object') return false;
@@ -174,7 +172,6 @@ export class HelperErrors {
 
   /**
    * Get all error messages from dictionaries
-   * Migrated from Vue project
    */
   private static getAllErrorMessagesFromDictionaries(errors: any): string[] {
     return Object.values(errors).map((error) => {

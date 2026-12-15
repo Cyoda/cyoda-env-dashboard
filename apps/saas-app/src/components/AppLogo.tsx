@@ -9,8 +9,6 @@ export interface AppLogoProps {
 /**
  * AppLogo Component
  * Cyoda application logo SVG
- * 
- * Migrated from Vue: .old_project/packages/cyoda-ui-lib/src/components-library/elements/AppLogo/AppLogo.vue
  */
 export const AppLogo: React.FC<AppLogoProps> = ({
   size = 'm',

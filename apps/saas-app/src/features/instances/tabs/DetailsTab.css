@@ -1,37 +1,37 @@
-.cloud-details-tab {
+.instance-details-tab {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
-.cloud-entity-header {
+.instance-data-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 8px;
 }
-.cloud-meta-list {
+.instance-meta-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-.cloud-meta-row {
+.instance-meta-row {
   display: flex;
   flex-direction: row;
   align-items: baseline;
   gap: 16px;
 }
-.cloud-meta-label {
+.instance-meta-label {
   flex: 0 0 160px;
   font-size: 13px;
   font-weight: 500;
   opacity: 0.7;
 }
-.cloud-meta-value {
+.instance-meta-value {
   flex: 1 1 auto;
   font-size: 14px;
   word-break: break-all;
 }
-.cloud-meta-mono {
+.instance-meta-mono {
   font-family: ui-monospace, Menlo, Monaco, Consolas, monospace;
   font-size: 13px;
 }

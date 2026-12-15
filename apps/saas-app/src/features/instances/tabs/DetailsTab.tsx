@@ -10,9 +10,9 @@ import './DetailsTab.css';
 const { Title, Text } = Typography;
 
 const MetaRow: React.FC<{ label: string; value?: string | null; mono?: boolean }> = ({ label, value, mono }) => (
-  <div className="cloud-meta-row">
-    <div className="cloud-meta-label">{label}</div>
-    <div className={`cloud-meta-value${mono ? ' cloud-meta-mono' : ''}`}>{value ?? '—'}</div>
+  <div className="instance-meta-row">
+    <div className="instance-meta-label">{label}</div>
+    <div className={`instance-meta-value${mono ? ' instance-meta-mono' : ''}`}>{value ?? '—'}</div>
   </div>
 );
 
@@ -24,7 +24,7 @@ export interface DetailsTabProps {
 
 export const DetailsTab: React.FC<DetailsTabProps> = ({ entityId, modelRef, workflowName }) => {
   const query = useQuery({
-    queryKey: ['cloud-instances', 'load', entityId],
+    queryKey: ['instances', 'load', entityId],
     queryFn: () => getInstancesGateway().load(entityId),
   });
 
@@ -47,9 +47,9 @@ export const DetailsTab: React.FC<DetailsTabProps> = ({ entityId, modelRef, work
   const bodyForFire = editedBody ?? data;
 
   return (
-    <div className="cloud-details-tab">
+    <div className="instance-details-tab">
       <Title level={4}>Standard fields</Title>
-      <div className="cloud-meta-list">
+      <div className="instance-meta-list">
         <MetaRow label="Id" value={meta?.id} mono />
         <MetaRow label="State" value={meta?.state} />
         <MetaRow label="Created Date" value={meta?.creationDate} mono />
@@ -64,7 +64,7 @@ export const DetailsTab: React.FC<DetailsTabProps> = ({ entityId, modelRef, work
         disabled={!parseValid}
       />
       <div>
-        <div className="cloud-entity-header">
+        <div className="instance-data-header">
           <Title level={4} style={{ margin: 0 }}>Entity</Title>
           {!parseValid && <Alert type="warning" message="Invalid JSON — fix to enable transitions" showIcon />}
         </div>

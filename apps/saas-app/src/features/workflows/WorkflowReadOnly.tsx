@@ -12,8 +12,8 @@ import { Button, Radio, Result, Space, Spin, Tag, Typography } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import type { WorkflowDoc } from '../../api/workflows';
 import { WorkflowNotFoundError } from '../../api/workflows/errors';
-import { withAttachEntity } from '../../api/workflows/CloudWorkflowGateway';
-import { useWorkflowDoc } from '../../api/useStatemachine';
+import { withAttachEntity } from '../../api/workflows/HttpWorkflowGateway';
+import { useWorkflowDoc } from '../../api/queries';
 import { GraphicalView } from './views/GraphicalView';
 import { ConfigView } from './views/ConfigView';
 

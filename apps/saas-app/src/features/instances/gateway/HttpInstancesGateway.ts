@@ -1,11 +1,9 @@
 /**
- * CloudInstancesGateway — calls the cloud entity API.
- *
- * Methods are filled in by Tasks C1-C6.
+ * HttpInstancesGateway — calls the entity API of cyoda-go.
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.3
  */
-import { axios, extractCyodaEntityData, extractCyodaEntityMeta, type CyodaCloudEntityEnvelope } from '../../../api';
+import { axios, extractCyodaEntityData, extractCyodaEntityMeta, type CyodaEntityEnvelope } from '../../../api';
 import { TooManyEntityIdsError } from './errors';
 import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
 import type {
@@ -23,15 +21,15 @@ import type {
  * axios takes the body for JSON, so a single line arrives as an object, and
  * no line or several as text.
  */
-function readEntityLines(body: unknown): CyodaCloudEntityEnvelope[] {
+function readEntityLines(body: unknown): CyodaEntityEnvelope[] {
   if (Array.isArray(body)) return body;
   if (typeof body === 'string') {
     return body.split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line));
   }
-  return body ? [body as CyodaCloudEntityEnvelope] : [];
+  return body ? [body as CyodaEntityEnvelope] : [];
 }
 
-export class CloudInstancesGateway implements InstancesGateway {
+export class HttpInstancesGateway implements InstancesGateway {
   async list(modelRef: ModelRef, opts: {
     pageSize?: number; pageNumber?: number; entityIds?: string[];
   }): Promise<InstancesPage> {
@@ -55,7 +53,7 @@ export class CloudInstancesGateway implements InstancesGateway {
     const params: Record<string, unknown> = {};
     if (opts.pageSize !== undefined) params.pageSize = opts.pageSize;
     if (opts.pageNumber !== undefined) params.pageNumber = opts.pageNumber;
-    const response = await axios.get<CyodaCloudEntityEnvelope[]>(
+    const response = await axios.get<CyodaEntityEnvelope[]>(
       url,
       Object.keys(params).length > 0 ? { params } : undefined,
     );
@@ -101,7 +99,7 @@ export class CloudInstancesGateway implements InstancesGateway {
     const lparams: Record<string, unknown> = {};
     if (opts.pointInTime !== undefined) lparams.pointInTime = opts.pointInTime;
     if (opts.transactionId !== undefined) lparams.transactionId = opts.transactionId;
-    const response = await axios.get<CyodaCloudEntityEnvelope>(url, Object.keys(lparams).length > 0 ? { params: lparams } : undefined);
+    const response = await axios.get<CyodaEntityEnvelope>(url, Object.keys(lparams).length > 0 ? { params: lparams } : undefined);
     return {
       data: extractCyodaEntityData(response.data),
       meta: extractCyodaEntityMeta(response.data),

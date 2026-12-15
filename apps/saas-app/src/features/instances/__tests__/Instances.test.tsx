@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
-import { InstancesCloud } from '../InstancesCloud';
+import { Instances } from '../Instances';
 import { getInstancesGateway } from '../gateway';
 
 vi.mock('../gateway', async () => {
@@ -20,7 +20,7 @@ function renderAt(url: string) {
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[url]}>
           <Routes>
-            <Route path="/instances" element={<InstancesCloud />} />
+            <Route path="/instances" element={<Instances />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>
@@ -30,7 +30,7 @@ function renderAt(url: string) {
 
 const mkPage = (items: any[], hasMore = false) => ({ items, hasMore });
 
-describe('InstancesCloud — basic shell', () => {
+describe('Instances — basic shell', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('renders the heading and the model picker', () => {
@@ -81,7 +81,7 @@ describe('InstancesCloud — basic shell', () => {
   });
 });
 
-describe('InstancesCloud — entity-IDs filter', () => {
+describe('Instances — entity-IDs filter', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('typing IDs and clicking Search calls list with entityIds', async () => {

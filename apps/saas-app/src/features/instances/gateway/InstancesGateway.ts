@@ -1,5 +1,5 @@
 /**
- * Cloud Instances gateway interface. Implemented by CloudInstancesGateway.
+ * What the Instances screens ask of cyoda-go. Implemented by HttpInstancesGateway.
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.2
  */
@@ -18,11 +18,11 @@ export interface EntitySummary {
 
 export interface EntityChange {
   transactionId: string;
-  /** ISO-8601 timestamp. Mapped from cloud's `timeOfChange` field. */
+  /** ISO-8601 timestamp. Mapped from cyoda-go's `timeOfChange` field. */
   timestamp: string;
   user?: string;
   changeType: 'CREATE' | 'UPDATE' | 'DELETE' | 'CREATED' | 'UPDATED';
-  /** Number of fields changed in this transaction. From cloud's `fieldsChangedCount`. */
+  /** Number of fields changed in this transaction. From cyoda-go's `fieldsChangedCount`. */
   fieldsChangedCount?: number;
 }
 
@@ -54,7 +54,7 @@ export interface InstancesPage {
   items: EntitySummary[];
   hasMore: boolean;
 }
-// No `totalCount` — neither cloud `GET /entity/{name}/{ver}` nor `POST /search/direct/...`
+// No `totalCount` — neither `GET /entity/{name}/{ver}` nor `POST /search/direct/...`
 // documents one. The UI shows "Showing N items" and uses `hasMore` for the Next-page button.
 
 export interface EntityEnvelopeResponse {

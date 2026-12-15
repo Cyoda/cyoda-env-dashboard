@@ -13,7 +13,7 @@ export interface EntityAtTransactionModalProps {
 
 export const EntityAtTransactionModal: React.FC<EntityAtTransactionModalProps> = ({ open, onClose, entityId, transactionId }) => {
   const query = useQuery({
-    queryKey: ['cloud-instances', 'load-at', entityId, transactionId],
+    queryKey: ['instances', 'load-at', entityId, transactionId],
     queryFn: () => getInstancesGateway().load(entityId, { transactionId }),
     enabled: open,
   });

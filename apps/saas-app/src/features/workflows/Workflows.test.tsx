@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { App } from 'antd';
-import { WorkflowsCloud } from './WorkflowsCloud';
-import { useEntityModelList, useWorkflowsList } from '../../api/useStatemachine';
+import { Workflows } from './Workflows';
+import { useEntityModelList, useWorkflowsList } from '../../api/queries';
 import { checkAction, writeChecked } from './actions/runCheck';
 
 vi.mock('./actions/runCheck', async () => {
@@ -13,8 +13,8 @@ vi.mock('./actions/runCheck', async () => {
   return { ...actual, checkAction: vi.fn(), writeChecked: vi.fn() };
 });
 
-vi.mock('../../api/useStatemachine', async () => {
-  const actual = await vi.importActual<any>('../../api/useStatemachine');
+vi.mock('../../api/queries', async () => {
+  const actual = await vi.importActual<any>('../../api/queries');
   return {
     ...actual,
     useEntityModelList: vi.fn(),
@@ -28,14 +28,14 @@ function renderPage(initialPath: string = '/workflows') {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[initialPath]}>
         <App>
-          <WorkflowsCloud />
+          <Workflows />
         </App>
       </MemoryRouter>
     </QueryClientProvider>
   );
 }
 
-describe('WorkflowsCloud', () => {
+describe('Workflows', () => {
   beforeEach(() => {
     vi.mocked(useEntityModelList).mockReset();
     vi.mocked(useWorkflowsList).mockReset();
@@ -211,7 +211,7 @@ describe('WorkflowsCloud', () => {
   });
 });
 
-describe('WorkflowsCloud: the actions on a workflow', () => {
+describe('Workflows: the actions on a workflow', () => {
   beforeEach(() => {
     vi.mocked(useEntityModelList).mockReturnValue(
       { data: [], isLoading: false, isSuccess: true, isError: false } as unknown as ReturnType<typeof useEntityModelList>,

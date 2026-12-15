@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { getWorkflowGateway } from './index';
-import { CloudWorkflowGateway } from './CloudWorkflowGateway';
+import { HttpWorkflowGateway } from './HttpWorkflowGateway';
 
 describe('getWorkflowGateway', () => {
-  it('returns a CloudWorkflowGateway', () => {
-    expect(getWorkflowGateway()).toBeInstanceOf(CloudWorkflowGateway);
+  it('returns an HttpWorkflowGateway', () => {
+    expect(getWorkflowGateway()).toBeInstanceOf(HttpWorkflowGateway);
   });
 
   it('returns a fresh instance per call (no cached singleton)', () => {

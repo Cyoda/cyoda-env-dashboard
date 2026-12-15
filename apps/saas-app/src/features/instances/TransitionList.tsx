@@ -12,7 +12,7 @@ import { App, Button, Space, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getWorkflowGateway, type ModelRef } from '../../api/workflows';
 import { getInstancesGateway } from './gateway';
-import { statemachineKeys } from '../../api/useStatemachine';
+import { queryKeys } from '../../api/queries';
 
 const { Title, Text } = Typography;
 
@@ -32,7 +32,7 @@ export const TransitionList: React.FC<TransitionListProps> = ({ entityId, modelR
   const { modal, message } = App.useApp();
   const queryClient = useQueryClient();
   const wf = useQuery({
-    queryKey: modelRef ? statemachineKeys.workflowDoc(modelRef, workflowName) : ['workflowDoc', null],
+    queryKey: modelRef ? queryKeys.workflowDoc(modelRef, workflowName) : ['workflowDoc', null],
     queryFn: () => getWorkflowGateway().loadWorkflow(modelRef!, workflowName),
     enabled: modelRef !== null && workflowName.length > 0,
   });
@@ -40,8 +40,8 @@ export const TransitionList: React.FC<TransitionListProps> = ({ entityId, modelR
   const transitions = wf.data?.states?.[currentState]?.transitions ?? [];
 
   const invalidate = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: ['cloud-instances', 'load', entityId] }),
-    queryClient.invalidateQueries({ queryKey: ['cloud-instances', 'changes', entityId] }),
+    queryClient.invalidateQueries({ queryKey: ['instances', 'load', entityId] }),
+    queryClient.invalidateQueries({ queryKey: ['instances', 'changes', entityId] }),
   ]);
 
   const onFire = (transitionName: string) => {

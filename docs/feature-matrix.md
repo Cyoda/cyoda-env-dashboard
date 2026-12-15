@@ -13,11 +13,11 @@ The routes are in `apps/saas-app/src/routes/index.tsx`; the menu is in
 | Route | Page | What it shows |
 | --- | --- | --- |
 | `/login` | `apps/saas-app/src/pages/Login.tsx` | One button that starts the sign-in at the environment's provider, and the reason when a sign-in was refused |
-| `/workflows` | `WorkflowsCloud` | A model's workflows, with import, activate, deactivate, copy and rename, each checked first ([workflows.md](./workflows.md)) |
+| `/workflows` | `Workflows` | A model's workflows, with import, activate, deactivate, copy and rename, each checked first ([workflows.md](./workflows.md)) |
 | `/workflow/:entityName/:modelVersion/:workflowName` | `WorkflowReadOnly` | One workflow, read-only, as a graph or as JSON, with Export |
 | `/workflow/:entityName/:modelVersion/new` | `WorkflowReadOnly` | The address of the former new-workflow page: shows a workflow named `new` if the model has one, and otherwise leads to the model's list of workflows |
-| `/instances` | `InstancesCloud` | The entities of a model; search by id, and an advanced search by condition |
-| `/instances/:instanceId` | `InstanceDetailCloud` | One entity in four tabs, Details, Workflow, Audit and Data Lineage: its data, which can be changed, its transitions, which can be fired, its history, the state machine audit and the data lineage |
+| `/instances` | `Instances` | The entities of a model; search by id, and an advanced search by condition |
+| `/instances/:instanceId` | `InstanceDetail` | One entity in four tabs, Details, Workflow, Audit and Data Lineage: its data, which can be changed, its transitions, which can be fired, its history, the state machine audit and the data lineage |
 | anything else | | Redirects to `/workflows` |
 
 The menu has Workflow, Instances, Logout, the version of the app and the

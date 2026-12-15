@@ -4,10 +4,10 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ModelPicker } from '../ModelPicker';
-import { useEntityModelList } from '../../api/useStatemachine';
+import { useEntityModelList } from '../../api/queries';
 
-vi.mock('../../api/useStatemachine', async () => {
-  const actual = await vi.importActual<any>('../../api/useStatemachine');
+vi.mock('../../api/queries', async () => {
+  const actual = await vi.importActual<any>('../../api/queries');
   return {
     ...actual,
     useEntityModelList: vi.fn(),

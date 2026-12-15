@@ -2,7 +2,6 @@
  * Graphical State Machine Component
  * Shows a workflow as a graph, with Cytoscape.js. The states can be dragged;
  * the workflow itself cannot be changed here.
- * Migrated from: .old_project/packages/cyoda-ui-lib/src/components-library/patterns/GraphicalStatemachineMap/GraphicalStatemachineMap.vue
  */
 
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';

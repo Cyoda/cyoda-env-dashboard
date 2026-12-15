@@ -3,7 +3,7 @@ import { openOrder } from './open';
 
 test('fire a manual transition', async ({ page, order }) => {
   await openOrder(page, order);
-  const state = page.locator('.cloud-meta-row').filter({ hasText: 'State' });
+  const state = page.locator('.instance-meta-row').filter({ hasText: 'State' });
   await expect(state).toContainText('Open');
   await page.getByRole('button', { name: 'Ship' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Fire' }).click();

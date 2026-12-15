@@ -1,5 +1,5 @@
-/** The screens of the dashboard, under the names its routes use (apps/saas-app/src/routes). */
-export { WorkflowsCloud as Workflows } from './workflows/WorkflowsCloud';
-export { WorkflowReadOnly as WorkflowEditorCloud } from './workflows/WorkflowReadOnly';
-export { InstancesCloud as Instances } from './instances/InstancesCloud';
-export { InstanceDetailCloud as InstanceDetail } from './instances/InstanceDetailCloud';
+/** The screens of the dashboard, which the routes load together, after the login page. */
+export { Workflows } from './workflows/Workflows';
+export { WorkflowReadOnly } from './workflows/WorkflowReadOnly';
+export { Instances } from './instances/Instances';
+export { InstanceDetail } from './instances/InstanceDetail';

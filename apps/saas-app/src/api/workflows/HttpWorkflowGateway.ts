@@ -1,5 +1,5 @@
 /**
- * CloudWorkflowGateway — reads and writes whole workflow documents.
+ * HttpWorkflowGateway — reads and writes whole workflow documents.
  *
  * Maps WorkflowGateway operations to two endpoints of cyoda-go:
  *   - GET  /model/{entityName}/{modelVersion}/workflow/export
@@ -122,17 +122,17 @@ function toSummary(doc: WorkflowDoc): WorkflowSummary {
   };
 }
 
-export class CloudWorkflowGateway implements WorkflowGateway {
+export class HttpWorkflowGateway implements WorkflowGateway {
   async listWorkflows(modelRef: ModelRef | null): Promise<WorkflowSummary[]> {
     if (modelRef === null) {
-      throw new Error('CloudWorkflowGateway.listWorkflows: modelRef is required');
+      throw new Error('HttpWorkflowGateway.listWorkflows: modelRef is required');
     }
     return (await exportedWorkflows(modelRef)).map(toSummary);
   }
 
   async loadWorkflow(modelRef: ModelRef | null, name: string): Promise<WorkflowDoc> {
     if (modelRef === null) {
-      throw new Error('CloudWorkflowGateway.loadWorkflow: modelRef is required');
+      throw new Error('HttpWorkflowGateway.loadWorkflow: modelRef is required');
     }
     const found = (await exportedWorkflows(modelRef)).find((w) => w.name === name);
     if (!found) {

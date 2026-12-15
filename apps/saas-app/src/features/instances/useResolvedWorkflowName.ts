@@ -13,7 +13,7 @@ export function useResolvedWorkflowName(
 ): { workflowName: string | undefined; isLoading: boolean } {
   const explicit = urlWorkflowName && urlWorkflowName.length > 0 ? urlWorkflowName : undefined;
   const query = useQuery({
-    queryKey: ['cloud-instances', 'resolve-workflow', modelRef],
+    queryKey: ['instances', 'resolve-workflow', modelRef],
     queryFn: () => getWorkflowGateway().listWorkflows(modelRef!),
     enabled: !explicit && modelRef !== null,
   });

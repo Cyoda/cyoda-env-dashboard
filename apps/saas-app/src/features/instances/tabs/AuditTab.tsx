@@ -14,7 +14,7 @@ export interface AuditTabProps {
 
 export const AuditTab: React.FC<AuditTabProps> = ({ entityId }) => {
   const query = useQuery({
-    queryKey: ['cloud-instances', 'changes', entityId],
+    queryKey: ['instances', 'changes', entityId],
     queryFn: () => getInstancesGateway().loadChanges(entityId),
   });
   const [viewTxn, setViewTxn] = useState<string | null>(null);

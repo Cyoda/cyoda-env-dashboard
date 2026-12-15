@@ -8,7 +8,7 @@
 import React, { useMemo, useState } from 'react';
 import { AutoComplete } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
-import { useEntityModelList } from '../api/useStatemachine';
+import { useEntityModelList } from '../api/queries';
 import type { ModelRef } from '../api/workflows';
 
 export interface ModelPickerProps {

@@ -2,7 +2,6 @@ import qs from 'qs';
 
 /**
  * Serialize parameters for axios requests
- * Migrated from @cyoda/ui-lib/src/helpers/HelperSerializeParams
  */
 export function serializeParams(params: any): string {
   return qs.stringify(params, {

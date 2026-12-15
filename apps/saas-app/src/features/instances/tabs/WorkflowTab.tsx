@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { GraphicalStateMachine } from '../../graph/GraphicalStateMachine';
 import { getWorkflowGateway, type ModelRef } from '../../../api/workflows';
 import { getInstancesGateway } from '../gateway';
-import { statemachineKeys } from '../../../api/useStatemachine';
+import { queryKeys } from '../../../api/queries';
 import { workflowDocToGraphShape } from '../../graph/workflowDocToGraphShape';
 import { loadPositions, savePositions } from '../../graph/positionsStorage';
 import type { PositionsMap } from '../../graph/types';
@@ -20,11 +20,11 @@ export interface WorkflowTabProps {
 
 export const WorkflowTab: React.FC<WorkflowTabProps> = ({ entityId, modelRef, workflowName }) => {
   const meta = useQuery({
-    queryKey: ['cloud-instances', 'load', entityId],
+    queryKey: ['instances', 'load', entityId],
     queryFn: () => getInstancesGateway().load(entityId),
   });
   const wf = useQuery({
-    queryKey: modelRef ? statemachineKeys.workflowDoc(modelRef, workflowName) : ['workflowDoc', null],
+    queryKey: modelRef ? queryKeys.workflowDoc(modelRef, workflowName) : ['workflowDoc', null],
     queryFn: () => getWorkflowGateway().loadWorkflow(modelRef!, workflowName),
     enabled: modelRef !== null && workflowName.length > 0,
   });

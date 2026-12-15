@@ -1,6 +1,5 @@
 /**
  * Cytoscape Utility Functions
- * Migrated from: .old_project/packages/cyoda-ui-lib/src/components-library/patterns/GraphicalStatemachineMap/utils.ts
  */
 
 import type { 

@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AxiosError, AxiosHeaders, type AxiosAdapter } from 'axios';
 import { axios } from '../../../api';
-import { CloudInstancesGateway } from './CloudInstancesGateway';
+import { HttpInstancesGateway } from './HttpInstancesGateway';
 
 // With the real axios instance, because the fault was in how it reads the body:
 // cyoda-go answers a direct search with one entity per line, not with an array.
 const ref = { entityName: 'Customer', modelVersion: 1 };
 const entity = (id: string) => JSON.stringify({ type: 'ENTITY', data: {}, meta: { id, state: 'Open' } });
 
-describe('CloudInstancesGateway.search reads the answer of cyoda-go', () => {
+describe('HttpInstancesGateway.search reads the answer of cyoda-go', () => {
   const original = axios.defaults.adapter;
   const answer = (status: number, contentType: string, body: string) => {
     const adapter: AxiosAdapter = async (config) => {
@@ -20,7 +20,7 @@ describe('CloudInstancesGateway.search reads the answer of cyoda-go', () => {
     };
     axios.defaults.adapter = adapter;
   };
-  const search = () => new CloudInstancesGateway().search(ref, {});
+  const search = () => new HttpInstancesGateway().search(ref, {});
 
   afterEach(() => {
     axios.defaults.adapter = original;

@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ImportWorkflowDialog } from './ImportWorkflowDialog';
 import { checkAction, writeChecked, type Checked } from './actions/runCheck';
 import { readWorkflowFile } from './actions/importFile';
-import { useEntityModelList } from '../../api/useStatemachine';
+import { useEntityModelList } from '../../api/queries';
 import type { WorkflowDoc } from '../../api/workflows';
 
 vi.mock('./actions/runCheck', async () => {
@@ -17,8 +17,8 @@ vi.mock('./actions/importFile', async () => {
   const actual = await vi.importActual<typeof import('./actions/importFile')>('./actions/importFile');
   return { ...actual, readWorkflowFile: vi.fn(actual.readWorkflowFile) };
 });
-vi.mock('../../api/useStatemachine', async () => {
-  const actual = await vi.importActual<typeof import('../../api/useStatemachine')>('../../api/useStatemachine');
+vi.mock('../../api/queries', async () => {
+  const actual = await vi.importActual<typeof import('../../api/queries')>('../../api/queries');
   return { ...actual, useEntityModelList: vi.fn() };
 });
 

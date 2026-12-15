@@ -13,7 +13,7 @@ export interface DataLineageTabProps {
 
 export const DataLineageTab: React.FC<DataLineageTabProps> = ({ entityId }) => {
   const changesQuery = useQuery({
-    queryKey: ['cloud-instances', 'changes', entityId],
+    queryKey: ['instances', 'changes', entityId],
     queryFn: () => getInstancesGateway().loadChanges(entityId),
   });
 

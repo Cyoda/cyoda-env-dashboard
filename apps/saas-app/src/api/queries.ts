@@ -6,20 +6,18 @@ import type { EntityModelListItem } from './index';
 import { getWorkflowGateway } from './workflows';
 import type { ModelRef, WorkflowDoc, WorkflowSummary } from './workflows/workflowDocTypes';
 
-// Query Keys
-export const statemachineKeys = {
-  all: ['statemachine'] as const,
-  workflows: () => [...statemachineKeys.all, 'workflows'] as const,
+export const queryKeys = {
+  workflows: () => ['workflows'] as const,
   workflowsList: (modelRef?: ModelRef | null) =>
-    [...statemachineKeys.workflows(), 'list', modelRef ?? null] as const,
+    [...queryKeys.workflows(), 'list', modelRef ?? null] as const,
   workflowDoc: (modelRef: ModelRef | null, name: string | undefined) =>
-    [...statemachineKeys.workflows(), 'doc', modelRef, name] as const,
-  entityModelList: () => [...statemachineKeys.all, 'entity-model-list'] as const,
+    [...queryKeys.workflows(), 'doc', modelRef, name] as const,
+  entityModelList: () => ['entity-model-list'] as const,
 };
 
 export function useWorkflowsList(modelRef: ModelRef | null = null): ReturnType<typeof useQuery<WorkflowSummary[]>> {
   return useQuery<WorkflowSummary[]>({
-    queryKey: statemachineKeys.workflowsList(modelRef),
+    queryKey: queryKeys.workflowsList(modelRef),
     queryFn: async () => {
       const gateway = getWorkflowGateway();
       return gateway.listWorkflows(modelRef);
@@ -29,7 +27,7 @@ export function useWorkflowsList(modelRef: ModelRef | null = null): ReturnType<t
 
 export function useWorkflowDoc(modelRef: ModelRef | null, name: string, enabled = true) {
   return useQuery<WorkflowDoc>({
-    queryKey: statemachineKeys.workflowDoc(modelRef, name),
+    queryKey: queryKeys.workflowDoc(modelRef, name),
     queryFn: async () => {
       const gateway = getWorkflowGateway();
       return gateway.loadWorkflow(modelRef, name);
@@ -40,7 +38,7 @@ export function useWorkflowDoc(modelRef: ModelRef | null, name: string, enabled 
 
 export function useEntityModelList() {
   return useQuery<EntityModelListItem[]>({
-    queryKey: statemachineKeys.entityModelList(),
+    queryKey: queryKeys.entityModelList(),
     queryFn: async () => {
       const response = await getEntityModelList();
       return response.data ?? [];

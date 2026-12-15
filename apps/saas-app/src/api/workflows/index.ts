@@ -3,7 +3,7 @@
  * `getWorkflowGateway()` every time: tests replace the factory.
  */
 
-import { CloudWorkflowGateway } from './CloudWorkflowGateway';
+import { HttpWorkflowGateway } from './HttpWorkflowGateway';
 import type { WorkflowGateway } from './WorkflowGateway';
 
 export type {
@@ -16,5 +16,5 @@ export type {
 } from './workflowDocTypes';
 
 export function getWorkflowGateway(): WorkflowGateway {
-  return new CloudWorkflowGateway();
+  return new HttpWorkflowGateway();
 }

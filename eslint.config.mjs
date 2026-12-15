@@ -20,7 +20,6 @@ export default tseslint.config(
       'vitest.config.ts',
       'vitest.setup.ts',
       'vitest.monaco-mock.ts',
-      'vitest.worker-mock.ts',
       'e2e/**',
     ],
   },

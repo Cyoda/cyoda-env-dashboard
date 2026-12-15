@@ -20,7 +20,7 @@ import { NameInputDialog } from './NameInputDialog';
 import { ActionCheck } from './ActionCheck';
 import { ImportWorkflowDialog } from './ImportWorkflowDialog';
 import type { WorkflowAction } from './actions/check';
-import { useWorkflowsList, statemachineKeys } from '../../api/useStatemachine';
+import { useWorkflowsList, queryKeys } from '../../api/queries';
 import type { ModelRef } from '../../api/workflows';
 
 const { Title, Paragraph } = Typography;
@@ -55,7 +55,7 @@ function checked(action: Exclude<WorkflowAction, { kind: 'import' }>): DialogSta
   }
 }
 
-export const WorkflowsCloud: React.FC = () => {
+export const Workflows: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const modelRef = readModelRefFromUrl(searchParams);
@@ -100,7 +100,7 @@ export const WorkflowsCloud: React.FC = () => {
 
   /** After a checked action or an import was written. */
   const written = (done: string) => {
-    queryClient.invalidateQueries({ queryKey: statemachineKeys.workflows() });
+    queryClient.invalidateQueries({ queryKey: queryKeys.workflows() });
     message.success(done);
     closeDialog();
   };
