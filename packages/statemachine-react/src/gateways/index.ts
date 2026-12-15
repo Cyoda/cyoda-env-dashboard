@@ -10,9 +10,6 @@ import type { InstancesGateway } from './InstancesGateway';
 
 export type { WorkflowGateway } from './WorkflowGateway';
 export {
-  MustHaveActiveWorkflowError,
-  RenameIncompleteError,
-  NotImplementedInLegacyError,
   TooManyEntityIdsError,
   WorkflowNotFoundError,
 } from './errors';

@@ -2,8 +2,7 @@
  * Cloud workflow type definitions.
  *
  * These types model the cloud workflow API documented in
- * `docs/cyoda-cloud/api/openapi-workflow.yml`. Used by the WorkflowGateway
- * interface and both gateway implementations.
+ * `docs/cyoda-cloud/api/openapi-workflow.yml`.
  */
 
 /** Identifier of an entity model in the cloud API. */
@@ -20,8 +19,8 @@ export type ProcessorExecutionMode = 'SYNC' | 'ASYNC_SAME_TX' | 'ASYNC_NEW_TX' |
 
 /**
  * QueryCondition is the cloud's polymorphic condition tree (simple / group / function).
- * Defined in openapi-common.yml. We type it as `unknown`-shaped here and let editors
- * pass through; precise modeling lives in sub-branch 4 with the QueryConditionEditor.
+ * Defined in openapi-common.yml; the fields differ per kind, so its shape is left
+ * open here.
  */
 export type QueryCondition = Record<string, unknown>;
 

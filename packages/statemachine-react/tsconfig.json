@@ -22,17 +22,9 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true,
 
-    /* Path mapping */
-    "baseUrl": ".",
-    "paths": {
-      "@/*": ["./src/*"],
-      "@cyoda/cobi-react": ["./src/cobi-react.d.ts"]
-    },
-
     /* Types */
     "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom"]
   },
-  "include": ["src"],
-  "exclude": ["src/**/*.backup", "src/**/*.backup/**"]
+  "include": ["src"]
 }
 

@@ -44,24 +44,12 @@ Any other call answers 404 without reaching cyoda-go, among them deleting an
 entity and exporting a model. A new screen that needs
 another call has to add it to the allow-list.
 
-## How the pages choose the cyoda-go variant
+## Settings of the web build
 
-Each routed page is a small switch between a cyoda-go variant (`*Cloud.tsx`,
-`cloud-*` folders) and an older Java-platform variant in the same package. It
-renders the cyoda-go variant when
-`HelperFeatureFlags.isCloudBusinessActive(entityType)` is true
-(`packages/http-api-react/src/utils/HelperFeatureFlags.ts`), which needs:
-
-- `VITE_FEATURE_FLAG_IS_CYODA_GO`: `apps/saas-app/vite.config.ts` sets it to
-  `true` for every build and every dev server, whatever an `.env` file says;
-- `entityType` equal to `BUSINESS`: kept in the browser's local storage under
-  `cyoda_global_ui_settings`. The screens have no switch for it, and at start-up
-  `apps/saas-app/src/auth/startup.ts` sets it back to `BUSINESS` if an older
-  version of the dashboard left `PERSISTENCE` there.
-
-The other `VITE_FEATURE_FLAG_*` flags only change screens that are not routed.
-The web build takes no other settings; it learns the environment's name and the
-provider's display name from `GET /auth/session`.
+`VITE_FEATURE_FLAG_*` and the `cyoda_global_ui_settings` in the browser's local
+storage only change code that the dashboard does not reach; the screens ask for
+neither. The web build takes no other settings; it learns the environment's name
+and the provider's display name from `GET /auth/session`.
 
 ## Not routed
 
@@ -72,7 +60,6 @@ until the Java-platform code is removed from this branch.
 | --- | --- |
 | `packages/cobi-react` | Data mapping |
 | The Entity Viewer in `packages/ui-lib-react` | Entity models and their relations |
-| The Java-platform pages of `packages/statemachine-react` (`WorkflowDetail`, `State`, `Transition`, `Criteria`, `Process`, `InstancesLegacy`, `InstanceDetailLegacy`, and the editor in `WorkflowEditorCloud`) | Workflows and instances of the Java platform, and workflow editing |
 
 ## Adding a screen
 

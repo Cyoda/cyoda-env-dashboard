@@ -24,10 +24,6 @@ export function makeMockGateway(
   const base: WorkflowGateway = {
     listWorkflows: vi.fn(),
     loadWorkflow: vi.fn(),
-    saveWorkflow: vi.fn(),
-    deleteWorkflow: vi.fn(),
-    copyWorkflow: vi.fn(),
-    renameWorkflow: vi.fn(),
   };
   return { ...base, ...overrides };
 }

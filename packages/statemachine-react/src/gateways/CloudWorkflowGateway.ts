@@ -11,7 +11,7 @@
  */
 
 import { axios } from '@cyoda/http-api-react';
-import { MustHaveActiveWorkflowError, RenameIncompleteError, WorkflowNotFoundError } from './errors';
+import { WorkflowNotFoundError } from './errors';
 import { parseKeepingNumbers } from './exactJson';
 import type { WorkflowGateway } from './WorkflowGateway';
 import type {
@@ -138,106 +138,5 @@ export class CloudWorkflowGateway implements WorkflowGateway {
       throw new WorkflowNotFoundError(modelRef.entityName, modelRef.modelVersion, name);
     }
     return found;
-  }
-
-  async saveWorkflow(
-    modelRef: ModelRef | null,
-    doc: WorkflowDoc,
-    mode: 'MERGE',
-  ): Promise<{ key: string }> {
-    if (modelRef === null) {
-      throw new Error('CloudWorkflowGateway.saveWorkflow: modelRef is required');
-    }
-    // If this MERGE would deactivate a workflow, ensure at least one OTHER
-    // active workflow remains. We don't know what the existing active state
-    // is without a fetch, so only enforce when the caller is explicitly
-    // setting active=false.
-    if (doc.active === false) {
-      const all = await exportedWorkflows(modelRef);
-      const otherActive = all.filter((w) => w.active && w.name !== doc.name);
-      if (otherActive.length === 0) {
-        throw new MustHaveActiveWorkflowError(
-          modelRef.entityName,
-          modelRef.modelVersion,
-          doc.name,
-          'deactivate'
-        );
-      }
-    }
-    const body: WorkflowImportRequest = { importMode: mode, workflows: [withAttachEntity(doc)] };
-    await axios.post(importUrl(modelRef), body);
-    return { key: doc.name };
-  }
-
-  async deleteWorkflow(modelRef: ModelRef | null, name: string): Promise<void> {
-    if (modelRef === null) {
-      throw new Error('CloudWorkflowGateway.deleteWorkflow: modelRef is required');
-    }
-    const all = await exportedWorkflows(modelRef);
-    const remaining = all.filter((w) => w.name !== name);
-    const remainingActive = remaining.filter((w) => w.active);
-    if (remainingActive.length === 0) {
-      throw new MustHaveActiveWorkflowError(
-        modelRef.entityName,
-        modelRef.modelVersion,
-        name,
-        'delete'
-      );
-    }
-    if (remaining.length === all.length) {
-      // Target wasn't in the export (already deleted by another caller, or never existed).
-      // Nothing to do.
-      return;
-    }
-    await axios.post(importUrl(modelRef), reimport('REPLACE', remaining));
-  }
-
-  async copyWorkflow(
-    modelRef: ModelRef | null,
-    sourceName: string,
-    newName: string
-  ): Promise<{ key: string }> {
-    if (modelRef === null) {
-      throw new Error('CloudWorkflowGateway.copyWorkflow: modelRef is required');
-    }
-    const all = await exportedWorkflows(modelRef);
-
-    if (all.some((w) => w.name === newName)) {
-      throw new Error(
-        `Cannot copy: a workflow named "${newName}" already exists in model ` +
-          `${modelRef.entityName} v${modelRef.modelVersion}`
-      );
-    }
-
-    const source = all.find((w) => w.name === sourceName);
-    if (!source) {
-      throw new WorkflowNotFoundError(modelRef.entityName, modelRef.modelVersion, sourceName);
-    }
-
-    const clone: WorkflowDoc = { ...source, name: newName };
-    await axios.post(importUrl(modelRef), reimport('MERGE', [clone]));
-    return { key: newName };
-  }
-
-  async renameWorkflow(
-    modelRef: ModelRef | null,
-    oldName: string,
-    newName: string
-  ): Promise<void> {
-    if (modelRef === null) {
-      throw new Error('CloudWorkflowGateway.renameWorkflow: modelRef is required');
-    }
-    if (oldName === newName) {
-      return; // no-op: rename to the same name has no effect
-    }
-    // Copy first; if this throws, no state has changed and the caller sees the underlying error.
-    await this.copyWorkflow(modelRef, oldName, newName);
-    // Then delete the old. If this throws, we wrap it in RenameIncompleteError so the caller
-    // can prompt the user (retry delete vs. discard the new copy).
-    try {
-      await this.deleteWorkflow(modelRef, oldName);
-    } catch (cause) {
-      throw new RenameIncompleteError(oldName, newName, cause);
-    }
   }
 }

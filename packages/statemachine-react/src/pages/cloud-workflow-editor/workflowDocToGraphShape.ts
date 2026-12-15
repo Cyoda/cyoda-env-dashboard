@@ -1,5 +1,5 @@
 /**
- * Adapter: WorkflowDoc (cloud, nested) → legacy flat-list shape consumed by
+ * Adapter: WorkflowDoc (nested) → the flat-list shape consumed by
  * GraphicalStateMachine. Synthetic IDs are deterministic from doc structure.
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-workflow-editor-layout-pivot.md §3.4

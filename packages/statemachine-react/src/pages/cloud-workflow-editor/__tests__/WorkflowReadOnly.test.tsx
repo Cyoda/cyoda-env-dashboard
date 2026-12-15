@@ -66,7 +66,7 @@ const shownJson = exported.replace('"config":{"calculationNodesTags":"mail"}', '
 
 const makeGateway = () => ({
   loadWorkflow: vi.fn().mockImplementation(async () => parseKeepingNumbers(exported)),
-  saveWorkflow: vi.fn(), copyWorkflow: vi.fn(), deleteWorkflow: vi.fn(), renameWorkflow: vi.fn(), listWorkflows: vi.fn(),
+  listWorkflows: vi.fn(),
 });
 
 /** jsdom's Blob has no text(). */
@@ -121,7 +121,6 @@ describe('WorkflowReadOnly: a workflow is shown, not edited', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Discard/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Add transition/)).not.toBeInTheDocument();
-    expect(gw.saveWorkflow).not.toHaveBeenCalled();
   });
 
   it('exports the workflow as a file of the JSON shown', async () => {
