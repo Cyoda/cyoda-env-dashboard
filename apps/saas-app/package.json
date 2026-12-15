@@ -2,7 +2,7 @@
   "name": "@cyoda/saas-app",
   "version": "1.0.0",
   "private": true,
-  "description": "Cyoda SaaS Application - Integrated platform with selective features",
+  "description": "The web pages of the Cyoda Env Dashboard",
   "type": "module",
   "scripts": {
     "dev": "vite",
