@@ -61,3 +61,27 @@ func TestStrictTransportSecurity(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryResponseHeaders(t *testing.T) {
+	h := newTestHandler(t, nil)
+	for _, p := range []string{"/", "/health/live", "/api/x", "/assets/none.js"} {
+		rec := do(h, "GET", p)
+		want := map[string]string{
+			"X-Content-Type-Options":  "nosniff",
+			"Referrer-Policy":         "same-origin",
+			"Content-Security-Policy": "frame-ancestors 'none'",
+		}
+		for k, v := range want {
+			if got := rec.Header().Get(k); got != v {
+				t.Errorf("%s %s = %q", p, k, got)
+			}
+		}
+		if rec.Header().Get("X-Request-Id") == "" {
+			t.Errorf("%s: no X-Request-Id", p)
+		}
+	}
+	a, b := do(h, "GET", "/").Header().Get("X-Request-Id"), do(h, "GET", "/").Header().Get("X-Request-Id")
+	if a == b {
+		t.Errorf("request ids repeat: %q", a)
+	}
+}
