@@ -32,21 +32,20 @@ describe('main axios instance', () => {
   });
 
   it('sends no Authorization header, even with an old token in storage', async () => {
-    const { default: instance, axiosPlatform } = await load();
+    const { default: instance } = await load();
     localStorage.setItem('cyoda_auth', JSON.stringify({ token: 'old-token' }));
     const seen: InternalAxiosRequestConfig[] = [];
     await instance.get('/entity', { adapter: answering(200, seen) });
-    await axiosPlatform.get('/platform-api/x', { adapter: answering(200, seen) });
-    expect(seen).toHaveLength(2);
-    seen.forEach((config) => expect(config.headers.has('Authorization')).toBe(false));
+    expect(seen).toHaveLength(1);
+    expect(seen[0].headers.has('Authorization')).toBe(false);
   });
 
   it('goes to the login page once when several calls answer 401', async () => {
-    const { default: instance, axiosPlatform } = await load();
+    const { default: instance } = await load();
     const calls = await Promise.allSettled([
       instance.get('/a', { adapter: answering(401) }),
       instance.get('/b', { adapter: answering(401) }),
-      axiosPlatform.get('/c', { adapter: answering(401) }),
+      instance.get('/c', { adapter: answering(401) }),
     ]);
     calls.forEach((call) => expect(call.status).toBe('rejected'));
     expect(redirectToLogin).toHaveBeenCalledTimes(1);

@@ -1,7 +1,7 @@
 {
   "name": "@cyoda/http-api-react",
   "version": "1.0.0",
-  "description": "Cyoda HTTP API Layer for React - API clients, hooks, and utilities",
+  "description": "Cyoda HTTP API Layer for React - axios instance, error handling and helpers",
   "type": "module",
   "main": "./src/index.ts",
   "module": "./src/index.ts",
@@ -10,50 +10,6 @@
     ".": {
       "import": "./src/index.ts",
       "types": "./src/index.ts"
-    },
-    "./api": {
-      "import": "./src/api/index.ts",
-      "types": "./src/api/index.ts"
-    },
-    "./api/entities": {
-      "import": "./src/api/entities.ts",
-      "types": "./src/api/entities.ts"
-    },
-    "./api/config": {
-      "import": "./src/api/config.ts",
-      "types": "./src/api/config.ts"
-    },
-    "./api/reports": {
-      "import": "./src/api/reports.ts",
-      "types": "./src/api/reports.ts"
-    },
-    "./hooks": {
-      "import": "./src/hooks/index.ts",
-      "types": "./src/hooks/index.ts"
-    },
-    "./utils": {
-      "import": "./src/utils/index.ts",
-      "types": "./src/utils/index.ts"
-    },
-    "./utils/HelperEntities": {
-      "import": "./src/utils/HelperEntities.ts",
-      "types": "./src/utils/HelperEntities.ts"
-    },
-    "./pages": {
-      "import": "./src/pages/index.ts",
-      "types": "./src/pages/index.ts"
-    },
-    "./stores": {
-      "import": "./src/stores/index.ts",
-      "types": "./src/stores/index.ts"
-    },
-    "./stores/globalUiSettingsStore": {
-      "import": "./src/stores/globalUiSettingsStore.ts",
-      "types": "./src/stores/globalUiSettingsStore.ts"
-    },
-    "./types": {
-      "import": "./src/types/index.ts",
-      "types": "./src/types/index.ts"
     }
   },
   "files": [
@@ -71,23 +27,17 @@
     "clean": "rm -rf dist node_modules"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.62.11",
-    "@tanstack/react-query-devtools": "^5.62.11",
+    "antd": "^5.29.3",
     "axios": "^1.7.9",
-    "lodash": "^4.17.21",
-    "qs": "^6.14.0",
-    "zustand": "^5.0.2"
+    "qs": "^6.14.0"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.4.8",
-    "@testing-library/react": "^16.0.0",
-    "@types/lodash": "^4.17.14",
     "@types/qs": "^6.9.18",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
     "@vitest/ui": "^3.0.3",
-    "antd": "^5.29.3",
     "jsdom": "^27.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

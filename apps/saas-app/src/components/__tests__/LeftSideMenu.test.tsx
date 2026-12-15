@@ -15,7 +15,7 @@ const storageMock = vi.hoisted(() => ({
 }));
 
 // Mock the storage helper
-vi.mock('@cyoda/http-api-react/utils/storage', () => ({
+vi.mock('@cyoda/http-api-react', () => ({
   HelperStorage: vi.fn().mockImplementation(() => storageMock),
 }));
 

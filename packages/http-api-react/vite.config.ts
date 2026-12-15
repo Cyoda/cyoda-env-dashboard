@@ -13,15 +13,13 @@ export default defineConfig({
       fileName: 'index'
     },
     rollupOptions: {
-      external: ['react', 'react-dom', 'antd', '@tanstack/react-query', 'axios', 'zustand'],
+      external: ['react', 'react-dom', 'antd', 'axios'],
       output: {
         globals: {
           react: 'React',
           'react-dom': 'ReactDOM',
           antd: 'antd',
-          '@tanstack/react-query': 'ReactQuery',
-          axios: 'axios',
-          zustand: 'zustand'
+          axios: 'axios'
         }
       }
     }

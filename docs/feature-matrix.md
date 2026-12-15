@@ -46,10 +46,9 @@ another call has to add it to the allow-list.
 
 ## Settings of the web build
 
-`VITE_FEATURE_FLAG_*` and the `cyoda_global_ui_settings` in the browser's local
-storage only change code that the dashboard does not reach; the screens ask for
-neither. The web build takes no other settings; it learns the environment's name
-and the provider's display name from `GET /auth/session`.
+The app has no feature flags: every screen goes through the backend to
+cyoda-go. It learns the environment's name and the provider's display name from
+`GET /auth/session`.
 
 ## Adding a screen
 

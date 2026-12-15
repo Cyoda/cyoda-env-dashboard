@@ -2,11 +2,6 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 
-// The backend owns sign-in and talks to cyoda-go, so every build and dev
-// server is in cyoda-go mode whatever an old .env file says. Vite's loadEnv
-// lets variables already in process.env win over .env files, so this holds.
-process.env.VITE_FEATURE_FLAG_IS_CYODA_GO = 'true';
-
 // The dashboard backend, which serves /api and /auth in the same origin as the web build.
 const backendTarget = process.env.DASHBOARD_DEV_BACKEND ?? 'http://localhost:5180';
 
