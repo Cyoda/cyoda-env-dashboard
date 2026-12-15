@@ -250,6 +250,54 @@ request or response bodies.
 - Deleting the now unused Java-platform packages from `main` is a separate change afterwards, so that
   this one stays reviewable. **[call]**
 
+## 13a. Workflow changes
+
+**Why.** Workflows are designed with coding agents and the model-editor MCP. They reach controlled
+environments through CI/CD, and local development environments by import. Changing the workflows of a
+running system by hand is risky and not recommended. So the dashboard does not edit what is inside a
+workflow. It offers a few actions on whole workflows, and before each one it checks that the action leaves
+no entity stuck.
+
+**What the Workflows screen offers.**
+- The list; a workflow opened read-only, as a graph and as JSON; export.
+- Import a workflow file into a model. It adds the workflow, or replaces the stored one of the same name in
+  its place. Before importing, the screen shows what changes against the stored one: states, transitions,
+  criterion, active.
+- Activate, deactivate, copy (stored inactive, at the end) and rename (in its place).
+- No editing of a workflow's content. No delete: an inactive copy does no harm, and cleaning up is done
+  by a full workflow deployment.
+
+**Switching it off.** An environment can forbid these actions. The setting belongs to cyoda-go
+(Cyoda/cyoda-go#760), and the dashboard hides the actions when cyoda-go reports it. Without the setting they are on.
+
+**What "safe" means.** cyoda-go chooses a model's workflow anew on every call: the first active workflow, in
+stored order, whose criterion matches the entity, otherwise its built-in default workflow. An entity whose
+current state the chosen workflow does not declare is stuck: named transitions are refused and automatic
+ones do nothing. Before an action the dashboard compares which existing entities each workflow handles,
+before and after:
+1. The entities an active workflow handles are those matching its criterion and none of the criteria of the
+   active workflows before it. The rest go to the default workflow.
+2. One grouped count per workflow (`POST /entity/stats/{name}/{version}/query`, grouped by state) gives the
+   number of entities in each state under each workflow, before and after.
+3. When afterwards any existing entity would be in a state its workflow does not declare, the dashboard
+   gives a strong warning naming workflow, state and number of entities, and recommends the way out: keep
+   the old states in the workflow and move the entities out of them first, as part of a planned change. A
+   CI/CD check would not catch this either. The person can still go ahead, by typing the workflow's name.
+4. The action is refused when no active workflow would be left, and when the workflow it activates or
+   imports would be active but never chosen, because an earlier active workflow matches every entity.
+5. cyoda-go cannot count with a criterion that holds a function condition. Then the dashboard says what it
+   could not check and asks for a confirmation that names it.
+6. The import also names the new workflow's own cycles of automatic transitions; cyoda-go checks cycles as
+   usual.
+
+The check is a snapshot. Entities written in the meantime, or a criterion over a field that changes later,
+can still move an entity. The dashboard reads the stored workflows again right before writing, and stops if
+they changed since the check.
+
+**Writing.** Every action is a workflow import. Activate, deactivate and the import of a workflow that
+exists replace it in place. Copy adds at the end, inactive. Rename writes the whole list in the same order,
+because a new name would otherwise go to the end and change which workflow is chosen.
+
 ## 14. Proving it works
 
 - Go tests with a fake provider and a fake cyoda cover: access claim forms, missing configuration,
@@ -263,21 +311,14 @@ request or response bodies.
 ## 15. Order of work
 
 1. This project.
-2. **cyoda-go 0.9.1 compatibility** of the workflow editor and of the calls of Workflows and Instances:
-   done as part of this project. The editor takes schema versions 1.1 to 1.5, saves a workflow with every
-   field and number as cyoda-go exported it, and asks before it stores a workflow next to a cycle of
-   automatic transitions (a schedule that polls). Left over, each small enough for an issue of its own:
+2. **cyoda-go 0.9.1 compatibility** of the Workflows and Instances screens: done as part of this project,
+   with workflow changes as in section 13a. Left over, each small enough for an issue of its own:
    - cyoda-go 0.9.1 exports a processor's `attachEntity: false` by leaving it out, and an import without it
-     means `true`. The dashboard puts the `false` back; cyoda-go should export it.
-   - The forms show a transition's `schedule`, `lifecycle` and `array` conditions, and a function
-     condition's pre-check and settings, without changing them; the Config view is read-only. Editing them
-     needs a JSON editor.
-   - A name changed in the editor saves a copy under the new name and keeps the old workflow, which stays
-     ahead of the copy in selection. Rename belongs in the list, where it already is.
-   - Delete, copy and rename read all workflows and write them back with no check that nobody changed them
-     in between, and a delete sends all the others through the checks of cyoda-go 0.9 again.
+     means `true`. The dashboard puts the `false` back; cyoda-go should export it (Cyoda/cyoda-go#729).
+   - cyoda-go: a setting that forbids changing workflows through its API outside CI/CD (section 13a,
+     Cyoda/cyoda-go#760).
    - Instances: an advanced search with more than 1,000 matches is refused (`SEARCH_RESULT_LIMIT`)
-     instead of paged, and the state machine audit shows the first 50 events of a transaction only.
+     instead of paged.
 3. **The new Entity Viewer**, starting with its own design.
 4. **Removing Java-platform code** from `main`.
 5. **Release pipeline and versioning**, including deployment to Cloud Run.
