@@ -578,28 +578,43 @@ describe('CloudWorkflowGateway on cyoda-go', () => {
     ]);
   });
 
-  it('puts back the attachEntity: false that the export of a processor leaves out', async () => {
-    // cyoda-go 0.9.1 exports a processor's attachEntity only when true, and an import without it means true.
-    const text = '{"entityName":"Customer","modelVersion":1,"workflows":[{"version":"1.5","name":"p","initialState":"s","active":true,'
-      + '"states":{"s":{"transitions":[{"name":"t","next":"s","manual":true,"processors":['
-      + '{"type":"externalized","name":"off","config":{"calculationNodesTags":"x"}},'
-      + '{"type":"externalized","name":"bare"},'
-      + '{"type":"externalized","name":"on","config":{"attachEntity":true}}]}]}}}]}';
-    (axios.get as any).mockImplementation(async (_url: string, config: { transformResponse: (t: string) => unknown }) => ({
-      data: config.transformResponse(text),
-    }));
+  // cyoda-go 0.9.1 exports a processor's attachEntity only when true, and an import without it means true.
+  const withProcessors = '{"entityName":"Customer","modelVersion":1,"workflows":['
+    + '{"version":"1.5","name":"keep","initialState":"s","active":true,"states":{"s":{}}},'
+    + '{"version":"1.5","name":"p","initialState":"s","active":true,'
+    + '"states":{"s":{"transitions":[{"name":"t","next":"s","manual":true,"processors":['
+    + '{"type":"externalized","name":"off","config":{"calculationNodesTags":"x"}},'
+    + '{"type":"externalized","name":"bare"},'
+    + '{"type":"externalized","name":"on","config":{"attachEntity":true}}]}]}}}]}';
+  const processorsSent = [
+    { type: 'externalized', name: 'off', config: { attachEntity: false, calculationNodesTags: 'x' } },
+    { type: 'externalized', name: 'bare', config: { attachEntity: false } },
+    { type: 'externalized', name: 'on', config: { attachEntity: true } },
+  ];
+  const exportWithProcessors = () => (axios.get as any).mockImplementation(
+    async (_url: string, config: { transformResponse: (t: string) => unknown }) => ({ data: config.transformResponse(withProcessors) }),
+  );
+  const processorsOf = (body: string, name: string) =>
+    JSON.parse(body).workflows.find((w: { name: string }) => w.name === name).states.s.transitions[0].processors;
+
+  it('gives a workflow as cyoda-go exported it', async () => {
+    exportWithProcessors();
     const doc = await gateway.loadWorkflow(model, 'p');
-    await gateway.saveWorkflow(model, doc, 'MERGE');
-    expect(JSON.parse(posted()[0]).workflows[0].states.s.transitions[0].processors).toEqual([
-      { type: 'externalized', name: 'off', config: { attachEntity: false, calculationNodesTags: 'x' } },
-      { type: 'externalized', name: 'bare', config: { attachEntity: false } },
-      { type: 'externalized', name: 'on', config: { attachEntity: true } },
-    ]);
+    expect(JSON.stringify(doc)).toBe(withProcessors.slice(withProcessors.indexOf('{"version":"1.5","name":"p"'), -2));
   });
 
-  it('a quiet save leaves the error message to the caller', async () => {
-    await gateway.saveWorkflow(model, { version: '1.5', name: 'p', initialState: 's', states: { s: {} } } as any, 'MERGE', { quiet: true });
-    expect((axios.post as any).mock.calls[0][2]).toEqual({ muteErrors: true });
+  it('puts back the attachEntity: false that the export leaves out, whenever it sends a workflow back', async () => {
+    exportWithProcessors();
+    const doc = await gateway.loadWorkflow(model, 'p');
+    await gateway.saveWorkflow(model, { ...doc, active: false }, 'MERGE');
+    await gateway.copyWorkflow(model, 'p', 'p2');
+    await gateway.deleteWorkflow(model, 'keep');
+    const [saved, copied, deleted] = posted();
+    expect(processorsOf(saved, 'p')).toEqual(processorsSent);
+    expect(processorsOf(copied, 'p2')).toEqual(processorsSent);
+    expect(processorsOf(deleted, 'p')).toEqual(processorsSent);
+    // The workflow that was read is not changed by sending it.
+    expect(JSON.stringify(doc)).not.toContain('"attachEntity":false');
   });
 
   it('saving one workflow sends only that one, with MERGE, so the others stay as they are', async () => {

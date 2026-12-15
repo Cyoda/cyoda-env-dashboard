@@ -1,0 +1,76 @@
+/**
+ * A workflow of cyoda-go, shown and not edited: workflows are written with
+ * coding agents and reach an environment by CI/CD or import. The graph and the
+ * JSON show the workflow as cyoda-go exported it, and Export saves that JSON.
+ */
+import React, { useState } from 'react';
+import { Link, Navigate, useParams } from 'react-router-dom';
+import { Button, Radio, Result, Space, Spin, Tag, Typography } from 'antd';
+import { DownloadOutlined } from '@ant-design/icons';
+import type { WorkflowDoc } from '../../gateways';
+import { useWorkflowDoc } from '../../hooks/useStatemachine';
+import { GraphicalView } from './views/GraphicalView';
+import { ConfigView } from './views/ConfigView';
+
+const { Title, Paragraph } = Typography;
+
+/** Saves the JSON the JSON view shows. */
+function download(doc: WorkflowDoc) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${doc.name}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export const WorkflowReadOnly: React.FC = () => {
+  const params = useParams<{ entityName: string; modelVersion: string; workflowName?: string }>();
+  const [view, setView] = useState<'graph' | 'json'>('graph');
+  const isBadRef = !params.entityName || Number.isNaN(Number(params.modelVersion));
+  const modelRef = { entityName: params.entityName ?? '', modelVersion: Number(params.modelVersion) };
+  const isNew = !params.workflowName || params.workflowName === 'new';
+
+  const query = useWorkflowDoc(modelRef, params.workflowName ?? '', !isBadRef && !isNew);
+
+  if (isBadRef) {
+    return <Result status="404" title="Bad workflow URL" subTitle="entityName or modelVersion missing or invalid." extra={<a href="/workflows">Back to workflows</a>} />;
+  }
+  const list = `/workflows?${new URLSearchParams({ entityName: modelRef.entityName, modelVersion: String(modelRef.modelVersion) })}`;
+  // There are no new workflows here: an old link or bookmark leads to the model's list.
+  if (isNew) return <Navigate to={list} replace />;
+  if (query.isError) {
+    return <Result status="warning" title={(query.error as Error).message} extra={<Link to={list}>Back to workflows</Link>} />;
+  }
+  const doc = query.data;
+  if (!doc) return <Spin style={{ margin: 24 }} />;
+
+  return (
+    <div style={{ padding: 16 }}>
+      <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+        <Space align="center" wrap>
+          <Title level={3} style={{ margin: 0 }}>{doc.name}</Title>
+          {doc.active ? <Tag color="green">Active</Tag> : <Tag>Inactive</Tag>}
+        </Space>
+        {doc.desc && <Paragraph style={{ margin: 0 }}>{doc.desc}</Paragraph>}
+        <Space wrap>
+          <Radio.Group
+            value={view}
+            onChange={(e) => setView(e.target.value)}
+            optionType="button"
+            buttonStyle="solid"
+            options={[
+              { label: 'Graph', value: 'graph' },
+              { label: 'JSON', value: 'json' },
+            ]}
+          />
+          <Button icon={<DownloadOutlined />} onClick={() => download(doc)}>Export</Button>
+        </Space>
+        {view === 'graph' && <GraphicalView doc={doc} modelRef={modelRef} workflowName={doc.name} />}
+        {view === 'json' && <ConfigView doc={doc} />}
+      </Space>
+    </div>
+  );
+};

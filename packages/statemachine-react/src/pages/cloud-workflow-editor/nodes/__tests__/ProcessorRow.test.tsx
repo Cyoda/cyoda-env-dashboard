@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from 'antd';
@@ -55,64 +55,5 @@ describe('ProcessorRow', () => {
     await userEvent.clear(input);
     await userEvent.type(input, 'renamed');
     expect(store.getState().current!.states.draft.transitions![0].processors![0].name).toBe('renamed');
-  });
-});
-
-describe('ProcessorRow on cyoda-go', () => {
-  const goDoc: WorkflowDoc = {
-    version: '1.5', name: 'wf', initialState: 'draft',
-    states: {
-      draft: {
-        transitions: [{
-          name: 't', next: 'done', manual: true,
-          processors: [
-            { type: 'externalized', name: 'p1', config: { calculationNodesTags: 'tags', 'x-extra': 1 } as any },
-            { type: 'externalized', name: 'p2', executionMode: 'COMMIT_BEFORE_DISPATCH', startNewTxOnDispatch: true },
-          ],
-        }],
-      },
-      done: {},
-    },
-  };
-  let store: ReturnType<typeof createWorkflowEditorStore>;
-  const processor = (i: number) => store.getState().current!.states.draft.transitions![0].processors![i] as any;
-
-  beforeEach(() => {
-    vi.stubEnv('VITE_FEATURE_FLAG_IS_CYODA_GO', 'true');
-    store = createWorkflowEditorStore();
-    store.getState().hydrate(goDoc);
-  });
-  afterEach(() => vi.unstubAllEnvs());
-
-  it('shows and sets idempotent; switching it off removes the key, which cyoda-go treats as false', async () => {
-    renderRow(0, store);
-    const idempotent = screen.getByRole('switch', { name: 'Idempotent' });
-    expect(idempotent).not.toBeChecked();
-    await userEvent.click(idempotent);
-    expect(processor(0).config).toEqual({ calculationNodesTags: 'tags', 'x-extra': 1, idempotent: true });
-    expect(screen.getByRole('switch', { name: 'Idempotent' })).toBeChecked();
-    await userEvent.click(screen.getByRole('switch', { name: 'Idempotent' }));
-    expect(processor(0).config).toEqual({ calculationNodesTags: 'tags', 'x-extra': 1 });
-  });
-
-  it('shows what cyoda-go does when a setting is left out', () => {
-    renderRow(0, store);
-    expect(screen.getByText('SYNC')).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Attach entity' })).toBeChecked();
-    expect(processor(0).executionMode).toBeUndefined();
-  });
-
-  it('offers COMMIT_BEFORE_DISPATCH and, with it, a new transaction on dispatch', async () => {
-    renderRow(1, store);
-    expect(screen.getByText('COMMIT_BEFORE_DISPATCH')).toBeInTheDocument();
-    const newTx = screen.getByRole('switch', { name: 'Start a new transaction on dispatch' });
-    expect(newTx).toBeChecked();
-    await userEvent.click(newTx);
-    expect(processor(1).startNewTxOnDispatch).toBe(false);
-  });
-
-  it('offers no new transaction on dispatch with another mode', () => {
-    renderRow(0, store);
-    expect(screen.queryByRole('switch', { name: 'Start a new transaction on dispatch' })).not.toBeInTheDocument();
   });
 });

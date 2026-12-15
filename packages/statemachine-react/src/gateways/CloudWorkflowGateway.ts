@@ -33,21 +33,23 @@ function importUrl(modelRef: ModelRef): string {
 
 /**
  * cyoda-go 0.9.1 exports a processor's `attachEntity` only when it is true,
- * while an import without it means true. Written out, a false stays false
- * when the workflow is sent back.
+ * while an import without it means true. Written out in what is sent back, a
+ * false stays false. The workflow read is left as cyoda-go exported it.
  */
 function withAttachEntity(doc: WorkflowDoc): WorkflowDoc {
-  for (const state of Object.values(doc.states ?? {})) {
-    for (const t of state.transitions ?? []) {
-      for (const p of t.processors ?? []) {
-        if (!p.config || !('attachEntity' in p.config)) p.config = { attachEntity: false, ...p.config };
-      }
-    }
-  }
-  return doc;
+  if (!HelperFeatureFlags.isCyodaGo() || !doc.states) return doc;
+  const states = Object.fromEntries(Object.entries(doc.states).map(([name, state]) => [name, !state.transitions ? state : {
+    ...state,
+    transitions: state.transitions.map((t) => !t.processors ? t : {
+      ...t,
+      processors: t.processors.map((p) =>
+        p.config && 'attachEntity' in p.config ? p : { ...p, config: { attachEntity: false, ...p.config } }),
+    }),
+  }]));
+  return { ...doc, states };
 }
 
-/** The model's workflows as cyoda-go exports them, ready to be sent back unchanged. */
+/** The model's workflows as cyoda-go exports them. */
 async function exportedWorkflows(modelRef: ModelRef): Promise<WorkflowDoc[]> {
   if (!HelperFeatureFlags.isCyodaGo()) {
     const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef));
@@ -57,7 +59,7 @@ async function exportedWorkflows(modelRef: ModelRef): Promise<WorkflowDoc[]> {
     // Numbers as cyoda-go wrote them (see exactJson.ts).
     transformResponse: (text: unknown) => (typeof text === 'string' ? parseKeepingNumbers(text) : text),
   });
-  return (response.data.workflows ?? []).map(withAttachEntity);
+  return response.data.workflows ?? [];
 }
 
 /**
@@ -67,7 +69,7 @@ async function exportedWorkflows(modelRef: ModelRef): Promise<WorkflowDoc[]> {
  */
 function reimport(importMode: WorkflowImportRequest['importMode'], workflows: WorkflowDoc[]): WorkflowImportRequest {
   return HelperFeatureFlags.isCyodaGo()
-    ? { importMode, workflows, allowCycles: true }
+    ? { importMode, workflows: workflows.map(withAttachEntity), allowCycles: true }
     : { importMode, workflows };
 }
 
@@ -125,14 +127,9 @@ export class CloudWorkflowGateway implements WorkflowGateway {
         );
       }
     }
-    const body: WorkflowImportRequest = { importMode: mode, workflows: [doc] };
+    const body: WorkflowImportRequest = { importMode: mode, workflows: [withAttachEntity(doc)] };
     if (options.allowCycles && HelperFeatureFlags.isCyodaGo()) body.allowCycles = true;
-    if (options.quiet) {
-      // muteErrors is the axios instance's own setting (see http-api-react's axios config).
-      await axios.post(importUrl(modelRef), body, { muteErrors: true } as Record<string, unknown>);
-    } else {
-      await axios.post(importUrl(modelRef), body);
-    }
+    await axios.post(importUrl(modelRef), body);
     return { key: doc.name };
   }
 

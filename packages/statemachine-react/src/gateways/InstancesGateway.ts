@@ -28,6 +28,8 @@ export interface EntityChange {
 
 export interface AuditEvent {
   auditEventType: 'EntityChange' | 'StateMachine';
+  /** StateMachine events only: unique per event. */
+  eventId?: string;
   severity: 'INFO' | 'ERROR' | 'DEBUG' | 'WARN';
   utcTime: string;
   transactionId: string;
@@ -99,6 +101,8 @@ export interface InstancesGateway {
     severity?: 'INFO' | 'ERROR' | 'DEBUG' | 'WARN';
     /** Restrict events to a single transaction. */
     transactionId?: string;
+    /** Restrict events to one kind; without it, cyoda answers both kinds. */
+    eventType?: AuditEvent['auditEventType'];
   }): Promise<AuditEventsPage>;
 
   fireTransition(entityId: string, transition: string, body: unknown): Promise<void>;

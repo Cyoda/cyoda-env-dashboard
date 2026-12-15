@@ -11,25 +11,22 @@
  */
 import React, { useMemo, useState } from 'react';
 import { GraphicalStateMachine } from '../../../components/GraphicalStateMachine';
-import { useWorkflowEditorStore } from '../storeContext';
 import { workflowDocToGraphShape } from '../workflowDocToGraphShape';
 import { loadPositions, savePositions } from '../../../shared/positionsStorage';
-import type { ModelRef } from '../../../gateways';
+import type { ModelRef, WorkflowDoc } from '../../../gateways';
 import type { PositionsMap } from '../../../types';
 
 export interface GraphicalViewProps {
+  doc: WorkflowDoc;
   modelRef: ModelRef;
   workflowName: string;
 }
 
-export const GraphicalView: React.FC<GraphicalViewProps> = ({ modelRef, workflowName }) => {
-  const doc = useWorkflowEditorStore((s) => s.current);
-  const shape = useMemo(() => doc ? workflowDocToGraphShape(doc) : null, [doc]);
+export const GraphicalView: React.FC<GraphicalViewProps> = ({ doc, modelRef, workflowName }) => {
+  const shape = useMemo(() => workflowDocToGraphShape(doc), [doc]);
   const [positions, setPositions] = useState<PositionsMap | null>(() =>
     loadPositions(modelRef, workflowName),
   );
-
-  if (!shape) return null;
 
   return (
     <GraphicalStateMachine

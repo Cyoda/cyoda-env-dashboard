@@ -56,6 +56,37 @@ describe('StateMachineAuditModal', () => {
     expect(loadAuditEvents).not.toHaveBeenCalled();
   });
 
+  it('asks for the state machine events only, not the data changes', async () => {
+    const loadAuditEvents = vi.fn().mockResolvedValue({ items: [], hasNext: false });
+    vi.mocked(getInstancesGateway).mockReturnValue({ loadAuditEvents } as unknown as ReturnType<typeof getInstancesGateway>);
+    renderIt({ open: true, entityId: 'eid' });
+    await waitFor(() => expect(loadAuditEvents).toHaveBeenCalledTimes(1));
+    expect(loadAuditEvents.mock.calls[0][1]).toMatchObject({ eventType: 'StateMachine' });
+  });
+
+  it('loads the next page from where the first ended, and shows the events of both', async () => {
+    const event = (eventId: string, eventType: string) => ({
+      auditEventType: 'StateMachine', eventId, eventType, severity: 'INFO',
+      utcTime: '2026-04-11T00:43:33.886Z', transactionId: 'tx-1', state: 'NEW',
+    });
+    const loadAuditEvents = vi.fn()
+      .mockResolvedValueOnce({ items: [event('e1', 'STATE_MACHINE_START')], hasNext: true, nextCursor: 'after-e1' })
+      .mockResolvedValueOnce({ items: [event('e2', 'STATE_MACHINE_FINISH')], hasNext: false });
+    vi.mocked(getInstancesGateway).mockReturnValue({ loadAuditEvents } as unknown as ReturnType<typeof getInstancesGateway>);
+    renderIt({ open: true, entityId: 'eid' });
+
+    expect(await screen.findByText('STATE_MACHINE_START')).toBeInTheDocument();
+    expect(loadAuditEvents.mock.calls[0][1].cursor).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+    expect(await screen.findByText('STATE_MACHINE_FINISH')).toBeInTheDocument();
+    expect(screen.getByText('STATE_MACHINE_START')).toBeInTheDocument();
+    expect(loadAuditEvents).toHaveBeenCalledTimes(2);
+    expect(loadAuditEvents.mock.calls[1][0]).toBe('eid');
+    expect(loadAuditEvents.mock.calls[1][1]).toMatchObject({ cursor: 'after-e1', eventType: 'StateMachine' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument());
+  });
+
   it('renders a severity selector', () => {
     vi.mocked(getInstancesGateway).mockReturnValue({
       loadAuditEvents: vi.fn().mockReturnValue(new Promise(() => {})),

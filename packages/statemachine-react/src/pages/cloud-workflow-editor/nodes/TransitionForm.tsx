@@ -1,12 +1,11 @@
 import React, { useContext, useState } from 'react';
-import { App, Button, Collapse, Form, Input, Modal, Select, Space, Switch, Typography } from 'antd';
+import { Button, Collapse, Form, Input, Modal, Select, Space, Switch, Typography } from 'antd';
 import { useShallow } from 'zustand/react/shallow';
-import { HelperFeatureFlags } from '@cyoda/http-api-react';
 import { WorkflowEditorStoreContext, useWorkflowEditorStore } from '../storeContext';
 import { ProcessorRow } from './ProcessorRow';
 import { QueryConditionEditor } from '../../../components/cloud-workflows/QueryConditionEditor';
 
-const { Title, Text } = Typography;
+const { Title } = Typography;
 
 export interface TransitionFormProps {
   stateName: string;
@@ -19,8 +18,6 @@ export const TransitionForm: React.FC<TransitionFormProps> = ({ stateName, trans
   const stateNames = useWorkflowEditorStore(useShallow((s) => Object.keys(s.current?.states ?? {})));
   const [pickerOpen, setPickerOpen] = useState(false);
   if (!t) return null;
-  const go = HelperFeatureFlags.isCyodaGo();
-  const scheduled = go && t.schedule !== undefined && t.schedule !== null;
 
   const update = (patch: any) => store.getState().updateTransition(stateName, transitionIndex, patch);
   const addProc = (type: 'externalized' | 'scheduled') => {
@@ -47,16 +44,8 @@ export const TransitionForm: React.FC<TransitionFormProps> = ({ stateName, trans
           />
         </Form.Item>
         <Form.Item label="Manual">
-          <Switch aria-label="Manual" checked={t.manual} disabled={scheduled} onChange={(v) => update({ manual: v })} />
+          <Switch checked={t.manual} onChange={(v) => update({ manual: v })} />
         </Form.Item>
-        {scheduled && (
-          <Form.Item
-            label="Schedule"
-            extra="This transition fires by itself at the time its schedule sets. The schedule is saved as it is and cannot be changed here; the Config view shows it in the whole workflow."
-          >
-            <Text code>{JSON.stringify(t.schedule)}</Text>
-          </Form.Item>
-        )}
         <Form.Item label="Disabled">
           <Switch checked={t.disabled ?? false} onChange={(v) => update({ disabled: v })} />
         </Form.Item>
@@ -83,7 +72,7 @@ export const TransitionForm: React.FC<TransitionFormProps> = ({ stateName, trans
         <Modal open={pickerOpen} onCancel={() => setPickerOpen(false)} footer={null} title="Add processor" destroyOnHidden>
           <Space>
             <Button onClick={() => addProc('externalized')}>externalized</Button>
-            {!go && <Button onClick={() => addProc('scheduled')}>scheduled</Button>}
+            <Button onClick={() => addProc('scheduled')}>scheduled</Button>
           </Space>
         </Modal>
       )}

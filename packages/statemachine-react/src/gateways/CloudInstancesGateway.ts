@@ -120,9 +120,10 @@ export class CloudInstancesGateway implements InstancesGateway {
       fieldsChangedCount: typeof c.fieldsChangedCount === 'number' ? c.fieldsChangedCount : undefined,
     }));
   }
-  async loadAuditEvents(entityId: string, opts: { cursor?: string; limit?: number; severity?: string; transactionId?: string } = {}): Promise<AuditEventsPage> {
+  async loadAuditEvents(entityId: string, opts: { cursor?: string; limit?: number; severity?: string; transactionId?: string; eventType?: string } = {}): Promise<AuditEventsPage> {
     const url = `/audit/entity/${encodeURIComponent(entityId)}`;
     const params: Record<string, unknown> = {};
+    if (opts.eventType !== undefined) params.eventType = opts.eventType;
     if (opts.cursor !== undefined) params.cursor = opts.cursor;
     if (opts.limit !== undefined) params.limit = opts.limit;
     if (opts.severity !== undefined) params.severity = opts.severity;

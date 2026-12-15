@@ -9,7 +9,7 @@
  * and deep links work.
  *
  * Row actions dispatch through the gateway-backed React Query hooks:
- *   - Edit       → navigate to the cloud editor route (placeholder until sub-branch 4)
+ *   - Edit       → navigate to the cloud editor route (on cyoda-go: Open, read-only)
  *   - Duplicate  → NameInputDialog → useCopyWorkflow
  *   - Rename     → NameInputDialog (initial = source name) → useRenameWorkflow
  *   - Deactivate → useUpdateWorkflow with active: false
@@ -20,6 +20,7 @@
 import React, { useState } from 'react';
 import { Space, Typography, Button, App as AntApp } from 'antd';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { HelperFeatureFlags } from '@cyoda/http-api-react';
 import { ModelPicker } from '../components/cloud-workflows/ModelPicker';
 import { WorkflowsTable } from '../components/cloud-workflows/WorkflowsTable';
 import { NameInputDialog } from '../components/cloud-workflows/NameInputDialog';
@@ -178,7 +179,8 @@ export const WorkflowsCloud: React.FC = () => {
           <Paragraph>Select an entity model to view its workflows.</Paragraph>
           <Space>
             <ModelPicker value={modelRef} onChange={setModelRef} />
-            {modelRef && (
+            {/* On cyoda-go workflows are written elsewhere and imported, not made here. */}
+            {modelRef && !HelperFeatureFlags.isCyodaGo() && (
               <Button
                 type="primary"
                 onClick={() =>

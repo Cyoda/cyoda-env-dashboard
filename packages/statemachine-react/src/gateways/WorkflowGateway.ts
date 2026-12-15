@@ -80,6 +80,4 @@ export interface SaveWorkflowOptions {
    * cycle, as a scheduled transition that polls does. The person decides.
    */
   allowCycles?: boolean;
-  /** Cloud only: show no error message; the caller shows its own. */
-  quiet?: boolean;
 }

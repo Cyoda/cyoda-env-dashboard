@@ -29,7 +29,7 @@ export class Cyoda {
   constructor(private readonly api: APIRequestContext) {}
 
   async importModel(model: ModelRef): Promise<void> {
-    // Not locked: that is for storing entities, and a workflow can be edited without.
+    // Not locked: that is for storing entities, and a workflow can be imported without.
     const data = { id: 1, name: 'sample' };
     await accepted(this.api.post(`model/import/JSON/SAMPLE_DATA/${model.entityName}/${model.modelVersion}`, { data }));
   }
@@ -52,6 +52,19 @@ export class Cyoda {
     return response.text();
   }
 
+  /** Every audit event of an entity's transaction, of both kinds, page after page. */
+  async auditEvents(id: string, transactionId: string): Promise<Array<{ auditEventType: string }>> {
+    const events = [];
+    let cursor: string | undefined;
+    do {
+      const params: Record<string, string> = { transactionId, limit: '1000', ...(cursor ? { cursor } : {}) };
+      const page = await (await accepted(this.api.get(`audit/entity/${id}`, { params }))).json();
+      events.push(...page.items);
+      cursor = page.pagination?.hasNext ? page.pagination.nextCursor : undefined;
+    } while (cursor);
+    return events;
+  }
+
   async createEntity(model: ModelRef, data: object): Promise<string> {
     const response = await accepted(this.api.post(`entity/JSON/${model.entityName}/${model.modelVersion}`, { data }));
     return (await response.json())[0].entityIds[0];
@@ -64,6 +77,24 @@ export class Cyoda {
   async deleteEntity(id: string): Promise<void> {
     await accepted(this.api.delete(`entity/${id}`));
   }
+}
+
+/** The text of one workflow in an export, as cyoda-go wrote it. */
+export function workflowText(exported: string, name: string): string {
+  const start = exported.indexOf(`{"version":"1.5","name":${JSON.stringify(name)}`);
+  if (start < 0) throw new Error(`no workflow ${name} in ${exported}`);
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < exported.length; i++) {
+    const c = exported[i];
+    if (inString) {
+      if (c === '\\') i++;
+      else if (c === '"') inString = false;
+    } else if (c === '"') inString = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return exported.slice(start, i + 1);
+  }
+  throw new Error(`unfinished workflow ${name}`);
 }
 
 export interface Order {

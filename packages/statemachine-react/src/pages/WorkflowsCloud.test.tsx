@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -277,5 +277,27 @@ describe('WorkflowsCloud', () => {
     // verify the navigation by asserting the placeholder route's effect indirectly.
     // For now, asserting the button exists + clicks without crashing is enough; the
     // navigate target is unit-trivial (encodeURIComponent + template string).
+  });
+});
+
+describe('WorkflowsCloud on cyoda-go', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_FEATURE_FLAG_IS_CYODA_GO', 'true');
+    vi.mocked(useEntityModelList).mockReturnValue(
+      { data: [], isLoading: false, isSuccess: true, isError: false } as unknown as ReturnType<typeof useEntityModelList>,
+    );
+    vi.mocked(useWorkflowsList).mockReturnValue({
+      data: [{ name: 'Premium', desc: undefined, active: true, initialState: 'draft' }],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useWorkflowsList>);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('offers no new workflow, and opens a workflow rather than edits it', async () => {
+    renderPage('/workflows?entityName=Customer&modelVersion=1');
+    const row = (await screen.findByText('Premium')).closest('tr')!;
+    expect(screen.queryByRole('button', { name: /create new workflow/i })).not.toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Open' })).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
   });
 });

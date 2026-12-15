@@ -1,8 +1,9 @@
 /**
  * cyoda-go hands back the numbers of a workflow as they were written: 1.0
  * stays 1.0 and 12345678901234567890 keeps all its digits. A JavaScript
- * number would turn them into 1 and 12345678901234567000, so a save from the
- * editor would change criteria the person never touched.
+ * number would turn them into 1 and 12345678901234567000, so the workflow
+ * shown would not be the one stored, and activating, copying or deleting a
+ * workflow, which sends the others back, would change criteria nobody touched.
  *
  * Such a number is kept as its text and written back unchanged. This needs
  * `JSON.rawJSON` and the source text in `JSON.parse`'s reviver; a browser

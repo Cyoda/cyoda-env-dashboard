@@ -60,7 +60,7 @@ means identical behavior to the named column.
 | Reporting (Reports / Stream / Catalog) | implicit | shown (legacy `/platform-*`) | shown (legacy) | shown (legacy) | — | — |
 | Tasks | `TASKS` | shown (legacy) | shown (legacy) | shown (legacy) | — | — |
 | Workflows list | implicit | legacy table | **cloud** (`/model/{e}/{v}/workflow/export`) | legacy table | cloud | edge case |
-| Workflow editor (Create/Edit) | implicit | legacy granular pages (state/transition/criteria/process) | **cloud single-page editor** | legacy granular pages | cloud | edge case |
+| Workflow editor (Create/Edit) | implicit | legacy granular pages (state/transition/criteria/process) | **cloud single-page editor** | legacy granular pages | read-only: graph, JSON, export | edge case |
 | Instances list | implicit | legacy (`/platform-api/statemachine/instances`) | **cloud** (`InstancesCloud.tsx`) | legacy | cloud | edge case |
 | Instance detail | implicit | legacy | **cloud** (`InstanceDetailCloud.tsx`) | legacy | cloud | edge case |
 | Entity Model Viewer | implicit | legacy | cloud (`/model/export/SIMPLE_VIEW/{e}/{v}` + `/entity/{id}`) | legacy | cloud | edge case |
@@ -103,23 +103,10 @@ revisit the gating helpers (`isReportingAvailable()`, `isTasksAvailable()`,
 
 ## cyoda-go version compatibility
 
-Go mode targets **cyoda-go v0.8.4**. Since that release, workflow import
-rejects (`400 VALIDATION_FAILED` / `WORKFLOW_SCHEMA_VERSION_UNSUPPORTED`)
-documents that earlier versions accepted silently. The cloud workflow editor
-checks the same rules before saving, but only in Go mode
-(`validateWorkflowDoc(doc, { cyodaGo: true })`):
-
-- Workflow `version` must be `1.1`–`1.4`. New workflows are scaffolded at `1.4`
-  in Go mode and `1.0` in Cloud mode.
-- Criterion `jsonPath` must follow the JSON Path grammar (`$.amount`, not
-  `amount`; subscripts only `[*]` or `[N]`).
-- Operators must come from the catalog in
-  `packages/statemachine-react/src/components/cloud-workflows/conditionCatalog.ts`.
-- A `NOT` group takes exactly one child.
-
-The model and version bounds live in `conditionCatalog.ts`. When a new
-cyoda-go release bumps the workflow schema, update them to match
-`GET /api/help/workflows/schema-version/versions`.
+Go mode targets **cyoda-go 0.9.0 and later** and is tested against 0.9.1. It does
+not edit what is inside a workflow: workflows are written with coding agents and
+reach an environment by CI/CD or import. Opening a workflow shows its graph and
+its JSON as cyoda-go exported it, with Export; there is no new-workflow page.
 
 ## How to add a new panel
 

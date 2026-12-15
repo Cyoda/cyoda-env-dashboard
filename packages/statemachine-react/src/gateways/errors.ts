@@ -87,15 +87,3 @@ export class TooManyEntityIdsError extends Error {
     this.name = 'TooManyEntityIdsError';
   }
 }
-
-/**
- * cyoda-go's words when an import holds a cycle of automatic transitions
- * without a criterion (`400 VALIDATION_FAILED`, "infinite loop detected").
- * Returns the server's message, or null for any other error.
- */
-export function cycleRefusal(err: unknown): string | null {
-  const response = (err as { isAxiosError?: boolean; response?: { status?: number; data?: { detail?: unknown } } })?.response;
-  const detail = response?.data?.detail;
-  if (response?.status !== 400 || typeof detail !== 'string') return null;
-  return detail.includes('infinite loop detected') ? detail : null;
-}

@@ -4,29 +4,32 @@ import { Button, Radio, Result, Space } from 'antd';
 import { App } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useQueryClient } from '@tanstack/react-query';
-import { HelperErrors, HelperFeatureFlags } from '@cyoda/http-api-react';
+import { HelperFeatureFlags } from '@cyoda/http-api-react';
 import { createWorkflowEditorStore } from './workflowEditorStore';
 import { WorkflowEditorStoreContext, useWorkflowEditorStore } from './storeContext';
 import { useDirtyGuard } from './useDirtyGuard';
 import { validateWorkflowDoc } from './validateWorkflowDoc';
 import { getWorkflowGateway } from '../../gateways';
 import { statemachineKeys } from '../../hooks/useStatemachine';
-import { MustHaveActiveWorkflowError, WorkflowNotFoundError, cycleRefusal } from '../../gateways/errors';
+import { MustHaveActiveWorkflowError, WorkflowNotFoundError } from '../../gateways/errors';
 import type { WorkflowDoc } from '../../gateways';
 import { WorkflowSettingsForm } from './nodes/WorkflowSettingsForm';
 import { TabularView } from './views/TabularView';
 import { GraphicalView } from './views/GraphicalView';
 import { ConfigView } from './views/ConfigView';
-import { CYODA_GO_WORKFLOW_SCHEMA_VERSION } from '../../components/cloud-workflows/conditionCatalog';
+import { WorkflowReadOnly } from './WorkflowReadOnly';
 
-// cyoda-go rejects schema version "1.0" at import (it accepts 1.1–1.5).
 const scaffold = (): WorkflowDoc => ({
-  version: HelperFeatureFlags.isCyodaGo() ? CYODA_GO_WORKFLOW_SCHEMA_VERSION : '1.0',
+  version: '1.0',
   name: '', initialState: 'draft',
   states: { draft: { transitions: [] } }, active: true,
 });
 
-export const WorkflowEditorCloud: React.FC = () => {
+/** On cyoda-go a workflow is shown read-only; on the other platform it is edited here. */
+export const WorkflowEditorCloud: React.FC = () =>
+  HelperFeatureFlags.isCyodaGo() ? <WorkflowReadOnly /> : <WorkflowEditor />;
+
+const WorkflowEditor: React.FC = () => {
   const params = useParams<{ entityName: string; modelVersion: string; workflowName?: string }>();
   const store = useMemo(() => createWorkflowEditorStore(), []);
 
@@ -66,6 +69,7 @@ export const WorkflowEditorCloud: React.FC = () => {
 type ViewMode = 'tabular' | 'graphical' | 'config';
 
 const PageBody: React.FC<{ isNew: boolean; entityName: string; modelVersion: number; workflowName: string }> = ({ isNew, entityName, modelVersion, workflowName }) => {
+  const current = useWorkflowEditorStore((s) => s.current);
   const isDirty = useWorkflowEditorStore((s) => s.pristine !== null && s.current !== s.pristine);
   const ready = useWorkflowEditorStore((s) => s.pristine !== null);
   const [view, setView] = useState<ViewMode>('tabular');
@@ -90,8 +94,8 @@ const PageBody: React.FC<{ isNew: boolean; entityName: string; modelVersion: num
             ]}
           />
           {view === 'tabular'   && <TabularView />}
-          {view === 'graphical' && <GraphicalView modelRef={{ entityName, modelVersion }} workflowName={workflowName} />}
-          {view === 'config'    && <ConfigView />}
+          {view === 'graphical' && current && <GraphicalView doc={current} modelRef={{ entityName, modelVersion }} workflowName={workflowName} />}
+          {view === 'config'    && current && <ConfigView doc={current} />}
         </Space>
       </div>
       <SaveBar isNew={isNew} entityName={entityName} modelVersion={modelVersion} />
@@ -108,34 +112,12 @@ const SaveBar: React.FC<{ isNew: boolean; entityName: string; modelVersion: numb
   const navigate = useNavigate();
   const [saving, setSaving] = useState(false);
 
-  /** Asks whether to store a workflow next to a cycle cyoda-go found. */
-  const allowCycle = (detail: string) => new Promise<boolean>((resolve) => {
-    modal.confirm({
-      title: 'Save with a cycle of automatic transitions?',
-      content: (
-        <>
-          <p>cyoda-go found automatic transitions without a criterion that lead back where they started:</p>
-          <p>{detail}</p>
-          <p>
-            That is right for a schedule that polls. Otherwise every entity that enters the cycle goes round it
-            until cyoda-go stops it.
-          </p>
-        </>
-      ),
-      okText: 'Save with the cycle',
-      cancelText: 'Keep editing',
-      onOk: () => resolve(true),
-      onCancel: () => resolve(false),
-    });
-  });
-
   const onSave = async () => {
     const current = store.getState().current;
     if (!current) return;
     setSaving(true);
     try {
-      const go = HelperFeatureFlags.isCyodaGo();
-      const issues = validateWorkflowDoc(current, { cyodaGo: go });
+      const issues = validateWorkflowDoc(current);
       if (issues.length > 0) {
         store.getState().setErrors(issues);
         const more = issues.length > 1 ? ` (+${issues.length - 1} more)` : '';
@@ -144,20 +126,7 @@ const SaveBar: React.FC<{ isNew: boolean; entityName: string; modelVersion: numb
         return;
       }
       const modelRef = { entityName, modelVersion };
-      try {
-        // On cyoda-go a refused cycle is a question, not an error message.
-        await (go
-          ? getWorkflowGateway().saveWorkflow(modelRef, current, 'MERGE', { quiet: true })
-          : getWorkflowGateway().saveWorkflow(modelRef, current, 'MERGE'));
-      } catch (err) {
-        const detail = go ? cycleRefusal(err) : null;
-        if (!detail) {
-          if (go) HelperErrors.handler(err as Error);
-          throw err;
-        }
-        if (!(await allowCycle(detail))) return;
-        await getWorkflowGateway().saveWorkflow(modelRef, current, 'MERGE', { allowCycles: true });
-      }
+      await getWorkflowGateway().saveWorkflow(modelRef, current, 'MERGE');
       try {
         const fresh = await queryClient.fetchQuery({
           queryKey: statemachineKeys.workflowDoc(modelRef, current.name),

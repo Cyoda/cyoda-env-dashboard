@@ -235,6 +235,18 @@ describe('CloudInstancesGateway.loadAuditEvents', () => {
     );
   });
 
+  it('passes the event type, as one value, to ask for one kind of event', async () => {
+    vi.mocked(axios.get).mockResolvedValueOnce({
+      data: { items: [], pagination: { hasNext: false } },
+    });
+    const gw = new CloudInstancesGateway();
+    await gw.loadAuditEvents('eid', { eventType: 'StateMachine' });
+    expect(axios.get).toHaveBeenCalledWith(
+      '/audit/entity/eid',
+      expect.objectContaining({ params: { eventType: 'StateMachine' } }),
+    );
+  });
+
   it('maps pagination.hasNext and nextCursor correctly', async () => {
     (axios.get as any).mockResolvedValueOnce({
       data: {

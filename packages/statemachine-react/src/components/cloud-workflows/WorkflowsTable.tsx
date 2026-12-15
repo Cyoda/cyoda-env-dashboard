@@ -10,6 +10,7 @@
 import React from 'react';
 import { Table, Button, Space, Tag, Empty, Tooltip } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { HelperFeatureFlags } from '@cyoda/http-api-react';
 import type { WorkflowSummary } from '../../gateways';
 
 export interface WorkflowsTableProps {
@@ -78,7 +79,7 @@ export const WorkflowsTable: React.FC<WorkflowsTableProps> = ({
       render: (_v, row) => (
         <Space>
           <Button size="small" onClick={() => onEdit(row.name)}>
-            Edit
+            {HelperFeatureFlags.isCyodaGo() ? 'Open' : 'Edit'}
           </Button>
           <Button size="small" onClick={() => onDuplicate(row.name)}>
             Duplicate

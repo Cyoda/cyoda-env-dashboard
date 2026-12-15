@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Modal, Select, Space, Table, Tag, Typography } from 'antd';
-import { useQuery } from '@tanstack/react-query';
+import { Button, Modal, Select, Space, Table, Tag, Typography } from 'antd';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { HelperFeatureFlags } from '@cyoda/http-api-react';
 import { getInstancesGateway, type AuditEvent } from '../../gateways';
 
@@ -21,15 +21,21 @@ export const StateMachineAuditModal: React.FC<StateMachineAuditModalProps> = ({ 
   // cyoda-go answers the events of exactly the severity asked for, so it starts with all of them.
   const go = HelperFeatureFlags.isCyodaGo();
   const [severity, setSeverity] = useState<Severity | 'ALL'>(go ? 'ALL' : 'DEBUG');
-  const query = useQuery({
+  // The data changes are in the Audit tab itself; this window shows how the state machine ran.
+  const query = useInfiniteQuery({
     queryKey: ['cloud-instances', 'audit', entityId, transactionId ?? null, severity],
-    queryFn: () => getInstancesGateway().loadAuditEvents(
-      entityId,
-      severity === 'ALL' ? { limit: 50, transactionId } : { severity, limit: 50, transactionId },
-    ),
+    queryFn: ({ pageParam }) => getInstancesGateway().loadAuditEvents(entityId, {
+      eventType: 'StateMachine',
+      limit: 50,
+      transactionId,
+      cursor: pageParam,
+      ...(severity === 'ALL' ? {} : { severity }),
+    }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => (last.hasNext ? last.nextCursor : undefined),
     enabled: open,
   });
-  const items = query.data?.items ?? [];
+  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
 
   const columns = [
     {
@@ -67,7 +73,10 @@ export const StateMachineAuditModal: React.FC<StateMachineAuditModalProps> = ({ 
             ...SEVERITIES.map((s) => ({ value: s, label: s })),
           ]} />
       </Space>
-      <Table dataSource={items} columns={columns as any} rowKey={(r) => `${r.transactionId}/${r.utcTime}/${r.eventType ?? r.changeType ?? ''}`} size="small" loading={query.isLoading} pagination={{ pageSize: 10 }} />
+      <Table dataSource={items} columns={columns as any} rowKey={(r) => r.eventId ?? `${r.transactionId}/${r.utcTime}/${r.eventType ?? ''}`} size="small" loading={query.isLoading} pagination={{ pageSize: 10 }} />
+      {query.hasNextPage && (
+        <Button onClick={() => query.fetchNextPage()} loading={query.isFetchingNextPage}>Load more</Button>
+      )}
     </Modal>
   );
 };
