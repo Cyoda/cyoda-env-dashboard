@@ -114,7 +114,7 @@ describe('ImportWorkflowDialog', () => {
     expect(onDone).toHaveBeenCalledWith(model, 'orders');
   });
 
-  it('names every state of cycles that share states, and says when the way back is left out', async () => {
+  it('names every state of cycles that share states, as one path back to where it started', async () => {
     renderDialog();
     const sharing = {
       ...stored,
@@ -125,8 +125,8 @@ describe('ImportWorkflowDialog', () => {
       },
     };
     await chooseFile(fileOf(sharing));
-    expect(await screen.findByText('Open → Wait → Check (and back)')).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Import "orders" with the cycle Open → Wait → Check (and back)' })).toBeInTheDocument();
+    expect(await screen.findByText('Open → Wait → Check → Wait → Open')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Import "orders" with the cycle Open → Wait → Check → Wait → Open' })).toBeInTheDocument();
   });
 
   it('does not carry a confirmation over to a file chosen while it was being read', async () => {

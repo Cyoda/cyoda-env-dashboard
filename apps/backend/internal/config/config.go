@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strings"
@@ -33,6 +34,13 @@ type Config struct {
 
 // SecureCookies reports whether the public address is https.
 func (c *Config) SecureCookies() bool { return c.PublicURL.Scheme == "https" }
+
+// StrictTransportSecurity reports whether answers carry HSTS: on https, but
+// not on a loopback host, where it would hold for every port and so force https
+// on all of the person's local servers.
+func (c *Config) StrictTransportSecurity() bool {
+	return c.PublicURL.Scheme == "https" && !isLoopback(c.PublicURL.Hostname())
+}
 
 type loader struct {
 	getenv func(string) string
@@ -104,8 +112,10 @@ func (l *loader) duration(name string, def time.Duration) time.Duration {
 	return d
 }
 
+// isLoopback reports whether host is localhost, in 127.0.0.0/8 or ::1.
 func isLoopback(host string) bool {
-	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+	ip := net.ParseIP(host)
+	return strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
 }
 
 // Port is the port the dashboard listens on. The health check needs it without

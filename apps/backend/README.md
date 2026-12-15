@@ -89,7 +89,7 @@ scale to zero and to several instances.
 - **Settings** are environment variables; the table in
   [connecting-an-environment.md](../../docs/connecting-an-environment.md#7-settings)
   lists them. `DASHBOARD_PUBLIC_URL` must be the `https` address people use.
-- **HTTPS.** With an `https` public URL every answer carries `Strict-Transport-Security: max-age=31536000`, without `includeSubDomains` or `preload`, because the dashboard does not own its parent domain.
+- **HTTPS.** With an `https` public URL every answer carries `Strict-Transport-Security: max-age=31536000`, without `includeSubDomains` or `preload`, because the dashboard does not own its parent domain; not on a loopback host, where it would force https on every local port.
 - **Secrets** are files. Mount each Secret Manager secret as a file and set the
   setting to its path: `DASHBOARD_OIDC_CLIENT_SECRET_FILE`,
   `DASHBOARD_CYODA_CREDENTIALS_FILE`, `DASHBOARD_SESSION_KEY_FILE` and

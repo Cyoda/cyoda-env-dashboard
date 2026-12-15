@@ -90,7 +90,7 @@ func notFound(w http.ResponseWriter, r *http.Request) {
 type requestIDKey struct{}
 
 func (s *server) around(next http.Handler) http.Handler {
-	https := s.Config.PublicURL.Scheme == "https"
+	hsts := s.Config.StrictTransportSecurity()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := newRequestID()
 		h := w.Header()
@@ -98,7 +98,7 @@ func (s *server) around(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
-		if https {
+		if hsts {
 			// Not for subdomains, nor preloaded: the parent domain is not the dashboard's.
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}

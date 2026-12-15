@@ -6,9 +6,8 @@ import type { WorkflowDoc } from '../../../gateways';
  * counts when it is not manual, not disabled and has no criterion; a scheduled
  * one counts too. There is one cycle per group of states that lead round to
  * each other: a walk by those transitions from the group's first state in the
- * workflow through every state of the group. It ends where it starts when its
- * last new state leads there straight; otherwise it ends at that state, and the
- * way back, which exists, is left out.
+ * workflow through every state of the group, closed by the shortest way back,
+ * so that it ends where it starts.
  */
 export function findUnguardedCycles(doc: WorkflowDoc): string[][] {
   const states = Object.keys(doc.states ?? {});
@@ -74,7 +73,8 @@ function walkThrough(start: string, members: Set<string>, next: Map<string, stri
     walk.push(...way);
     at = way[way.length - 1];
   }
-  if (next.get(at)!.includes(start)) walk.push(start);
+  // A group of one state has a transition to itself.
+  walk.push(...(at === start ? [start] : shortestWay(at, (s) => s === start, members, next)));
   return walk;
 }
 

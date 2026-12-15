@@ -51,9 +51,9 @@ describe('findUnguardedCycles', () => {
     expect(findUnguardedCycles(d)).toEqual([['hub', 'x', 'hub', 'y', 'hub']]);
   });
 
-  it('ends a group at its last new state when no transition leads from there straight back', () => {
+  it('closes a group by its shortest way back to the start when no transition leads there straight', () => {
     const d = doc(['a', 'b', 'c'], [['a', 'b'], ['b', 'c'], ['c', 'b'], ['b', 'a']]);
-    expect(findUnguardedCycles(d)).toEqual([['a', 'b', 'c']]);
+    expect(findUnguardedCycles(d)).toEqual([['a', 'b', 'c', 'b', 'a']]);
   });
 
   it('ignores transitions to states that do not exist', () => {

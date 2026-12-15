@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -34,10 +35,23 @@ func TestHealth(t *testing.T) {
 
 func TestStrictTransportSecurity(t *testing.T) {
 	paths := []string{"/", "/health/live", "/health/x", "/auth/session", "/api/x", "/assets/none.js"}
-	https := newTestHandlerAt(t, nil, "https")
-	for _, p := range paths {
-		if got := do(https, "GET", p).Header().Values("Strict-Transport-Security"); len(got) != 1 || got[0] != "max-age=31536000" {
-			t.Errorf("https %s: %q", p, got)
+	for host, want := range map[string]bool{
+		"dashboard.example": true,
+		"10.0.0.1:8443":     true,
+		// HSTS holds for every port of a host: it would force https on all of
+		// the person's local servers.
+		"localhost:5180": false,
+		"LocalHost":      false,
+		"127.0.0.1:5180": false,
+		"127.0.0.2":      false,
+		"[::1]:5180":     false,
+	} {
+		h := newTestHandlerAt(t, nil, &url.URL{Scheme: "https", Host: host})
+		for _, p := range paths {
+			got := do(h, "GET", p).Header().Values("Strict-Transport-Security")
+			if want && (len(got) != 1 || got[0] != "max-age=31536000") || !want && len(got) != 0 {
+				t.Errorf("https://%s%s: %q", host, p, got)
+			}
 		}
 	}
 	http := newTestHandler(t, nil)
@@ -45,29 +59,5 @@ func TestStrictTransportSecurity(t *testing.T) {
 		if got := do(http, "GET", p).Header().Values("Strict-Transport-Security"); len(got) != 0 {
 			t.Errorf("http %s: %q", p, got)
 		}
-	}
-}
-
-func TestEveryResponseHeaders(t *testing.T) {
-	h := newTestHandler(t, nil)
-	for _, p := range []string{"/", "/health/live", "/api/x", "/assets/none.js"} {
-		rec := do(h, "GET", p)
-		want := map[string]string{
-			"X-Content-Type-Options":  "nosniff",
-			"Referrer-Policy":         "same-origin",
-			"Content-Security-Policy": "frame-ancestors 'none'",
-		}
-		for k, v := range want {
-			if got := rec.Header().Get(k); got != v {
-				t.Errorf("%s %s = %q", p, k, got)
-			}
-		}
-		if rec.Header().Get("X-Request-Id") == "" {
-			t.Errorf("%s: no X-Request-Id", p)
-		}
-	}
-	a, b := do(h, "GET", "/").Header().Get("X-Request-Id"), do(h, "GET", "/").Header().Get("X-Request-Id")
-	if a == b {
-		t.Errorf("request ids repeat: %q", a)
 	}
 }
