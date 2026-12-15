@@ -32,11 +32,7 @@ export default tseslint.config(
     files: [
       'packages/http-api-react/**/*.{ts,tsx}',
       'packages/ui-lib-react/**/*.{ts,tsx}',
-      'packages/tasks-react/**/*.{ts,tsx}',
       'packages/statemachine-react/**/*.{ts,tsx}',
-      'packages/reporting-react/**/*.{ts,tsx}',
-      'packages/source-configuration-react/**/*.{ts,tsx}',
-      'packages/processing-manager-react/**/*.{ts,tsx}',
       'apps/saas-app/**/*.{ts,tsx}',
     ],
     languageOptions: { globals: { ...globals.browser } },

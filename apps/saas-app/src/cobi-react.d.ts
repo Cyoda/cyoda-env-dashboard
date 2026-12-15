@@ -1,7 +1,7 @@
 // Ambient stub for the deprecated @cyoda/cobi-react package.
-// saas-app pulls reporting-react via path alias, which transitively pulls in
-// cobi-react from reporting-react's source. Stub both here so tsc can resolve
-// the import without type-checking cobi-react's broken source tree.
+// saas-app pulls statemachine-react in via path alias, whose RangeCondition
+// imports cobi-react. The stub lets tsc resolve the import without
+// type-checking cobi-react's broken source tree.
 // See docs/superpowers/plans/2026-04-18-typescript-error-cleanup.md.
 declare module '@cyoda/cobi-react' {
   export const FilterBuilderGroup: any

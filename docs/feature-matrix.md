@@ -70,12 +70,8 @@ until the Java-platform code is removed from this branch.
 
 | Part | What it was |
 | --- | --- |
-| `packages/reporting-react` | Reports, report streams, catalogue of aliases |
-| `packages/tasks-react` | Tasks |
-| `packages/processing-manager-react` | Processing nodes |
 | `packages/cyoda-sass-react` | Trino SQL schemas. The app still takes the store that remembers whether the menu is folded (`useAppStore`) from it |
 | `packages/cobi-react` | Data mapping |
-| `packages/source-configuration-react` | Source configuration |
 | The Entity Viewer in `packages/ui-lib-react` | Entity models and their relations |
 | The Java-platform pages of `packages/statemachine-react` (`WorkflowDetail`, `State`, `Transition`, `Criteria`, `Process`, `InstancesLegacy`, `InstanceDetailLegacy`, and the editor in `WorkflowEditorCloud`) | Workflows and instances of the Java platform, and workflow editing |
 

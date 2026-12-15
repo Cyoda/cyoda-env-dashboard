@@ -29,13 +29,9 @@ iterating on a single package without bringing up `apps/saas-app`.
 
 | Port   | Workspace                                | Start command                                              |
 |--------|------------------------------------------|------------------------------------------------------------|
-| `3000` | `packages/reporting-react`               | `pnpm --filter @cyoda/reporting-react dev`                 |
 | `3001` | `packages/cobi-react` (legacy)           | `pnpm --filter @cyoda/cobi-react dev`                      |
-| `3008` | `packages/processing-manager-react`      | `pnpm --filter @cyoda/processing-manager-react dev`        |
-| `3010` | `packages/tasks-react`                   | `pnpm --filter @cyoda/tasks-react dev`                     |
 | `3011` | `packages/cyoda-sass-react` (legacy)     | `pnpm --filter @cyoda/cyoda-sass-react dev`                |
 | `3014` | `packages/statemachine-react`            | `pnpm --filter @cyoda/statemachine-react dev`              |
-| `5176` | `packages/source-configuration-react`    | `pnpm --filter @cyoda/source-configuration-react dev`      |
 
 `packages/ui-lib-react` and `packages/http-api-react` are libraries with no
 standalone dev server. Which packages serve screens of the dashboard, and
@@ -47,13 +43,9 @@ which serve only the Java platform, is listed in
 | Port   | Source                                                                                  |
 |--------|-----------------------------------------------------------------------------------------|
 | `5173` | `apps/saas-app/vite.config.ts` (`server.port`)                                          |
-| `3000` | `packages/reporting-react/package.json` (`dev` script: `vite --port 3000`, overrides config) |
 | `3001` | `packages/cobi-react/vite.config.ts`                                                    |
-| `3008` | `packages/processing-manager-react/vite.config.ts`                                      |
-| `3010` | `packages/tasks-react/vite.config.ts`                                                   |
 | `3011` | `packages/cyoda-sass-react/vite.config.ts`                                              |
 | `3014` | `packages/statemachine-react/package.json` (`dev` script: `vite --port 3014`)           |
-| `5176` | `packages/source-configuration-react/vite.config.ts`                                    |
 | `5180` | `deploy/local/compose.yaml` (`ports`)                                                    |
 | `8191`, `8192` | `deploy/local/demo/compose.yaml` (`ports`)                                       |
 

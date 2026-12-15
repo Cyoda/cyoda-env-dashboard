@@ -1,8 +1,0 @@
-@use '../../../../ui-lib-react/src/styles/table-mixins' as table;
-
-.transactions-entities-table {
-  @include table.table-container-wrapper;
-  @include table.resizable-columns;
-  @include table.fixed-columns-background;
-}
-

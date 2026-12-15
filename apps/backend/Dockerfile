@@ -10,11 +10,7 @@ COPY apps/saas-app/package.json apps/saas-app/
 COPY packages/cobi-react/package.json packages/cobi-react/
 COPY packages/cyoda-sass-react/package.json packages/cyoda-sass-react/
 COPY packages/http-api-react/package.json packages/http-api-react/
-COPY packages/processing-manager-react/package.json packages/processing-manager-react/
-COPY packages/reporting-react/package.json packages/reporting-react/
-COPY packages/source-configuration-react/package.json packages/source-configuration-react/
 COPY packages/statemachine-react/package.json packages/statemachine-react/
-COPY packages/tasks-react/package.json packages/tasks-react/
 COPY packages/ui-lib-react/package.json packages/ui-lib-react/
 # The install scripts only download browsers for tests and the like.
 RUN pnpm install --frozen-lockfile --ignore-scripts
