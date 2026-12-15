@@ -14,7 +14,7 @@ import type { WorkflowGateway } from './WorkflowGateway';
 import { CloudInstancesGateway } from './CloudInstancesGateway';
 import type { InstancesGateway } from './InstancesGateway';
 
-export type { SaveWorkflowOptions, WorkflowGateway } from './WorkflowGateway';
+export type { WorkflowGateway } from './WorkflowGateway';
 export {
   MustHaveActiveWorkflowError,
   RenameIncompleteError,

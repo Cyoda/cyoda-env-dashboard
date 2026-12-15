@@ -27,6 +27,8 @@ func TestAllowed(t *testing.T) {
 		{"PUT", "/entity/JSON/" + anID + "/Approve%20it", "/entity/JSON/{id}/{transition}", params{"id": anID, "transition": "Approve it"}, true},
 		{"DELETE", "/entity/" + anID, "/entity/{id}", params{"id": anID}, true},
 		{"POST", "/search/direct/Order/1", "/search/direct/{name}/{version}", params{"name": "Order", "version": "1"}, false},
+		{"POST", "/entity/stats/Order/1/query", "/entity/stats/{name}/{version}/query", params{"name": "Order", "version": "1"}, false},
+		{"POST", "/entity/stats/Purchase%20Order/12/query", "/entity/stats/{name}/{version}/query", params{"name": "Purchase Order", "version": "12"}, false},
 		{"GET", "/audit/entity/" + anID, "/audit/entity/{id}", params{"id": anID}, false},
 	} {
 		m, ok := Allowed(c.method, c.path)
@@ -51,6 +53,12 @@ func TestRefused(t *testing.T) {
 		// Versions
 		"GET /entity/Order/0", "GET /entity/Order/01", "GET /entity/Order/+1", "GET /entity/Order/-1", "GET /entity/Order/",
 		"GET /entity/Order/12345678901", "GET /entity/Order/%31", "GET /entity/Order/1%0A", "GET /entity/Order/1\n", "GET /entity/Order/١",
+		// Grouped statistics: a query with a body, of one model, and nothing else under /entity/stats
+		"GET /entity/stats/Order/1/query", "PUT /entity/stats/Order/1/query", "DELETE /entity/stats/Order/1/query",
+		"POST /entity/stats", "POST /entity/stats/states", "POST /entity/stats/Order/1", "POST /entity/stats/states/Order/1",
+		"POST /entity/stats/Order/0/query", "POST /entity/stats/Order/x/query", "POST /entity/stats//1/query",
+		"POST /entity/stats/Order/1/query/", "POST /entity/stats/Order/1/Query", "POST /entity/stats/a%2Fb/1/query",
+		"POST /entity/stats/../1/query", "POST /entity/Stats/Order/1/query",
 		// Ids
 		"GET /entity/" + strings.ReplaceAll(anID, "-", ""), "GET /entity/{" + anID + "}", "GET /entity/urn:uuid:" + anID,
 		"GET /entity/" + anID + "0", "GET /entity/" + anID + "%0a", "GET /entity/g" + anID[1:], "DELETE /entity/" + anID + "/",

@@ -8,6 +8,7 @@ import { Link, Navigate, useParams } from 'react-router-dom';
 import { Button, Radio, Result, Space, Spin, Tag, Typography } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import type { WorkflowDoc } from '../../gateways';
+import { WorkflowNotFoundError } from '../../gateways/errors';
 import { useWorkflowDoc } from '../../hooks/useStatemachine';
 import { GraphicalView } from './views/GraphicalView';
 import { ConfigView } from './views/ConfigView';
@@ -23,7 +24,8 @@ function download(doc: WorkflowDoc) {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  // A browser may start the download after the click has returned.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export const WorkflowReadOnly: React.FC = () => {
@@ -31,16 +33,18 @@ export const WorkflowReadOnly: React.FC = () => {
   const [view, setView] = useState<'graph' | 'json'>('graph');
   const isBadRef = !params.entityName || Number.isNaN(Number(params.modelVersion));
   const modelRef = { entityName: params.entityName ?? '', modelVersion: Number(params.modelVersion) };
-  const isNew = !params.workflowName || params.workflowName === 'new';
+  // The route of the old new-workflow page, .../new, has no name in it. It
+  // still shows a workflow named "new" if the model has one.
+  const isOldNewAddress = params.workflowName === undefined;
 
-  const query = useWorkflowDoc(modelRef, params.workflowName ?? '', !isBadRef && !isNew);
+  const query = useWorkflowDoc(modelRef, params.workflowName ?? 'new', !isBadRef);
 
   if (isBadRef) {
     return <Result status="404" title="Bad workflow URL" subTitle="entityName or modelVersion missing or invalid." extra={<a href="/workflows">Back to workflows</a>} />;
   }
   const list = `/workflows?${new URLSearchParams({ entityName: modelRef.entityName, modelVersion: String(modelRef.modelVersion) })}`;
   // There are no new workflows here: an old link or bookmark leads to the model's list.
-  if (isNew) return <Navigate to={list} replace />;
+  if (isOldNewAddress && query.error instanceof WorkflowNotFoundError) return <Navigate to={list} replace />;
   if (query.isError) {
     return <Result status="warning" title={(query.error as Error).message} extra={<Link to={list}>Back to workflows</Link>} />;
   }

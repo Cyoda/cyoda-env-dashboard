@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Button, Modal, Select, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Modal, Select, Space, Table, Tag, Typography } from 'antd';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { HelperFeatureFlags } from '@cyoda/http-api-react';
 import { getInstancesGateway, type AuditEvent } from '../../gateways';
@@ -73,7 +73,11 @@ export const StateMachineAuditModal: React.FC<StateMachineAuditModalProps> = ({ 
             ...SEVERITIES.map((s) => ({ value: s, label: s })),
           ]} />
       </Space>
-      <Table dataSource={items} columns={columns as any} rowKey={(r) => r.eventId ?? `${r.transactionId}/${r.utcTime}/${r.eventType ?? ''}`} size="small" loading={query.isLoading} pagination={{ pageSize: 10 }} />
+      {query.isError && (
+        <Alert type="error" showIcon style={{ marginBottom: 12 }} message={`The events could not be loaded: ${(query.error as Error).message}`} />
+      )}
+      <Table dataSource={items} columns={columns as any} rowKey={(r) => r.eventId ?? `${r.transactionId}/${r.utcTime}/${r.eventType ?? ''}`} size="small" loading={query.isLoading}
+        pagination={{ pageSize: 10, showTotal: (total) => (total === 1 ? '1 event' : `${total} events`) }} />
       {query.hasNextPage && (
         <Button onClick={() => query.fetchNextPage()} loading={query.isFetchingNextPage}>Load more</Button>
       )}

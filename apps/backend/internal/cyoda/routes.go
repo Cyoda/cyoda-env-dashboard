@@ -26,7 +26,8 @@ var routes = []struct {
 	{http.MethodPut, "/entity/JSON/{id}", true},
 	{http.MethodPut, "/entity/JSON/{id}/{transition}", true},
 	{http.MethodDelete, "/entity/{id}", true},
-	{http.MethodPost, "/search/direct/{name}/{version}", false}, // a query with a body
+	{http.MethodPost, "/search/direct/{name}/{version}", false},      // a query with a body
+	{http.MethodPost, "/entity/stats/{name}/{version}/query", false}, // a count with a body
 	{http.MethodGet, "/audit/entity/{id}", false},
 }
 

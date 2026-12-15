@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { WorkflowEditorCloud } from '../WorkflowEditorCloud';
 import { getWorkflowGateway } from '../../../gateways';
 import { parseKeepingNumbers } from '../../../gateways/exactJson';
+import { WorkflowNotFoundError } from '../../../gateways/errors';
 
 vi.mock('../../../gateways', async () => {
   const actual = await vi.importActual<any>('../../../gateways');
@@ -79,9 +80,13 @@ describe('WorkflowEditorCloud on cyoda-go: a workflow is shown, not edited', () 
     gw = makeGateway();
     vi.mocked(getWorkflowGateway).mockReturnValue(gw as unknown as ReturnType<typeof getWorkflowGateway>);
   });
+  // jsdom has neither, so they are put in for a test and taken out again after it.
+  const { createObjectURL, revokeObjectURL } = URL;
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
   });
 
   it('shows the graph of the workflow it opens', async () => {
@@ -129,12 +134,51 @@ describe('WorkflowEditorCloud on cyoda-go: a workflow is shown, not edited', () 
     expect(files).toHaveLength(1);
     expect(files[0].type).toBe('application/json');
     expect(compact(await read(files[0]))).toBe(exported);
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:workflow');
+    // Revoked once the click has been handled, not during it.
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:workflow'));
+  });
+
+  it('revokes the download\'s address only after the click has been handled', async () => {
+    const order: string[] = [];
+    URL.createObjectURL = vi.fn(() => 'blob:workflow');
+    URL.revokeObjectURL = vi.fn(() => { order.push('revoke'); });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => { order.push('click'); });
+    renderAt('/workflow/Orders/1/wf');
+    // fireEvent, unlike userEvent, gives timers no turn before the next line.
+    fireEvent.click(await screen.findByRole('button', { name: /Export/ }));
+    expect(order).toEqual(['click']);
+    await waitFor(() => expect(order).toEqual(['click', 'revoke']));
   });
 
   it('leads from the address of the old "new workflow" page to the list of the model', async () => {
+    gw.loadWorkflow.mockRejectedValue(new WorkflowNotFoundError('Orders', 1, 'new'));
     renderAt('/workflow/Orders/1/new');
     expect(await screen.findByTestId('location')).toHaveTextContent('/workflows?entityName=Orders&modelVersion=1');
-    expect(gw.loadWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('opens a workflow named "new", at the old address too', async () => {
+    gw.loadWorkflow.mockImplementation(async () => ({ ...(parseKeepingNumbers(exported) as object), name: 'new' }));
+    renderAt('/workflow/Orders/1/new');
+    expect(await screen.findByRole('heading', { name: 'new' })).toBeInTheDocument();
+    expect(gw.loadWorkflow).toHaveBeenCalledWith({ entityName: 'Orders', modelVersion: 1 }, 'new');
+  });
+
+  it('opens a workflow named "new" at an address of a workflow, and never leads away from it', async () => {
+    gw.loadWorkflow.mockRejectedValue(new WorkflowNotFoundError('Orders', 1, 'new'));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <App>
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={['/workflow/Orders/1/new']}>
+            <Routes>
+              <Route path="/workflows" element={<Location />} />
+              <Route path="/workflow/:entityName/:modelVersion/:workflowName" element={<WorkflowEditorCloud />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </App>,
+    );
+    expect(await screen.findByText('Workflow "new" not found in model Orders v1')).toBeInTheDocument();
+    expect(screen.queryByTestId('location')).not.toBeInTheDocument();
   });
 });

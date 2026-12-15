@@ -46,6 +46,21 @@ export class Cyoda {
     await accepted(this.api.post(`model/${model.entityName}/${model.modelVersion}/workflow/import`, { data, headers }));
   }
 
+  /** Puts back the workflows of an export of exportWorkflows, in their order. */
+  async replaceWorkflows(model: ModelRef, exported: string): Promise<void> {
+    const workflows = exported.slice(exported.indexOf('['), exported.lastIndexOf(']') + 1);
+    const data = `{"importMode":"REPLACE","allowCycles":true,"workflows":${workflows}}`;
+    const headers = { 'Content-Type': 'application/json' };
+    await accepted(this.api.post(`model/${model.entityName}/${model.modelVersion}/workflow/import`, { data, headers }));
+  }
+
+  /** How many of the model's entities are in each state. */
+  async countByState(model: ModelRef): Promise<Record<string, number>> {
+    const response = await accepted(this.api.post(`entity/stats/${model.entityName}/${model.modelVersion}/query`, { data: { groupBy: ['state'] } }));
+    const buckets: Array<{ groupKey: Array<{ value: string }>; count: number }> = await response.json();
+    return Object.fromEntries(buckets.map((b) => [b.groupKey[0].value, b.count]));
+  }
+
   /** The model's workflows as cyoda-go exports them, as text, so that no number changes on the way. */
   async exportWorkflows(model: ModelRef): Promise<string> {
     const response = await accepted(this.api.get(`model/${model.entityName}/${model.modelVersion}/workflow/export`));

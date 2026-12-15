@@ -14,5 +14,7 @@ test('the state machine audit of a transaction shows its state machine events an
   const kinds = (kind: string) => recorded.filter((e) => e.auditEventType === kind).length;
   // The transaction made a data change, and the window leaves it out.
   expect(kinds('EntityChange')).toBeGreaterThan(0);
-  await expect(audit.locator('.ant-table-tbody tr.ant-table-row')).toHaveCount(kinds('StateMachine'));
+  // The window says how many it holds, whatever page of its table is shown.
+  const shown = kinds('StateMachine');
+  await expect(audit.getByText(shown === 1 ? '1 event' : `${shown} events`, { exact: true })).toBeVisible();
 });

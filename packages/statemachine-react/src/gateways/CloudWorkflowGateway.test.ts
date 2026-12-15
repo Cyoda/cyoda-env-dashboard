@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { CloudWorkflowGateway } from './CloudWorkflowGateway';
+import { CloudWorkflowGateway, importWorkflows, readStoredWorkflows } from './CloudWorkflowGateway';
 import { MustHaveActiveWorkflowError, WorkflowNotFoundError } from './errors';
 
 vi.mock('@cyoda/http-api-react', () => ({
@@ -625,13 +625,6 @@ describe('CloudWorkflowGateway on cyoda-go', () => {
     expect(body.workflows.map((w: { name: string }) => w.name)).toEqual(['a']);
   });
 
-  it('allows cycles only when asked to', async () => {
-    const a = await gateway.loadWorkflow(model, 'a');
-    await gateway.saveWorkflow(model, a, 'MERGE');
-    await gateway.saveWorkflow(model, a, 'MERGE', { allowCycles: true });
-    expect(posted().map((body: string) => JSON.parse(body).allowCycles)).toEqual([undefined, true]);
-  });
-
   it('deleting sends the others back unchanged, in their order, and allows the cycles they already have', async () => {
     await gateway.deleteWorkflow(model, 'b');
     const all = JSON.parse(workflowsOf(exportText)) as unknown[];
@@ -646,5 +639,43 @@ describe('CloudWorkflowGateway on cyoda-go', () => {
       '{"importMode":"MERGE","workflows":[{"version":"1.5","name":"b2","initialState":"s","active":true,'
         + '"annotations":{"big":12345678901234567890},"states":{"s":{}}}],"allowCycles":true}',
     ]);
+  });
+
+  describe('the calls of the checked actions', () => {
+    const quietly = expect.objectContaining({ muteErrors: true });
+
+    it('reads the stored workflows with their numbers, and leaves showing an error to the caller', async () => {
+      const stored = await readStoredWorkflows(model);
+      expect(JSON.stringify(stored)).toBe(workflowsOf(exportText));
+      expect(axios.get).toHaveBeenCalledWith('/model/Customer/1/workflow/export', quietly);
+    });
+
+    it('reads no workflows from a model that never had one', async () => {
+      const problem = { status: 404, data: { properties: { errorCode: 'WORKFLOW_NOT_FOUND' } } };
+      vi.mocked(axios.get).mockRejectedValueOnce(Object.assign(new Error('404'), { response: problem }));
+      expect(await readStoredWorkflows(model)).toEqual([]);
+    });
+
+    it('passes on any other failure to read', async () => {
+      const problem = { status: 404, data: { properties: { errorCode: 'MODEL_NOT_FOUND' } } };
+      vi.mocked(axios.get).mockRejectedValueOnce(Object.assign(new Error('Request failed'), { response: problem }));
+      await expect(readStoredWorkflows(model)).rejects.toThrow('Request failed');
+    });
+
+    it('sends stored workflows back with attachEntity put back and their cycles allowed', async () => {
+      const [, p] = JSON.parse(workflowsOf(withProcessors));
+      await importWorkflows(model, { importMode: 'REPLACE', workflows: [p], stored: true });
+      expect(axios.post).toHaveBeenCalledWith('/model/Customer/1/workflow/import', expect.anything(), quietly);
+      const body = JSON.parse(posted()[0]);
+      expect(body.importMode).toBe('REPLACE');
+      expect(body.allowCycles).toBe(true);
+      expect(processorsOf(posted()[0], 'p')).toEqual(processorsSent);
+    });
+
+    it('sends an imported file as it is, and lets cyoda-go check its cycles', async () => {
+      const [, p] = JSON.parse(workflowsOf(withProcessors));
+      await importWorkflows(model, { importMode: 'MERGE', workflows: [p], stored: false });
+      expect(posted()).toEqual([JSON.stringify({ importMode: 'MERGE', workflows: [p] })]);
+    });
   });
 });

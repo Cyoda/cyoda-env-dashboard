@@ -125,11 +125,9 @@ export function useUpdateWorkflow() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ modelRef, doc, allowCycles }: { modelRef: ModelRef | null; doc: WorkflowDoc; allowCycles?: boolean }) => {
+    mutationFn: async ({ modelRef, doc }: { modelRef: ModelRef | null; doc: WorkflowDoc }) => {
       const gateway = getWorkflowGateway();
-      return allowCycles
-        ? gateway.saveWorkflow(modelRef, doc, 'MERGE', { allowCycles })
-        : gateway.saveWorkflow(modelRef, doc, 'MERGE');
+      return gateway.saveWorkflow(modelRef, doc, 'MERGE');
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: statemachineKeys.workflows() });

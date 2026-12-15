@@ -49,7 +49,6 @@ export interface WorkflowGateway {
     modelRef: ModelRef | null,
     doc: WorkflowDoc,
     mode: 'MERGE',
-    options?: SaveWorkflowOptions,
   ): Promise<{ key: string }>;
 
   /**
@@ -72,12 +71,4 @@ export interface WorkflowGateway {
    * if the copy succeeds but the delete fails.
    */
   renameWorkflow(modelRef: ModelRef | null, oldName: string, newName: string): Promise<void>;
-}
-
-export interface SaveWorkflowOptions {
-  /**
-   * cyoda-go only: store the workflow even if its automatic transitions form a
-   * cycle, as a scheduled transition that polls does. The person decides.
-   */
-  allowCycles?: boolean;
 }

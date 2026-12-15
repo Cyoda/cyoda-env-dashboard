@@ -14,7 +14,7 @@
 import { axios, HelperFeatureFlags } from '@cyoda/http-api-react';
 import { MustHaveActiveWorkflowError, RenameIncompleteError, WorkflowNotFoundError } from './errors';
 import { parseKeepingNumbers } from './exactJson';
-import type { SaveWorkflowOptions, WorkflowGateway } from './WorkflowGateway';
+import type { WorkflowGateway } from './WorkflowGateway';
 import type {
   ModelRef,
   WorkflowDoc,
@@ -49,13 +49,17 @@ function withAttachEntity(doc: WorkflowDoc): WorkflowDoc {
   return { ...doc, states };
 }
 
+/** A call whose failure the caller shows, instead of the usual notification. */
+const quietly = { muteErrors: true } as unknown as Parameters<typeof axios.get>[1];
+
 /** The model's workflows as cyoda-go exports them. */
-async function exportedWorkflows(modelRef: ModelRef): Promise<WorkflowDoc[]> {
+async function exportedWorkflows(modelRef: ModelRef, options: { quiet?: boolean } = {}): Promise<WorkflowDoc[]> {
   if (!HelperFeatureFlags.isCyodaGo()) {
     const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef));
     return response.data.workflows ?? [];
   }
   const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef), {
+    ...(options.quiet ? quietly : {}),
     // Numbers as cyoda-go wrote them (see exactJson.ts).
     transformResponse: (text: unknown) => (typeof text === 'string' ? parseKeepingNumbers(text) : text),
   });
@@ -71,6 +75,33 @@ function reimport(importMode: WorkflowImportRequest['importMode'], workflows: Wo
   return HelperFeatureFlags.isCyodaGo()
     ? { importMode, workflows: workflows.map(withAttachEntity), allowCycles: true }
     : { importMode, workflows };
+}
+
+/**
+ * cyoda-go: the model's workflows in stored order, none if it never had one.
+ * A failure is the caller's to show.
+ */
+export async function readStoredWorkflows(modelRef: ModelRef): Promise<WorkflowDoc[]> {
+  try {
+    return await exportedWorkflows(modelRef, { quiet: true });
+  } catch (err) {
+    const code = (err as { response?: { data?: { properties?: { errorCode?: unknown } } } }).response?.data?.properties?.errorCode;
+    if (code === 'WORKFLOW_NOT_FOUND') return [];
+    throw err;
+  }
+}
+
+/**
+ * cyoda-go: one import. Workflows it already holds go back as reimport()
+ * sends them; a file goes as it is, and cyoda-go checks its cycles as usual.
+ * A failure is the caller's to show.
+ */
+export async function importWorkflows(
+  modelRef: ModelRef,
+  write: { importMode: 'MERGE' | 'REPLACE'; workflows: WorkflowDoc[]; stored: boolean },
+): Promise<void> {
+  const body = write.stored ? reimport(write.importMode, write.workflows) : { importMode: write.importMode, workflows: write.workflows };
+  await axios.post(importUrl(modelRef), body, quietly);
 }
 
 function toSummary(doc: WorkflowDoc): WorkflowSummary {
@@ -106,7 +137,6 @@ export class CloudWorkflowGateway implements WorkflowGateway {
     modelRef: ModelRef | null,
     doc: WorkflowDoc,
     mode: 'MERGE',
-    options: SaveWorkflowOptions = {}
   ): Promise<{ key: string }> {
     if (modelRef === null) {
       throw new Error('CloudWorkflowGateway.saveWorkflow: modelRef is required');
@@ -128,7 +158,6 @@ export class CloudWorkflowGateway implements WorkflowGateway {
       }
     }
     const body: WorkflowImportRequest = { importMode: mode, workflows: [withAttachEntity(doc)] };
-    if (options.allowCycles && HelperFeatureFlags.isCyodaGo()) body.allowCycles = true;
     await axios.post(importUrl(modelRef), body);
     return { key: doc.name };
   }

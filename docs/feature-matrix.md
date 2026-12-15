@@ -59,7 +59,7 @@ means identical behavior to the named column.
 | Trino SQL Schemas | `TRINO_SQL_SCHEMA` | shown | shown | shown | shown | shown |
 | Reporting (Reports / Stream / Catalog) | implicit | shown (legacy `/platform-*`) | shown (legacy) | shown (legacy) | — | — |
 | Tasks | `TASKS` | shown (legacy) | shown (legacy) | shown (legacy) | — | — |
-| Workflows list | implicit | legacy table | **cloud** (`/model/{e}/{v}/workflow/export`) | legacy table | cloud | edge case |
+| Workflows list | implicit | legacy table | **cloud** (`/model/{e}/{v}/workflow/export`) | legacy table | cloud: import, activate, deactivate, copy, rename, each checked first; no delete | edge case |
 | Workflow editor (Create/Edit) | implicit | legacy granular pages (state/transition/criteria/process) | **cloud single-page editor** | legacy granular pages | read-only: graph, JSON, export | edge case |
 | Instances list | implicit | legacy (`/platform-api/statemachine/instances`) | **cloud** (`InstancesCloud.tsx`) | legacy | cloud | edge case |
 | Instance detail | implicit | legacy | **cloud** (`InstanceDetailCloud.tsx`) | legacy | cloud | edge case |
@@ -107,6 +107,14 @@ Go mode targets **cyoda-go 0.9.0 and later** and is tested against 0.9.1. It doe
 not edit what is inside a workflow: workflows are written with coding agents and
 reach an environment by CI/CD or import. Opening a workflow shows its graph and
 its JSON as cyoda-go exported it, with Export; there is no new-workflow page.
+
+The list imports a workflow file and activates, deactivates, copies and renames
+whole workflows, each as one workflow import. Before each, it counts by state
+(`POST /entity/stats/{e}/{v}/query`) the entities each active workflow would
+handle, refuses an action that leaves no active workflow or activates one that
+is never chosen, and warns, with the numbers, about entities that would be left
+in a state their workflow does not declare (spec section 13a). There is no
+delete.
 
 ## How to add a new panel
 
