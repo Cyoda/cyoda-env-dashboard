@@ -1,13 +1,14 @@
 /**
  * Graphical State Machine Component
- * Visual workflow editor using Cytoscape.js
+ * Shows a workflow as a graph, with Cytoscape.js. The states can be dragged;
+ * the workflow itself cannot be changed here.
  * Migrated from: .old_project/packages/cyoda-ui-lib/src/components-library/patterns/GraphicalStatemachineMap/GraphicalStatemachineMap.vue
  */
 
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import cytoscape, { Core } from 'cytoscape';
 import { Button, Space, Card, Table } from 'antd';
-import { EyeOutlined, EyeInvisibleOutlined, PlusOutlined } from '@ant-design/icons';
+import { EyeOutlined, EyeInvisibleOutlined } from '@ant-design/icons';
 import {
   FullscreenOutlined,
   FullscreenExitOutlined,
@@ -39,11 +40,8 @@ export interface GraphicalStateMachineProps {
   criteria: Criteria[];
   positionsMap?: PositionsMap | null;
   currentState?: string;
-  isReadonly?: boolean;
   minHeight?: string;
   onUpdatePositionsMap?: (positionsMap: PositionsMap) => void;
-  onSelectElement?: (element: { type: string; id: string; title: string; persisted: boolean }) => void;
-  onAddTransition?: () => void;
 }
 
 export const GraphicalStateMachine: React.FC<GraphicalStateMachineProps> = ({
@@ -53,11 +51,8 @@ export const GraphicalStateMachine: React.FC<GraphicalStateMachineProps> = ({
   criteria,
   positionsMap = null,
   currentState = '',
-  isReadonly = false,
   minHeight = '100vh',
   onUpdatePositionsMap,
-  onSelectElement,
-  onAddTransition,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -182,14 +177,10 @@ export const GraphicalStateMachine: React.FC<GraphicalStateMachineProps> = ({
     cy.on('dragfree', 'node', onDragFree);
     cy.on('tap', onTapBackground);
 
-    // Enable/disable dragging based on readonly mode (matching Vue implementation)
-    if (isReadonly) {
-      cy.nodes('.compound-processes').lock();
-      cy.nodes('.node-state').lock();
-    } else {
-      cy.nodes('.compound-processes').unlock();
-      cy.nodes('.node-state').unlock();
-    }
+    // Nodes with a saved position are created locked (utils.ts), which keeps the
+    // layout from moving them. Unlock them, so that they can be dragged.
+    cy.nodes('.compound-processes').unlock();
+    cy.nodes('.node-state').unlock();
 
     cy.fit(undefined, 50);
     // Limit max zoom for small graphs
@@ -219,7 +210,7 @@ export const GraphicalStateMachine: React.FC<GraphicalStateMachineProps> = ({
         }
       }, 100);
     }
-  }, [activeTransitions, positionsMap, currentState, isInitialized, processes, criteria, showTitles, showEdgesTitles, showProcesses, showCriteria, isReadonly]);
+  }, [activeTransitions, positionsMap, currentState, isInitialized, processes, criteria, showTitles, showEdgesTitles, showProcesses, showCriteria]);
 
   // Add processes to the graph
   const addProcesses = useCallback(() => {
@@ -388,24 +379,10 @@ export const GraphicalStateMachine: React.FC<GraphicalStateMachineProps> = ({
     }
   }, [onUpdatePositionsMap]);
 
-  // Handle element selection
+  // A click does not leave a node or an edge selected
   const onEleSelect = useCallback((e: any) => {
-    if (isReadonly) return;
-    
     e.target.unselect();
-    const { type, title, fullTitle, entityId, persisted } = e.target.data();
-
-    if (type === 'state' || type === 'process' || type === 'criteria') {
-      if (onSelectElement) {
-        onSelectElement({
-          type,
-          id: entityId,
-          title: fullTitle || title,
-          persisted,
-        });
-      }
-    }
-  }, [isReadonly, onSelectElement]);
+  }, []);
 
   // Handle drag end
   const onDragFree = useCallback((event: any) => {
@@ -766,14 +743,6 @@ export const GraphicalStateMachine: React.FC<GraphicalStateMachineProps> = ({
           {/* Map Controls */}
           <div className="map-controls">
             <Space direction="vertical">
-              {!isReadonly && onAddTransition && (
-                <Button
-                  icon={<PlusOutlined />}
-                  onClick={onAddTransition}
-                  title="Add transition"
-                  style={{ borderColor: '#14b8a6', color: '#14b8a6' }}
-                />
-              )}
               <Button
                 icon={<AimOutlined />}
                 onClick={fitGraph}

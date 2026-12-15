@@ -1,13 +1,9 @@
 /**
- * GraphicalView — wires the existing GraphicalStateMachine Cytoscape
- * component to the cloud editor via workflowDocToGraphShape adapter +
- * localStorage position persistence.
+ * GraphicalView: the graph of the read-only view. It turns the workflow into
+ * the shape GraphicalStateMachine takes, and keeps the positions of dragged
+ * states in localStorage.
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-workflow-editor-layout-pivot.md §3.7
- *
- * Note on isReadonly: NOT passed. The isReadonly prop calls cy.nodes().lock()
- * which disables position dragging — the opposite of what we want. The
- * "Add transition" affordance is suppressed by omitting onAddTransition.
  */
 import React, { useMemo, useState } from 'react';
 import { GraphicalStateMachine } from '../../../components/GraphicalStateMachine';

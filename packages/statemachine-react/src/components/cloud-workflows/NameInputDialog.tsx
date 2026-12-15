@@ -14,12 +14,6 @@ export interface NameInputDialogProps {
   existingNames: string[];
   initialValue?: string;
   /**
-   * Optional helper text rendered above the form. Used by callers to
-   * distinguish Duplicate ("Enter the new name for the copy") from Rename
-   * ("Enter the new name for this workflow").
-   */
-  description?: string;
-  /**
    * If set, this name is excluded from the uniqueness check. Used by the
    * Rename flow to allow keeping the same name (e.g., the user opens Rename
    * but doesn't change anything) without rejecting the existing name as a
@@ -35,7 +29,6 @@ export const NameInputDialog: React.FC<NameInputDialogProps> = ({
   title,
   existingNames,
   initialValue,
-  description,
   allowedValue,
   onSubmit,
   onCancel,
@@ -67,7 +60,6 @@ export const NameInputDialog: React.FC<NameInputDialogProps> = ({
       onCancel={onCancel}
       destroyOnHidden
     >
-      {description && <p style={{ marginBottom: 16 }}>{description}</p>}
       <Form form={form} layout="vertical">
         <Form.Item
           name="name"

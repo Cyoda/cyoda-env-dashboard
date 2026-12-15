@@ -271,6 +271,18 @@ describe('WorkflowsCloud: the actions on a workflow', () => {
     expect(checkAction).toHaveBeenCalledWith(model, { kind: 'rename', name: 'Premium', newName: 'Gold' });
   });
 
+  it('closes the dialog, without a check, when a rename keeps the name', async () => {
+    vi.mocked(checkAction).mockClear();
+    vi.mocked(writeChecked).mockClear();
+    renderPage('/workflows?entityName=Customer&modelVersion=1');
+    await userEvent.click(await screen.findByRole('button', { name: /^Rename$/ }));
+    expect(screen.getByLabelText(/new name/i)).toHaveValue('Premium');
+    await userEvent.click(screen.getByRole('button', { name: /^OK$/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(checkAction).not.toHaveBeenCalled();
+    expect(writeChecked).not.toHaveBeenCalled();
+  });
+
   it('offers to import a workflow file, and no Delete', async () => {
     renderPage('/workflows?entityName=Customer&modelVersion=1');
     await screen.findByText('Premium');
