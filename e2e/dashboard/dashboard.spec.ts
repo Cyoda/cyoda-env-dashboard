@@ -45,6 +45,11 @@ function requireShortRecheck(): void {
   }
 }
 
+/** The dashboard asks the provider again on the first request after the interval, so this makes none. */
+async function waitUntilRecheckIsDue(page: Page): Promise<void> {
+  await page.waitForTimeout(RECHECK_SECONDS * 1000 + 500);
+}
+
 // The second test looks at what the browser saw during the first.
 test.describe.serial('a person with the role', () => {
   let watch: BrowserWatch | undefined;
@@ -54,6 +59,7 @@ test.describe.serial('a person with the role', () => {
 
   test('a person with the role works with entities until the role is taken away', async ({ page, context }) => {
     requireShortRecheck();
+    test.setTimeout(60_000); // it waits for two rechecks
     watch = await BrowserWatch.start(page, DASHBOARD, fixture.providerUrl);
     const list = `/instances?entityName=${fixture.model.name}&modelVersion=${fixture.model.version}`;
 
@@ -88,18 +94,22 @@ test.describe.serial('a person with the role', () => {
       return after;
     };
 
+    const saveAndSucceed = async (): Promise<string> => {
+      const answer = page.waitForResponse((r) => r.request().method() === 'PUT');
+      await save();
+      const response = await answer;
+      expect(response.status()).toBe(200);
+      await expect(page.getByText('Loopback fired')).toBeVisible();
+      return (await response.json()).transactionId;
+    };
+
     let transaction = '';
     await test.step('a changed field is there after a reload', async () => {
       await page.goto(list);
       await expect(page.getByRole('heading', { name: 'Instances' })).toBeVisible();
       await page.getByRole('row', { name: new RegExp(fixture.entityId) }).getByRole('button', { name: 'Open' }).click();
       const changed = await change();
-      const answer = page.waitForResponse((r) => r.request().method() === 'PUT');
-      await save();
-      const response = await answer;
-      expect(response.status()).toBe(200);
-      transaction = (await response.json()).transactionId;
-      await expect(page.getByText('Loopback fired')).toBeVisible();
+      transaction = await saveAndSucceed();
       await page.reload();
       await expect(quantity).toContainText(changed);
     });
@@ -112,12 +122,19 @@ test.describe.serial('a person with the role', () => {
     });
     await watch.storage(page);
 
-    await test.step('without the role, the next action ends the session', async () => {
+    await test.step('with the role, work goes on after a recheck', async () => {
       await page.getByRole('tab', { name: 'Details' }).click();
-      await change();
+      await waitUntilRecheckIsDue(page);
+      const changed = await change();
+      await saveAndSucceed();
+      await page.reload();
+      await expect(quantity).toContainText(changed);
+    });
+
+    await test.step('without the role, the next action ends the session', async () => {
       await provider.setRole(ada.id, false);
-      // The dashboard asks the provider on the first request after the interval.
-      await page.waitForTimeout(RECHECK_SECONDS * 1000 + 500);
+      await waitUntilRecheckIsDue(page);
+      await change();
       await save();
       await expect(page).toHaveURL(/\/login\?/, { timeout: 15_000 });
       await expect(page.getByText('Your session has ended')).toBeVisible();
@@ -174,12 +191,21 @@ test('logging out ends the session', async ({ page, context, playwright }) => {
   });
   expect((await copy.get('/api/model/')).status()).toBe(200);
 
+  // The address that ends the provider's session has this parameter in OpenID Connect.
+  const endSession = page.waitForRequest(
+    (r) => r.url().startsWith(fixture.providerUrl) && new URL(r.url()).searchParams.has('post_logout_redirect_uri'),
+  );
   await page.getByRole('menuitem', { name: 'Logout' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Logout', exact: true }).click();
+  await endSession;
   await expect(page).toHaveURL('/login');
   await expect(page.getByRole('button', { name: /^Login with / })).toBeVisible();
 
   expect((await copy.get('/api/model/')).status()).toBe(401);
   expect(await sessionCookie(context)).toBeUndefined();
   await copy.dispose();
+
+  // Still signed in at the provider, the person would come back without being asked for the password.
+  await signIn(page, 'ada');
+  await expect(page.getByRole('heading', { name: 'Workflows' })).toBeVisible();
 });
