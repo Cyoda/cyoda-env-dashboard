@@ -1,29 +1,20 @@
-import React, { useState, useEffect } from 'react';
-import { Layout, Menu, Modal, Button, Tooltip, Switch } from 'antd';
+import React, { useState } from 'react';
+import { Layout, Menu, Modal, Button, Tooltip, Switch, message } from 'antd';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
-  DatabaseOutlined,
-  FileTextOutlined,
-  ApartmentOutlined,
-  CheckSquareOutlined,
-  EyeOutlined,
-  ClusterOutlined,
   LogoutOutlined,
   InfoCircleOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
-  BarChartOutlined,
-  LineChartOutlined,
-  TagsOutlined,
   ProjectOutlined,
   AppstoreOutlined,
   BulbOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
-import { HelperStorage, HelperFeatureFlags } from '@cyoda/http-api-react';
+import { HelperStorage } from '@cyoda/http-api-react';
 import { AppLogo } from '@cyoda/ui-lib-react';
 import { useThemeStore } from '../stores/themeStore';
-import { isOidcEnabled, logout as oidcLogout } from '../auth/oidcClient';
+import { logout } from '../auth/session';
 import './LeftSideMenu.scss';
 
 const { Sider } = Layout;
@@ -41,38 +32,31 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed, onCollaps
   const location = useLocation();
   const [versionModalVisible, setVersionModalVisible] = useState(false);
   const [logoutModalVisible, setLogoutModalVisible] = useState(false);
-  const [openKeys, setOpenKeys] = useState<string[]>([]);
   const { mode, toggleMode } = useThemeStore();
 
   const handleLogoutClick = () => {
     setLogoutModalVisible(true);
   };
 
-  const isOidcSession = () => isOidcEnabled() && helperStorage.get('auth')?.type === 'oidc';
-
-  const handleLogout = async () => {
+  // Local data goes only after the backend confirmed the logout; if it did not,
+  // the person is still signed in and keeps everything.
+  const endSession = async (clearData: boolean) => {
     setLogoutModalVisible(false);
-    if (isOidcSession()) {
-      if ((await oidcLogout()) === 'local') navigate('/login');
+    try {
+      await logout();
+    } catch {
+      message.error("Logging out didn't work, so you are still signed in. Please try again.");
       return;
     }
-    // Logout without clearing data
-    helperStorage.remove('auth');
-    navigate('/login');
+    if (clearData) {
+      helperStorage.clear();
+      localStorage.clear(); // Also clear non-prefixed items
+    }
   };
 
-  const handleLogoutAndClear = async () => {
-    setLogoutModalVisible(false);
-    if (isOidcSession()) {
-      // oidcLogout reads the id_token first, then clears all storage.
-      if ((await oidcLogout({ clearAll: true })) === 'local') navigate('/login');
-      return;
-    }
-    // Logout and clear all data
-    helperStorage.clear();
-    localStorage.clear(); // Also clear non-prefixed items
-    navigate('/login');
-  };
+  const handleLogout = () => endSession(false);
+
+  const handleLogoutAndClear = () => endSession(true);
 
   const handleLogoutCancel = () => {
     // Just close the modal without any action
@@ -101,11 +85,6 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed, onCollaps
     if (key === 'theme') {
       // Toggle theme when clicking on the menu item (useful in collapsed mode)
       toggleMode();
-      return;
-    }
-
-    // Skip parent menu items (they don't navigate)
-    if (key === 'reporting' || key === 'lifecycle') {
       return;
     }
 
@@ -155,165 +134,19 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed, onCollaps
     e.preventDefault();
   };
 
-  // Handle submenu click - toggle submenu open/close
-  const handleSubMenuClick = (key: string) => {
-    if (collapsed) {
-      // In collapsed mode, toggle the submenu inline (show/hide submenu icons)
-      setOpenKeys(prevKeys => {
-        if (prevKeys.includes(key)) {
-          // Close the submenu
-          return prevKeys.filter(k => k !== key);
-        } else {
-          // Open the submenu (close others)
-          return [key];
-        }
-      });
-    }
-  };
-
-  // Check if a submenu has an active child (for indicator dot)
-  const hasActiveChild = (submenuKey: string): boolean => {
-    const path = location.pathname;
-
-    if (submenuKey === 'reporting') {
-      return path.startsWith('/reporting');
-    }
-    if (submenuKey === 'lifecycle') {
-      return path.startsWith('/workflows') || path.startsWith('/instances') ||
-             path.startsWith('/workflow/') || path.startsWith('/instance/');
-    }
-
-    return false;
-  };
-
-  const isTrinoEnabled = HelperFeatureFlags.isTrinoSqlSchemaEnabled();
-  const isTasksAvailable = HelperFeatureFlags.isTasksAvailable();
-  const isReportingAvailable = HelperFeatureFlags.isReportingAvailable();
-  const isProcessingManagerAvailable = HelperFeatureFlags.isProcessingManagerAvailable();
-
   const menuItems: MenuItem[] = [
-    // Trino SQL Schemas - conditionally shown based on feature flag
-    ...(isTrinoEnabled ? [{
-      key: '/trino',
-      icon: <DatabaseOutlined />,
-      label: <span data-path="/trino">Trino SQL schemas</span>,
-      title: 'Trino SQL schemas',
-    }] : []),
-    // Reporting - hidden under cyoda-go (uses /platform-* endpoints)
-    ...(isReportingAvailable ? [{
-      key: 'reporting',
-      icon: collapsed ? (
-        <Tooltip title="Reporting" placement="right">
-          <span style={{ position: 'relative', display: 'inline-block' }}>
-            <FileTextOutlined />
-            {hasActiveChild('reporting') && !openKeys.includes('reporting') && (
-              <span
-                className="submenu-active-indicator"
-                style={{
-                  position: 'absolute',
-                  top: '50%',
-                  right: -12,
-                  transform: 'translateY(-50%)',
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '50%',
-                  background: 'linear-gradient(135deg, #00d4aa 0%, #4d9fff 100%)',
-                  boxShadow: '0 0 4px rgba(0, 212, 170, 0.6)',
-                }}
-              />
-            )}
-          </span>
-        </Tooltip>
-      ) : (
-        <FileTextOutlined />
-      ),
-      label: 'Reporting',
-      onTitleClick: () => handleSubMenuClick('reporting'),
-      children: [
-        {
-          key: '/reporting/reports',
-          icon: <BarChartOutlined />,
-          label: <span data-path="/reporting/reports">Report config editor</span>,
-          title: 'Report config editor',
-        },
-        {
-          key: '/reporting/reports/stream',
-          icon: <LineChartOutlined />,
-          label: <span data-path="/reporting/reports/stream">Stream Reports</span>,
-          title: 'Stream Reports',
-        },
-        {
-          key: '/reporting/catalogue-of-aliases',
-          icon: <TagsOutlined />,
-          label: <span data-path="/reporting/catalogue-of-aliases">Catalog of aliases</span>,
-          title: 'Catalog of aliases',
-        },
-      ],
-    }] : []),
     {
-      key: 'lifecycle',
-      icon: collapsed ? (
-        <Tooltip title="Lifecycle" placement="right">
-          <span style={{ position: 'relative', display: 'inline-block' }}>
-            <ApartmentOutlined />
-            {hasActiveChild('lifecycle') && !openKeys.includes('lifecycle') && (
-              <span
-                className="submenu-active-indicator"
-                style={{
-                  position: 'absolute',
-                  top: '50%',
-                  right: -12,
-                  transform: 'translateY(-50%)',
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '50%',
-                  background: 'linear-gradient(135deg, #00d4aa 0%, #4d9fff 100%)',
-                  boxShadow: '0 0 4px rgba(0, 212, 170, 0.6)',
-                }}
-              />
-            )}
-          </span>
-        </Tooltip>
-      ) : (
-        <ApartmentOutlined />
-      ),
-      label: 'Lifecycle',
-      onTitleClick: () => handleSubMenuClick('lifecycle'),
-      children: [
-        {
-          key: '/workflows',
-          icon: <ProjectOutlined />,
-          label: <span data-path="/workflows">Workflow</span>,
-          title: 'Workflow',
-        },
-        {
-          key: '/instances',
-          icon: <AppstoreOutlined />,
-          label: <span data-path="/instances">Instances</span>,
-          title: 'Instances',
-        },
-      ],
+      key: '/workflows',
+      icon: <ProjectOutlined />,
+      label: <span data-path="/workflows">Workflow</span>,
+      title: 'Workflow',
     },
-    // Tasks - hidden under cyoda-go and gated by VITE_FEATURE_FLAG_TASKS
-    ...(isTasksAvailable ? [{
-      key: '/tasks',
-      icon: <CheckSquareOutlined />,
-      label: <span data-path="/tasks">Tasks</span>,
-      title: 'Tasks',
-    }] : []),
     {
-      key: '/entity-viewer',
-      icon: <EyeOutlined />,
-      label: <span data-path="/entity-viewer">Entity Model Viewer</span>,
-      title: 'Entity Model Viewer',
+      key: '/instances',
+      icon: <AppstoreOutlined />,
+      label: <span data-path="/instances">Instances</span>,
+      title: 'Instances',
     },
-    // Processing - hidden under cyoda-go (uses /platform-processing endpoints)
-    ...(isProcessingManagerAvailable ? [{
-      key: '/processing-ui',
-      icon: <ClusterOutlined />,
-      label: <span data-path="/processing-ui">Processing</span>,
-      title: 'Processing',
-    }] : []),
     {
       type: 'divider',
     },
@@ -375,56 +208,12 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed, onCollaps
     },
   ];
 
-  // Determine selected key based on current path
   const getSelectedKey = (): string[] => {
     const path = location.pathname;
-
-    // Check for exact matches first
-    if (path.startsWith('/trino')) return ['/trino'];
-    if (path.startsWith('/reporting/reports/stream')) return ['/reporting/reports/stream'];
-    if (path.startsWith('/reporting/catalogue-of-aliases')) return ['/reporting/catalogue-of-aliases'];
-    if (path.startsWith('/reporting/reports')) return ['/reporting/reports'];
     if (path.startsWith('/workflows') || path.startsWith('/workflow/')) return ['/workflows'];
-    if (path.startsWith('/instances') || path.startsWith('/instance/')) return ['/instances'];
-    if (path.startsWith('/tasks')) return ['/tasks'];
-    if (path.startsWith('/entity-viewer')) return ['/entity-viewer'];
-    if (path.startsWith('/processing-ui')) return ['/processing-ui'];
-
+    if (path.startsWith('/instances')) return ['/instances'];
     return [];
   };
-
-  // Initialize openKeys on mount and when collapsed state changes
-  useEffect(() => {
-    if (collapsed) {
-      // When collapsed, close all submenus
-      setOpenKeys([]);
-    } else {
-      // When expanded (or on initial mount if not collapsed), open appropriate submenu
-      const path = location.pathname;
-      const keys: string[] = [];
-
-      if (path.startsWith('/reporting')) {
-        keys.push('reporting');
-      }
-      if (path.startsWith('/workflows') || path.startsWith('/instances') || path.startsWith('/workflow/') || path.startsWith('/instance/')) {
-        keys.push('lifecycle');
-      }
-
-      setOpenKeys(keys);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collapsed]); // Only react to collapsed state changes, not route changes
-
-  // Handle submenu open/close
-  const handleOpenChange = (keys: string[]) => {
-    // Update openKeys in both collapsed and expanded modes
-    // In collapsed mode, this shows submenu items inline
-    // In expanded mode, this shows submenu items normally
-    // Allow multiple submenus to be open in both modes
-    setOpenKeys(keys);
-  };
-
-
 
   return (
     <>
@@ -451,8 +240,6 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed, onCollaps
             theme="dark"
             mode="inline"
             selectedKeys={getSelectedKey()}
-            openKeys={openKeys}
-            onOpenChange={handleOpenChange}
             onClick={handleMenuClick}
             items={menuItems}
             rootClassName={collapsed ? 'menu-collapsed' : ''}

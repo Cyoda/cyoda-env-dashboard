@@ -70,6 +70,7 @@ export default defineConfig({
       '@cyoda/http-api-react/stores/globalUiSettingsStore': resolve(__dirname, './packages/http-api-react/src/stores/globalUiSettingsStore.ts'),
       '@cyoda/http-api-react/stores': resolve(__dirname, './packages/http-api-react/src/stores'),
       '@cyoda/http-api-react': resolve(__dirname, './packages/http-api-react/src/index.ts'),
+      '@cyoda/ui-lib-react/components/CodeEditor/monacoWorkers': resolve(__dirname, './packages/ui-lib-react/src/components/CodeEditor/monacoWorkers.ts'),
       '@cyoda/ui-lib-react': resolve(__dirname, './packages/ui-lib-react/src/index.ts'),
       '@cyoda/tasks-react': resolve(__dirname, './packages/tasks-react/src/index.ts'),
       '@cyoda/statemachine-react': resolve(__dirname, './packages/statemachine-react/src/index.ts'),

@@ -6,9 +6,6 @@
 // Export all report APIs
 export * from './reports';
 
-// Export all auth APIs
-export * from './auth';
-
 // Export all entity APIs
 export * from './entities';
 

@@ -4,12 +4,15 @@
  * Receives an array of WorkflowSummary plus per-row action handlers from the page.
  * Both the Delete and Deactivate buttons are disabled when the action would
  * leave the model with zero active workflows (the active-workflow invariant);
- * the gateway also enforces it.
+ * the gateway also enforces it. On cyoda-go there is no Delete, and the check
+ * that runs before each action refuses, with its reason, what this would
+ * disable.
  */
 
 import React from 'react';
 import { Table, Button, Space, Tag, Empty, Tooltip } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { HelperFeatureFlags } from '@cyoda/http-api-react';
 import type { WorkflowSummary } from '../../gateways';
 
 export interface WorkflowsTableProps {
@@ -43,8 +46,9 @@ export const WorkflowsTable: React.FC<WorkflowsTableProps> = ({
   // For both Delete and Deactivate: the model must keep at least one active
   // workflow. The action is blocked iff this row's removal/deactivation
   // would leave the model with zero active workflows.
+  const go = HelperFeatureFlags.isCyodaGo();
   const wouldOrphanActive = (rowName: string): boolean =>
-    workflows.filter((w) => w.active && w.name !== rowName).length === 0;
+    !go && workflows.filter((w) => w.active && w.name !== rowName).length === 0;
 
   const columns: ColumnsType<WorkflowSummary> = [
     {
@@ -78,7 +82,7 @@ export const WorkflowsTable: React.FC<WorkflowsTableProps> = ({
       render: (_v, row) => (
         <Space>
           <Button size="small" onClick={() => onEdit(row.name)}>
-            Edit
+            {go ? 'Open' : 'Edit'}
           </Button>
           <Button size="small" onClick={() => onDuplicate(row.name)}>
             Duplicate
@@ -120,7 +124,7 @@ export const WorkflowsTable: React.FC<WorkflowsTableProps> = ({
               Activate
             </Button>
           )}
-          {(() => {
+          {!go && (() => {
             const orphan = wouldOrphanActive(row.name);
             return orphan ? (
               // Disabled <button> elements don't fire mouse events in most

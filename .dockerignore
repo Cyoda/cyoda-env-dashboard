@@ -1,0 +1,42 @@
+# The image is built from the repository root. Only what its Dockerfile copies is
+# let in, so that a file added later, such as a credentials file, stays out.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!apps/backend/go.mod
+!apps/backend/go.sum
+!apps/backend/cmd
+!apps/backend/internal
+!apps/saas-app
+!packages
+
+# The same inside those directories.
+**/.git
+**/node_modules
+**/dist
+**/.env*
+**/*.local
+**/secrets
+**/*credentials*.json
+**/*.pem
+**/*.key
+**/.DS_Store
+**/*.log
+**/coverage
+**/test-results
+**/playwright-report
+**/.playwright-mcp
+**/.serena
+**/.superpowers
+**/.claude
+
+# Tests and notes are not part of the image and must not cause a new build.
+**/*.md
+**/*_test.go
+apps/backend/internal/testkit
+**/e2e
+**/__tests__
+**/*.test.ts
+**/*.test.tsx

@@ -45,7 +45,11 @@ export interface WorkflowGateway {
    * Returns the gateway-key of the affected workflow so callers (e.g. UI navigation)
    * can address it without a follow-up fetch.
    */
-  saveWorkflow(modelRef: ModelRef | null, doc: WorkflowDoc, mode: 'MERGE'): Promise<{ key: string }>;
+  saveWorkflow(
+    modelRef: ModelRef | null,
+    doc: WorkflowDoc,
+    mode: 'MERGE',
+  ): Promise<{ key: string }>;
 
   /**
    * Delete a workflow by name. In cloud mode, enforces the active-workflow

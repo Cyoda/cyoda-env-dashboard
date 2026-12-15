@@ -1,11 +1,14 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { CloudWorkflowGateway } from './CloudWorkflowGateway';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { CloudWorkflowGateway, importWorkflows, readStoredWorkflows } from './CloudWorkflowGateway';
 import { MustHaveActiveWorkflowError, WorkflowNotFoundError } from './errors';
 
 vi.mock('@cyoda/http-api-react', () => ({
   axios: {
     get: vi.fn(),
     post: vi.fn(),
+  },
+  HelperFeatureFlags: {
+    isCyodaGo: () => import.meta.env.VITE_FEATURE_FLAG_IS_CYODA_GO === 'true',
   },
 }));
 
@@ -533,5 +536,153 @@ describe('CloudWorkflowGateway loadWorkflow — typed not-found error', () => {
     await expect(
       gw.loadWorkflow({ entityName: 'Customer', modelVersion: 1 }, 'missing'),
     ).rejects.toThrow(/Workflow "missing" not found in model Customer v1/);
+  });
+});
+
+describe('CloudWorkflowGateway on cyoda-go', () => {
+  const model = { entityName: 'Customer', modelVersion: 1 };
+  // As cyoda-go exports it: numbers as they were written, workflows in stored order.
+  const exportText = '{"entityName":"Customer","modelVersion":1,"workflows":['
+    + '{"version":"1.5","name":"a","initialState":"s","active":true,"criterion":{"type":"simple","jsonPath":"$.n","operatorType":"EQUALS","value":1.0},"states":{"s":{}}},'
+    + '{"version":"1.5","name":"b","initialState":"s","active":true,"annotations":{"big":12345678901234567890},"states":{"s":{}}},'
+    + '{"version":"1.5","name":"c","initialState":"s","active":false,"states":{"s":{}}}]}';
+  const workflowsOf = (text: string) => text.slice(text.indexOf('['), -1);
+  /** The text of one workflow in the export. */
+  const exported = (name: string) => exportText.match(new RegExp(`\\{"version":"1.5","name":"${name}".*?"states":\\{"s":\\{\\}\\}\\}`))![0];
+
+  let gateway: CloudWorkflowGateway;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('VITE_FEATURE_FLAG_IS_CYODA_GO', 'true');
+    gateway = new CloudWorkflowGateway();
+    // Like axios: the answer's text goes through the transformResponse the call passes.
+    (axios.get as any).mockImplementation(async (_url: string, config?: { transformResponse?: (t: string) => unknown }) => ({
+      data: config?.transformResponse ? config.transformResponse(exportText) : JSON.parse(exportText),
+    }));
+    (axios.post as any).mockResolvedValue({ data: { success: true } });
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  const posted = () => (axios.post as any).mock.calls.map(([, body]: [string, unknown]) => JSON.stringify(body));
+
+  it('saves a loaded workflow with its numbers as cyoda-go wrote them', async () => {
+    const a = await gateway.loadWorkflow(model, 'a');
+    const b = await gateway.loadWorkflow(model, 'b');
+    await gateway.saveWorkflow(model, a, 'MERGE');
+    await gateway.saveWorkflow(model, b, 'MERGE');
+    expect(posted()).toEqual([
+      `{"importMode":"MERGE","workflows":[${exported('a')}]}`,
+      `{"importMode":"MERGE","workflows":[${exported('b')}]}`,
+    ]);
+  });
+
+  // cyoda-go 0.9.1 exports a processor's attachEntity only when true, and an import without it means true.
+  const withProcessors = '{"entityName":"Customer","modelVersion":1,"workflows":['
+    + '{"version":"1.5","name":"keep","initialState":"s","active":true,"states":{"s":{}}},'
+    + '{"version":"1.5","name":"p","initialState":"s","active":true,'
+    + '"states":{"s":{"transitions":[{"name":"t","next":"s","manual":true,"processors":['
+    + '{"type":"externalized","name":"off","config":{"calculationNodesTags":"x"}},'
+    + '{"type":"externalized","name":"bare"},'
+    + '{"type":"externalized","name":"on","config":{"attachEntity":true}}]}]}}}]}';
+  const processorsSent = [
+    { type: 'externalized', name: 'off', config: { attachEntity: false, calculationNodesTags: 'x' } },
+    { type: 'externalized', name: 'bare', config: { attachEntity: false } },
+    { type: 'externalized', name: 'on', config: { attachEntity: true } },
+  ];
+  const exportWithProcessors = () => (axios.get as any).mockImplementation(
+    async (_url: string, config: { transformResponse: (t: string) => unknown }) => ({ data: config.transformResponse(withProcessors) }),
+  );
+  const processorsOf = (body: string, name: string) =>
+    JSON.parse(body).workflows.find((w: { name: string }) => w.name === name).states.s.transitions[0].processors;
+
+  it('gives a workflow as cyoda-go exported it', async () => {
+    exportWithProcessors();
+    const doc = await gateway.loadWorkflow(model, 'p');
+    expect(JSON.stringify(doc)).toBe(withProcessors.slice(withProcessors.indexOf('{"version":"1.5","name":"p"'), -2));
+  });
+
+  it('puts back the attachEntity: false that the export leaves out, whenever it sends a workflow back', async () => {
+    exportWithProcessors();
+    const doc = await gateway.loadWorkflow(model, 'p');
+    await gateway.saveWorkflow(model, { ...doc, active: false }, 'MERGE');
+    await gateway.copyWorkflow(model, 'p', 'p2');
+    await gateway.deleteWorkflow(model, 'keep');
+    const [saved, copied, deleted] = posted();
+    expect(processorsOf(saved, 'p')).toEqual(processorsSent);
+    expect(processorsOf(copied, 'p2')).toEqual(processorsSent);
+    expect(processorsOf(deleted, 'p')).toEqual(processorsSent);
+    // The workflow that was read is not changed by sending it.
+    expect(JSON.stringify(doc)).not.toContain('"attachEntity":false');
+  });
+
+  it('saving one workflow sends only that one, with MERGE, so the others stay as they are', async () => {
+    const a = await gateway.loadWorkflow(model, 'a');
+    await gateway.saveWorkflow(model, { ...a, desc: 'changed' }, 'MERGE');
+    const body = JSON.parse(posted()[0]);
+    expect(body.importMode).toBe('MERGE');
+    expect(body.workflows.map((w: { name: string }) => w.name)).toEqual(['a']);
+  });
+
+  it('deleting sends the others back unchanged, in their order, and allows the cycles they already have', async () => {
+    await gateway.deleteWorkflow(model, 'b');
+    const all = JSON.parse(workflowsOf(exportText)) as unknown[];
+    const kept = workflowsOf(exportText).replace(`,${exported('b')}`, '');
+    expect(JSON.parse(kept)).toHaveLength(all.length - 1);
+    expect(posted()).toEqual([`{"importMode":"REPLACE","workflows":${kept},"allowCycles":true}`]);
+  });
+
+  it('copying keeps every field and allows the cycles the source already has', async () => {
+    await gateway.copyWorkflow(model, 'b', 'b2');
+    expect(posted()).toEqual([
+      '{"importMode":"MERGE","workflows":[{"version":"1.5","name":"b2","initialState":"s","active":true,'
+        + '"annotations":{"big":12345678901234567890},"states":{"s":{}}}],"allowCycles":true}',
+    ]);
+  });
+
+  describe('the calls of the checked actions', () => {
+    const quietly = expect.objectContaining({ muteErrors: true });
+
+    it('reads the stored workflows with their numbers, and leaves showing an error to the caller', async () => {
+      const stored = await readStoredWorkflows(model);
+      expect(JSON.stringify(stored)).toBe(workflowsOf(exportText));
+      expect(axios.get).toHaveBeenCalledWith('/model/Customer/1/workflow/export', quietly);
+    });
+
+    it('reads no workflows from a model that never had one', async () => {
+      const problem = { status: 404, data: { properties: { errorCode: 'WORKFLOW_NOT_FOUND' } } };
+      vi.mocked(axios.get).mockRejectedValueOnce(Object.assign(new Error('404'), { response: problem }));
+      expect(await readStoredWorkflows(model)).toEqual([]);
+    });
+
+    it('does not read an answer without a list of workflows as no workflows', async () => {
+      vi.mocked(axios.get).mockResolvedValueOnce({ data: { entityName: 'Customer', modelVersion: 1 } });
+      await expect(readStoredWorkflows(model)).rejects.toThrow(
+        'cyoda-go answered the export of Customer.1 in a form the dashboard cannot read: it holds no list of workflows.',
+      );
+    });
+
+    it('passes on any other failure to read', async () => {
+      const problem = { status: 404, data: { properties: { errorCode: 'MODEL_NOT_FOUND' } } };
+      vi.mocked(axios.get).mockRejectedValueOnce(Object.assign(new Error('Request failed'), { response: problem }));
+      await expect(readStoredWorkflows(model)).rejects.toThrow('Request failed');
+    });
+
+    it('sends stored workflows back with attachEntity put back and their cycles allowed', async () => {
+      const [, p] = JSON.parse(workflowsOf(withProcessors));
+      await importWorkflows(model, { importMode: 'REPLACE', workflows: [p], stored: true });
+      expect(axios.post).toHaveBeenCalledWith('/model/Customer/1/workflow/import', expect.anything(), quietly);
+      const body = JSON.parse(posted()[0]);
+      expect(body.importMode).toBe('REPLACE');
+      expect(body.allowCycles).toBe(true);
+      expect(processorsOf(posted()[0], 'p')).toEqual(processorsSent);
+    });
+
+    it('sends an imported file as it is, with cycles allowed: the person has confirmed those of the file', async () => {
+      const [, p] = JSON.parse(workflowsOf(withProcessors));
+      await importWorkflows(model, { importMode: 'MERGE', workflows: [p], stored: false });
+      expect(posted()).toEqual([JSON.stringify({ importMode: 'MERGE', workflows: [p], allowCycles: true })]);
+    });
   });
 });

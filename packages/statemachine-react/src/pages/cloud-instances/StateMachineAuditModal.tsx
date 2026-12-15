@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
-import { Modal, Select, Space, Table, Tag, Typography } from 'antd';
-import { useQuery } from '@tanstack/react-query';
+import { Alert, Button, Modal, Select, Space, Table, Tag, Typography } from 'antd';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { HelperFeatureFlags } from '@cyoda/http-api-react';
 import { getInstancesGateway, type AuditEvent } from '../../gateways';
 
 const { Text } = Typography;
+
+type Severity = 'INFO' | 'ERROR' | 'DEBUG' | 'WARN';
+const SEVERITIES: Severity[] = ['DEBUG', 'INFO', 'WARN', 'ERROR'];
 
 export interface StateMachineAuditModalProps {
   open: boolean;
@@ -14,13 +18,24 @@ export interface StateMachineAuditModalProps {
 }
 
 export const StateMachineAuditModal: React.FC<StateMachineAuditModalProps> = ({ open, onClose, entityId, transactionId }) => {
-  const [severity, setSeverity] = useState<'INFO' | 'ERROR' | 'DEBUG' | 'WARN'>('DEBUG');
-  const query = useQuery({
+  // cyoda-go answers the events of exactly the severity asked for, so it starts with all of them.
+  const go = HelperFeatureFlags.isCyodaGo();
+  const [severity, setSeverity] = useState<Severity | 'ALL'>(go ? 'ALL' : 'DEBUG');
+  // The data changes are in the Audit tab itself; this window shows how the state machine ran.
+  const query = useInfiniteQuery({
     queryKey: ['cloud-instances', 'audit', entityId, transactionId ?? null, severity],
-    queryFn: () => getInstancesGateway().loadAuditEvents(entityId, { severity, limit: 50, transactionId }),
+    queryFn: ({ pageParam }) => getInstancesGateway().loadAuditEvents(entityId, {
+      eventType: 'StateMachine',
+      limit: 50,
+      transactionId,
+      cursor: pageParam,
+      ...(severity === 'ALL' ? {} : { severity }),
+    }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => (last.hasNext ? last.nextCursor : undefined),
     enabled: open,
   });
-  const items = query.data?.items ?? [];
+  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
 
   const columns = [
     {
@@ -51,16 +66,21 @@ export const StateMachineAuditModal: React.FC<StateMachineAuditModalProps> = ({ 
   return (
     <Modal open={open} onCancel={onClose} footer={null} width={1200} title={title}>
       <Space style={{ marginBottom: 12 }}>
-        <Text>Minimum Severity:</Text>
+        <Text>{go ? 'Severity:' : 'Minimum Severity:'}</Text>
         <Select value={severity} onChange={setSeverity} style={{ width: 120 }}
           options={[
-            { value: 'DEBUG', label: 'DEBUG' },
-            { value: 'INFO',  label: 'INFO' },
-            { value: 'WARN',  label: 'WARN' },
-            { value: 'ERROR', label: 'ERROR' },
+            ...(go ? [{ value: 'ALL', label: 'All' }] : []),
+            ...SEVERITIES.map((s) => ({ value: s, label: s })),
           ]} />
       </Space>
-      <Table dataSource={items} columns={columns as any} rowKey={(r) => `${r.transactionId}/${r.utcTime}/${r.eventType ?? r.changeType ?? ''}`} size="small" loading={query.isLoading} pagination={{ pageSize: 10 }} />
+      {query.isError && (
+        <Alert type="error" showIcon style={{ marginBottom: 12 }} message={`The events could not be loaded: ${(query.error as Error).message}`} />
+      )}
+      <Table dataSource={items} columns={columns as any} rowKey={(r) => r.eventId ?? `${r.transactionId}/${r.utcTime}/${r.eventType ?? ''}`} size="small" loading={query.isLoading}
+        pagination={{ pageSize: 10, showTotal: (total) => (total === 1 ? '1 event' : `${total} events`) }} />
+      {query.hasNextPage && (
+        <Button onClick={() => query.fetchNextPage()} loading={query.isFetchingNextPage}>Load more</Button>
+      )}
     </Modal>
   );
 };

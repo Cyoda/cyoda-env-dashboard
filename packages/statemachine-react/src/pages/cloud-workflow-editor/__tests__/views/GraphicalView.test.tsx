@@ -1,9 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { App } from 'antd';
-import { createWorkflowEditorStore } from '../../workflowEditorStore';
-import { WorkflowEditorStoreContext } from '../../storeContext';
 import type { WorkflowDoc } from '../../../../gateways';
 
 // Capture the props passed to GraphicalStateMachine via a vi.mock stub.
@@ -23,13 +21,9 @@ const doc: WorkflowDoc = {
 };
 
 function renderIt() {
-  const store = createWorkflowEditorStore();
-  store.getState().hydrate(doc);
   return render(
     <App>
-      <WorkflowEditorStoreContext.Provider value={store}>
-        <GraphicalView modelRef={{ entityName: 'X', modelVersion: 1 }} workflowName="wf" />
-      </WorkflowEditorStoreContext.Provider>
+      <GraphicalView doc={doc} modelRef={{ entityName: 'X', modelVersion: 1 }} workflowName="wf" />
     </App>
   );
 }
@@ -56,7 +50,7 @@ describe('GraphicalView', () => {
     renderIt();
     expect(captured.props.positionsMap).toEqual({ 'state:draft': { x: 10, y: 20 } });
 
-    captured.props.onUpdatePositionsMap({ 'state:draft': { x: 100, y: 200 } });
+    act(() => captured.props.onUpdatePositionsMap({ 'state:draft': { x: 100, y: 200 } }));
     expect(JSON.parse(window.localStorage.getItem('cyoda.cloud-workflow-editor.positions:X/1/wf')!))
       .toEqual({ 'state:draft': { x: 100, y: 200 } });
   });

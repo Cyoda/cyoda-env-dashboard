@@ -17,16 +17,19 @@ import { WorkflowSettingsForm } from './nodes/WorkflowSettingsForm';
 import { TabularView } from './views/TabularView';
 import { GraphicalView } from './views/GraphicalView';
 import { ConfigView } from './views/ConfigView';
-import { CYODA_GO_WORKFLOW_SCHEMA_VERSION } from '../../components/cloud-workflows/conditionCatalog';
+import { WorkflowReadOnly } from './WorkflowReadOnly';
 
-// cyoda-go rejects schema version "1.0" at import (it accepts 1.1–1.4).
 const scaffold = (): WorkflowDoc => ({
-  version: HelperFeatureFlags.isCyodaGo() ? CYODA_GO_WORKFLOW_SCHEMA_VERSION : '1.0',
+  version: '1.0',
   name: '', initialState: 'draft',
   states: { draft: { transitions: [] } }, active: true,
 });
 
-export const WorkflowEditorCloud: React.FC = () => {
+/** On cyoda-go a workflow is shown read-only; on the other platform it is edited here. */
+export const WorkflowEditorCloud: React.FC = () =>
+  HelperFeatureFlags.isCyodaGo() ? <WorkflowReadOnly /> : <WorkflowEditor />;
+
+const WorkflowEditor: React.FC = () => {
   const params = useParams<{ entityName: string; modelVersion: string; workflowName?: string }>();
   const store = useMemo(() => createWorkflowEditorStore(), []);
 
@@ -66,6 +69,7 @@ export const WorkflowEditorCloud: React.FC = () => {
 type ViewMode = 'tabular' | 'graphical' | 'config';
 
 const PageBody: React.FC<{ isNew: boolean; entityName: string; modelVersion: number; workflowName: string }> = ({ isNew, entityName, modelVersion, workflowName }) => {
+  const current = useWorkflowEditorStore((s) => s.current);
   const isDirty = useWorkflowEditorStore((s) => s.pristine !== null && s.current !== s.pristine);
   const ready = useWorkflowEditorStore((s) => s.pristine !== null);
   const [view, setView] = useState<ViewMode>('tabular');
@@ -90,8 +94,8 @@ const PageBody: React.FC<{ isNew: boolean; entityName: string; modelVersion: num
             ]}
           />
           {view === 'tabular'   && <TabularView />}
-          {view === 'graphical' && <GraphicalView modelRef={{ entityName, modelVersion }} workflowName={workflowName} />}
-          {view === 'config'    && <ConfigView />}
+          {view === 'graphical' && current && <GraphicalView doc={current} modelRef={{ entityName, modelVersion }} workflowName={workflowName} />}
+          {view === 'config'    && current && <ConfigView doc={current} />}
         </Space>
       </div>
       <SaveBar isNew={isNew} entityName={entityName} modelVersion={modelVersion} />
@@ -113,7 +117,7 @@ const SaveBar: React.FC<{ isNew: boolean; entityName: string; modelVersion: numb
     if (!current) return;
     setSaving(true);
     try {
-      const issues = validateWorkflowDoc(current, { cyodaGo: HelperFeatureFlags.isCyodaGo() });
+      const issues = validateWorkflowDoc(current);
       if (issues.length > 0) {
         store.getState().setErrors(issues);
         const more = issues.length > 1 ? ` (+${issues.length - 1} more)` : '';

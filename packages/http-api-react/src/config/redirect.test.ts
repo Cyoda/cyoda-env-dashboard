@@ -1,39 +1,42 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import {
-  redirectToLogin,
-  suppressLoginRedirect,
-  resumeLoginRedirect,
-  isLoginRedirectSuppressed,
-} from './redirect';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+
+// A fresh module per test: the suppression flag has no way back, by design.
+async function load() {
+  vi.resetModules();
+  return import('./redirect');
+}
 
 describe('redirectToLogin', () => {
   const originalLocation = window.location;
 
   beforeEach(() => {
-    resumeLoginRedirect();
-    Object.defineProperty(window, 'location', { value: { href: '/workflows' }, writable: true });
+    Object.defineProperty(window, 'location', {
+      value: { href: '/workflows?tab=2', pathname: '/workflows', search: '?tab=2' },
+      writable: true,
+    });
   });
 
   afterEach(() => {
     Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
   });
 
-  it('navigates to /login, with the reason when given', () => {
+  it('navigates to /login with the present path and query as returnTo', async () => {
+    const { redirectToLogin } = await load();
     redirectToLogin();
-    expect(window.location.href).toBe('/login');
-    redirectToLogin('expired');
-    expect(window.location.href).toBe('/login?reason=expired');
+    expect(window.location.href).toBe('/login?returnTo=%2Fworkflows%3Ftab%3D2');
   });
 
-  it('does nothing while suppressed, and navigates again once resumed', () => {
+  it('adds the reason when given', async () => {
+    const { redirectToLogin } = await load();
+    redirectToLogin('expired');
+    expect(window.location.href).toBe('/login?reason=expired&returnTo=%2Fworkflows%3Ftab%3D2');
+  });
+
+  it('does nothing once suppressed', async () => {
+    const { redirectToLogin, suppressLoginRedirect, isLoginRedirectSuppressed } = await load();
     suppressLoginRedirect();
     expect(isLoginRedirectSuppressed()).toBe(true);
     redirectToLogin('expired');
-    expect(window.location.href).toBe('/workflows');
-
-    resumeLoginRedirect();
-    expect(isLoginRedirectSuppressed()).toBe(false);
-    redirectToLogin('expired');
-    expect(window.location.href).toBe('/login?reason=expired');
+    expect(window.location.href).toBe('/workflows?tab=2');
   });
 });

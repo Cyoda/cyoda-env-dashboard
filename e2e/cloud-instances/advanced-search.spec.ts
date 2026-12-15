@@ -1,12 +1,25 @@
-import { test, expect } from '../fixtures/auth';
+import { test, expect } from '../fixtures/testModel';
 
-test('Advanced Search drawer accepts JSON and replaces table', async ({ page }) => {
-  await page.goto('/instances?entityName=DatasetExport&modelVersion=1');
-  await page.getByRole('button', { name: /^Advanced$/ }).click();
-  // Replace template with a minimal valid criterion
-  const textarea = page.getByRole('textbox').last();
-  await textarea.fill('{"type":"group","operator":"AND","conditions":[]}');
-  await page.getByRole('button', { name: /^Search$/ }).click();
-  // After Search the drawer closes; the table re-renders. Assertion: at least the heading is still there.
-  await expect(page.getByRole('heading', { name: /Instances/ })).toBeVisible();
+test('Advanced Search drawer accepts JSON and replaces table', async ({ page, order }) => {
+  await page.goto(order.list);
+  const rows = page.getByRole('button', { name: 'Open' });
+  // The demo's own order and this test's.
+  await expect(rows.nth(1)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Advanced' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Advanced Search' });
+  await drawer.getByRole('textbox').fill(
+    JSON.stringify({
+      type: 'group',
+      operator: 'AND',
+      conditions: [
+        { type: 'simple', jsonPath: '$.orderNumber', operation: 'EQUALS', value: order.data.orderNumber },
+      ],
+    }),
+  );
+  await drawer.getByRole('button', { name: 'Search' }).click();
+
+  await expect(drawer).toBeHidden();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole('row', { name: new RegExp(order.id) })).toBeVisible();
 });

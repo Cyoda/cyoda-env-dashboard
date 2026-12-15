@@ -20,7 +20,6 @@ export interface WorkflowEditorState {
   setErrors(errors: ValidationIssue[]): void;
 
   updateWorkflowProps(patch: Partial<WorkflowDoc>): void;
-  renameState(oldName: string, newName: string): void;
   addState(name: string): void;
   deleteState(name: string): void;
   addTransition(stateName: string): void;
@@ -56,17 +55,6 @@ export function createWorkflowEditorStore(): WorkflowEditorStore {
         set((s) => {
           if (!s.current) return;
           Object.assign(s.current, patch);
-          s.errors = [];
-        });
-      },
-
-      renameState(oldName, newName) {
-        if (oldName === newName) return;
-        set((s) => {
-          if (!s.current || !(oldName in s.current.states)) return;
-          s.current.states[newName] = s.current.states[oldName];
-          delete s.current.states[oldName];
-          if (s.current.initialState === oldName) s.current.initialState = newName;
           s.errors = [];
         });
       },

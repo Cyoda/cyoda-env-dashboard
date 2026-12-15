@@ -7,7 +7,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { notification, App } from 'antd';
 import { EventSourcePolyfill } from 'event-source-polyfill';
-import { useAuth } from '@cyoda/http-api-react';
+import { useAuth } from '../useAuth';
 import { useTasksStore } from '../stores/tasksStore';
 import type { Task } from '../types';
 

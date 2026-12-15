@@ -71,10 +71,9 @@
   overflow: hidden;
 }
 
-// Mixin for resizable columns (import react-resizable styles)
+// Mixin for resizable columns. ResizableTitle brings the styles of react-resizable:
+// Sass would leave an @import of a .css file to the browser, which can't find it.
 @mixin resizable-columns {
-  @import 'react-resizable/css/styles.css';
-
   :global {
     .ant-table-thead > tr > th {
       position: relative !important;

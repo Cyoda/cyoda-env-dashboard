@@ -1,40 +1,69 @@
-import { HelperStorage } from '@cyoda/http-api-react';
+import { suppressLoginRedirect } from '@cyoda/http-api-react';
+import { queryClient } from '../queryClient';
 
-export type AuthType = 'standard' | 'oidc';
-
-/** Shape of the `cyoda_auth` storage entry. 'auth0' only appears in stale sessions. */
-export interface AuthData {
-  token: string;
-  refreshToken?: string;
-  user: string;
-  userId?: string;
-  legalEntityId?: string;
-  type?: AuthType | 'auth0';
+export interface SessionInfo {
+  environmentName: string;
+  provider: { displayName: string };
+  /** The session may exist but can't be confirmed at the moment (an outage); there is no person then. */
+  status?: 'unconfirmed';
+  person?: { id: string; displayName: string };
 }
 
-const helperStorage = new HelperStorage();
+export const SESSION_QUERY_KEY = ['auth', 'session'] as const;
+
+/** Never answers 401: a signed-out person is a session without `person` or `status`. */
+export async function fetchSession(): Promise<SessionInfo> {
+  const response = await fetch('/auth/session', {
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    throw new Error(`The dashboard answered ${response.status}`);
+  }
+  return (await response.json()) as SessionInfo;
+}
 
 /**
- * True when a usable session is stored. A stale Auth0 session (from before the
- * OIDC migration) is removed and counts as logged out.
+ * Accepts only a local path: one leading "/", then no second "/" or "\"
+ * (browsers read both as a host) and no control characters (browsers drop
+ * tabs and newlines, so "/\t/host" would become "//host").
  */
-export function isValidSession(): boolean {
-  const auth = helperStorage.get<AuthData>('auth');
-  if (!auth?.token) {
-    return false;
+export function safeReturnTo(value: string | null | undefined): string | undefined {
+  if (!value || !/^\/(?![/\\])[^\\]*$/.test(value)) {
+    return undefined;
   }
-  if (auth.type === 'auth0') {
-    helperStorage.remove('auth');
-    return false;
-  }
-  return auth.type === undefined || auth.type === 'standard' || auth.type === 'oidc';
+  const hasControlCharacter = [...value].some((char) => char.charCodeAt(0) < 0x20 || char.charCodeAt(0) === 0x7f);
+  return hasControlCharacter ? undefined : value;
 }
 
-const LEGACY_AUTH0_PREFIX = '@@auth0spajs@@';
+export function startLogin(returnTo?: string, fresh = false): void {
+  const params = new URLSearchParams();
+  if (returnTo) params.set('returnTo', returnTo);
+  if (fresh) params.set('fresh', '1');
+  const query = params.toString();
+  window.location.assign(`/auth/login${query ? `?${query}` : ''}`);
+}
 
-/** Removes the old @auth0/auth0-react cache, which holds refresh tokens. */
-export function purgeLegacyAuth0Cache(storage: Storage = window.localStorage): void {
-  Object.keys(storage)
-    .filter((key) => key.startsWith(LEGACY_AUTH0_PREFIX))
-    .forEach((key) => storage.removeItem(key));
+/**
+ * Ends the session at the backend, then goes where it says (the provider's
+ * end-session page, or /login). Rejects when the backend did not confirm, so
+ * the caller must not clear anything locally in that case.
+ */
+export async function logout(): Promise<void> {
+  const response = await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  if (!response.ok) {
+    throw new Error(`The dashboard answered ${response.status}`);
+  }
+  // The session has ended: an answer without a usable address still leads to /login.
+  let endSessionUrl = '/login';
+  try {
+    const body = (await response.json()) as { endSessionUrl?: unknown } | null;
+    if (typeof body?.endSessionUrl === 'string' && body.endSessionUrl !== '') endSessionUrl = body.endSessionUrl;
+  } catch {
+    // keep /login
+  }
+  queryClient.removeQueries({ queryKey: SESSION_QUERY_KEY });
+  // A stray 401 from a call still in flight must not override this navigation.
+  suppressLoginRedirect();
+  window.location.assign(endSessionUrl);
 }

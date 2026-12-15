@@ -1,14 +1,17 @@
-import { test, expect } from '../fixtures/auth';
+import { test, expect } from '../fixtures/testModel';
+import { openOrder } from './open';
 
-test('detail page renders all 5 tabs and switches between them', async ({ page }) => {
-  await page.goto('/instances?entityName=DatasetExport&modelVersion=1');
-  await page.getByRole('button', { name: /^Open$/ }).first().click();
-  for (const tab of ['Details', 'Workflow', 'Audit', 'Data Lineage', 'JSON']) {
-    await expect(page.getByRole('tab', { name: tab })).toBeVisible();
+test('detail page renders all tabs and switches between them', async ({ page, order }) => {
+  await openOrder(page, order);
+  await expect(page.getByRole('tab')).toHaveText(['Details', 'Workflow', 'Audit', 'Data Lineage']);
+  const content = {
+    Details: page.getByText('Standard fields'),
+    Workflow: page.getByRole('button', { name: 'Reset positions' }),
+    Audit: page.getByRole('cell', { name: 'CREATE' }),
+    'Data Lineage': page.getByRole('button', { name: 'Compare' }),
+  };
+  for (const [tab, shown] of Object.entries(content)) {
+    await page.getByRole('tab', { name: tab }).click();
+    await expect(shown).toBeVisible();
   }
-  // Spot-check that switching tabs renders different content
-  await page.getByRole('tab', { name: 'Audit' }).click();
-  await expect(page.getByRole('columnheader', { name: /Transaction ID/i })).toBeVisible();
-  await page.getByRole('tab', { name: 'JSON' }).click();
-  await expect(page.locator('pre')).toBeVisible();
 });

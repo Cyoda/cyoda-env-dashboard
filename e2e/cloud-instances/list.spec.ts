@@ -1,10 +1,19 @@
-import { test, expect } from '../fixtures/auth';
+import { test, expect } from '../fixtures/testModel';
+import { openOrder } from './open';
 
-test('list → row Open → detail URL', async ({ page }) => {
-  await page.goto('/instances?entityName=DatasetExport&modelVersion=1');
-  // Wait for at least one row.
-  const firstOpen = page.getByRole('button', { name: /^Open$/ }).first();
-  await firstOpen.waitFor({ state: 'visible' });
-  await firstOpen.click();
-  await expect(page).toHaveURL(/\/instances\/[^?]+\?entityName=DatasetExport&modelVersion=1/);
+test('list → row Open → detail URL', async ({ page, order }) => {
+  await openOrder(page, order);
+  await expect(page).toHaveURL(`/instances/${order.id}?entityName=DemoOrder&modelVersion=1`);
+  await expect(page.getByText(`ID: ${order.id}`)).toBeVisible();
+});
+
+test('Search by id leaves only that row', async ({ page, order }) => {
+  await page.goto(order.list);
+  const rows = page.getByRole('button', { name: 'Open' });
+  // The demo's own order and this test's.
+  await expect(rows.nth(1)).toBeVisible();
+  await page.getByPlaceholder('Search by id').fill(order.id);
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole('row', { name: new RegExp(order.id) })).toBeVisible();
 });

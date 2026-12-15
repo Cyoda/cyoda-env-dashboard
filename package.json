@@ -4,7 +4,7 @@
   "private": true,
   "description": "Cyoda SaaS Platform - React-based monorepo",
   "author": "Cyoda",
-  "license": "PRIVATE",
+  "license": "Apache-2.0",
   "packageManager": "pnpm@9.15.4",
   "scripts": {
     "dev": "pnpm --filter @cyoda/saas-app dev",

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from 'antd';
@@ -177,5 +177,22 @@ describe('WorkflowsTable', () => {
     // brittle to that concatenation detail.
     const deactivateBtn = screen.getByRole('button', { name: /Deactivate$/ });
     expect(deactivateBtn).toBeDisabled();
+  });
+});
+
+describe('WorkflowsTable on cyoda-go', () => {
+  beforeEach(() => vi.stubEnv('VITE_FEATURE_FLAG_IS_CYODA_GO', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('offers no Delete: an inactive copy does no harm, and a deployment cleans up', () => {
+    renderWithApp(<WorkflowsTable {...baseProps} />);
+    expect(screen.queryByRole('button', { name: /^Delete$/ })).not.toBeInTheDocument();
+  });
+
+  it('lets the only active workflow be deactivated, for the check to refuse with its reason', async () => {
+    const onDeactivate = vi.fn();
+    renderWithApp(<WorkflowsTable {...baseProps} workflows={sampleSummaries.slice(0, 1)} onDeactivate={onDeactivate} />);
+    await userEvent.click(screen.getByRole('button', { name: /^Deactivate$/ }));
+    expect(onDeactivate).toHaveBeenCalledWith('Premium');
   });
 });

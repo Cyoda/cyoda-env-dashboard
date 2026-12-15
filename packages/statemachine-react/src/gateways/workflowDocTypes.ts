@@ -15,8 +15,8 @@ export interface ModelRef {
 /** Import mode for the workflow/import endpoint. */
 export type WorkflowImportMode = 'REPLACE' | 'ACTIVATE' | 'MERGE';
 
-/** Execution mode of an externalized processor. */
-export type ProcessorExecutionMode = 'SYNC' | 'ASYNC_SAME_TX' | 'ASYNC_NEW_TX';
+/** Execution mode of an externalized processor. COMMIT_BEFORE_DISPATCH is cyoda-go's. */
+export type ProcessorExecutionMode = 'SYNC' | 'ASYNC_SAME_TX' | 'ASYNC_NEW_TX' | 'COMMIT_BEFORE_DISPATCH';
 
 /**
  * QueryCondition is the cloud's polymorphic condition tree (simple / group / function).
@@ -32,6 +32,8 @@ export interface ExternalizedFunctionConfig {
   responseTimeoutMs?: number;
   retryPolicy?: string;
   context?: string;
+  /** cyoda-go 0.9: the processor may run more than once for one callout. */
+  idempotent?: boolean;
   [key: string]: unknown;
 }
 
@@ -49,11 +51,16 @@ export interface ScheduledTransitionConfig {
   transition: string;
 }
 
-/** Polymorphic processor definition (externalized or scheduled). */
+/**
+ * Polymorphic processor definition (externalized or scheduled). cyoda-go
+ * knows "externalized" only; it schedules a transition instead.
+ */
 export interface ProcessorDefinition {
   type: 'externalized' | 'scheduled';
   name: string;
   executionMode?: ProcessorExecutionMode;
+  /** cyoda-go, with COMMIT_BEFORE_DISPATCH only. */
+  startNewTxOnDispatch?: boolean;
   config?: ExternalizedProcessorConfig | ScheduledTransitionConfig;
 }
 
@@ -65,6 +72,8 @@ export interface TransitionDefinition {
   disabled?: boolean;
   processors?: ProcessorDefinition[];
   criterion?: QueryCondition;
+  /** cyoda-go: the transition fires by itself, at a time this sets. */
+  schedule?: Record<string, unknown>;
 }
 
 /** Definition of a workflow state. */
@@ -113,4 +122,6 @@ export interface WorkflowExportResponse {
 export interface WorkflowImportRequest {
   workflows: WorkflowDoc[];
   importMode?: WorkflowImportMode;
+  /** cyoda-go: skip the check for cycles of automatic transitions. */
+  allowCycles?: boolean;
 }

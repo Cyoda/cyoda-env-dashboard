@@ -8,7 +8,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { useQueryClient } from '@tanstack/react-query';
 import { QueryProvider } from '@cyoda/http-api-react';
 import { BaseLayout, LoginLayout, ErrorHandler, TasksNotifications, ErrorHandlerProvider } from '@cyoda/ui-lib-react';
-import { useAuth } from '@cyoda/http-api-react';
+import { useAuth } from './useAuth';
 import { useTasksStore } from './stores/tasksStore';
 import { routes } from './routes';
 import { ErrorBoundary } from '@cyoda/ui-lib-react';

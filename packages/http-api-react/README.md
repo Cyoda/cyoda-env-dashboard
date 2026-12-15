@@ -1,27 +1,35 @@
 # @cyoda/http-api-react
 
-React hooks and utilities for Cyoda HTTP API operations.
+The HTTP client, React Query hooks, stores and helpers that the dashboard's
+pages share.
 
-## Features
+## How requests are sent in the dashboard
 
-- 🎣 **React Hooks** - Custom hooks for all API operations
-- 🔄 **React Query Integration** - Built-in caching, refetching, and state management
-- 🔐 **Authentication** - Complete auth flow with token management
-- 📊 **Reports** - Comprehensive report operations
-- 🗂️ **Entities** - Full CRUD operations for entities
-- ⚙️ **Configuration** - System configuration and management
-- 🛡️ **Type Safety** - Full TypeScript support
-- ✅ **Tested** - Comprehensive test coverage
+- The axios instances in `src/config/axios.ts` send every call to `/api` on the
+  dashboard's own origin. The browser holds only an `HttpOnly` session cookie;
+  the dashboard's backend adds the person's cyoda token and passes the call on
+  to cyoda-go if it is on its allow-list.
+- No request carries an `Authorization` header, and nothing here stores a
+  token.
+- A 401 leads to the login page, once, however many calls fail together. 502
+  and 503 mean that the backend cannot reach cyoda-go or the provider; they are
+  shown as errors and do not end the session.
+- Sign-in and logout belong to the backend (`/auth/*`); the app calls them from
+  `apps/saas-app/src/auth/`.
+
+Many hooks and API functions below call the older Java platform (reports,
+`/platform-api`, `/platform-processing`). The dashboard on this branch does not
+route the screens that use them; see
+[docs/feature-matrix.md](../../docs/feature-matrix.md).
 
 ## Installation
 
-```bash
-npm install @cyoda/http-api-react
-```
+It is a package of this repository's pnpm workspace; `pnpm install` at the
+repository root links it into the app.
 
 ## Quick Start
 
-### 1. Wrap your app with QueryProvider
+### Wrap your app with QueryProvider
 
 ```tsx
 import { QueryProvider } from '@cyoda/http-api-react';
@@ -35,105 +43,7 @@ function App() {
 }
 ```
 
-### 2. Use hooks in your components
-
-```tsx
-import { useAuth, useReportHistory } from '@cyoda/http-api-react';
-
-function MyComponent() {
-  const { login, isAuthenticated, user } = useAuth();
-  const { data: reports, isLoading } = useReportHistory({
-    params: { size: 10 }
-  });
-
-  const handleLogin = () => {
-    login({ username: 'user@example.com', password: 'password' });
-  };
-
-  if (!isAuthenticated) {
-    return <button onClick={handleLogin}>Login</button>;
-  }
-
-  if (isLoading) return <div>Loading...</div>;
-
-  return (
-    <div>
-      <h1>Welcome {user?.username}</h1>
-      <ul>
-        {reports?._embedded?.itemHistories?.map(report => (
-          <li key={report.reportHistoryFields.id}>
-            {report.reportHistoryFields.configName}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-```
-
 ## API Reference
-
-### Authentication Hooks
-
-#### `useAuth()`
-
-Main authentication hook with complete auth functionality.
-
-```tsx
-const {
-  // State
-  isAuthenticated,
-  user,
-  permissions,
-  isLoadingUser,
-  
-  // Actions
-  login,
-  logout,
-  changePassword,
-  
-  // Helpers
-  hasPermission,
-  getToken,
-} = useAuth();
-```
-
-**Example:**
-
-```tsx
-function LoginForm() {
-  const { login, isLoggingIn, loginError } = useAuth();
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    login({ 
-      username: e.target.username.value, 
-      password: e.target.password.value 
-    });
-  };
-
-  return (
-    <form onSubmit={handleSubmit}>
-      <input name="username" />
-      <input name="password" type="password" />
-      <button disabled={isLoggingIn}>Login</button>
-      {loginError && <div>Error: {loginError.message}</div>}
-    </form>
-  );
-}
-```
-
-#### `usePermission(permission: string)`
-
-Check if user has a specific permission.
-
-```tsx
-const { hasPermission, isLoading } = usePermission('admin.users.write');
-
-if (hasPermission) {
-  return <AdminPanel />;
-}
-```
 
 ### Report Hooks
 
@@ -371,17 +281,6 @@ const response = await getReportStatus('report-123');
 console.log(response.data);
 ```
 
-## Environment Variables
-
-Configure API endpoints via environment variables:
-
-```env
-VITE_APP_API_BASE=https://api.example.com
-VITE_APP_API_BASE_PROCESSING=https://processing.example.com
-VITE_APP_GRAFANA_API_URL=https://grafana.example.com
-VITE_APP_AI_BASE=https://ai.example.com
-```
-
 ## TypeScript Support
 
 Full TypeScript support with comprehensive type definitions:
@@ -399,13 +298,13 @@ const reports: ReportHistory = await getHistory({ params: {} });
 
 ## Testing
 
-The package includes comprehensive tests. Run them with:
+From the repository root:
 
 ```bash
-npm test
+pnpm vitest run packages/http-api-react/src
 ```
 
 ## License
 
-Proprietary - Cyoda
+Apache License 2.0. See the repository's [LICENSE](../../LICENSE).
 

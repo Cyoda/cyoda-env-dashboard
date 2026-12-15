@@ -9,27 +9,36 @@
  * and deep links work.
  *
  * Row actions dispatch through the gateway-backed React Query hooks:
- *   - Edit       → navigate to the cloud editor route (placeholder until sub-branch 4)
+ *   - Edit       → navigate to the cloud editor route (on cyoda-go: Open, read-only)
  *   - Duplicate  → NameInputDialog → useCopyWorkflow
  *   - Rename     → NameInputDialog (initial = source name) → useRenameWorkflow
  *   - Deactivate → useUpdateWorkflow with active: false
  *   - Activate   → useUpdateWorkflow with active: true
  *   - Delete     → DeleteWorkflowDialog → useDeleteWorkflow
+ *
+ * On cyoda-go each action is checked first and written as one import (spec
+ * 13a, ActionCheck); Import adds a workflow file; there is no Delete.
  */
 
 import React, { useState } from 'react';
-import { Space, Typography, Button, App as AntApp } from 'antd';
+import { Space, Typography, Button, Modal, App as AntApp } from 'antd';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { HelperFeatureFlags } from '@cyoda/http-api-react';
 import { ModelPicker } from '../components/cloud-workflows/ModelPicker';
 import { WorkflowsTable } from '../components/cloud-workflows/WorkflowsTable';
 import { NameInputDialog } from '../components/cloud-workflows/NameInputDialog';
 import { DeleteWorkflowDialog } from '../components/cloud-workflows/DeleteWorkflowDialog';
+import { ActionCheck } from '../components/cloud-workflows/ActionCheck';
+import { ImportWorkflowDialog } from '../components/cloud-workflows/ImportWorkflowDialog';
+import type { WorkflowAction } from '../components/cloud-workflows/actions/check';
 import {
   useWorkflowsList,
   useCopyWorkflow,
   useRenameWorkflow,
   useUpdateWorkflow,
   useDeleteWorkflow,
+  statemachineKeys,
 } from '../hooks/useStatemachine';
 import { getWorkflowGateway } from '../gateways';
 import type { ModelRef } from '../gateways';
@@ -49,7 +58,23 @@ type DialogState =
   | { kind: 'none' }
   | { kind: 'duplicate'; sourceName: string }
   | { kind: 'rename'; oldName: string }
-  | { kind: 'delete'; targetName: string };
+  | { kind: 'delete'; targetName: string }
+  | { kind: 'check'; action: WorkflowAction; title: string; goLabel: string; done: string }
+  | { kind: 'import' };
+
+/** cyoda-go: the dialog of a checked action on the list. */
+function checked(action: Exclude<WorkflowAction, { kind: 'import' }>): DialogState {
+  switch (action.kind) {
+    case 'activate':
+      return { kind: 'check', action, title: `Activate workflow "${action.name}"`, goLabel: `Activate "${action.name}"`, done: `Activated "${action.name}"` };
+    case 'deactivate':
+      return { kind: 'check', action, title: `Deactivate workflow "${action.name}"`, goLabel: `Deactivate "${action.name}"`, done: `Deactivated "${action.name}"` };
+    case 'copy':
+      return { kind: 'check', action, title: `Copy workflow "${action.name}"`, goLabel: `Copy to "${action.newName}"`, done: `Copied "${action.name}" to "${action.newName}"` };
+    case 'rename':
+      return { kind: 'check', action, title: `Rename workflow "${action.name}"`, goLabel: `Rename to "${action.newName}"`, done: `Renamed "${action.name}" to "${action.newName}"` };
+  }
+}
 
 export const WorkflowsCloud: React.FC = () => {
   const navigate = useNavigate();
@@ -70,6 +95,8 @@ export const WorkflowsCloud: React.FC = () => {
   };
 
   const { message } = AntApp.useApp();
+  const queryClient = useQueryClient();
+  const go = HelperFeatureFlags.isCyodaGo();
   const workflowsQuery = useWorkflowsList(modelRef);
   const workflows = workflowsQuery.data ?? [];
 
@@ -89,6 +116,7 @@ export const WorkflowsCloud: React.FC = () => {
   // preventing a double-click from overlapping load+save round-trips.
   const handleActiveToggle = async (name: string, active: boolean) => {
     if (!modelRef) return;
+    if (go) return setDialog(checked({ kind: active ? 'activate' : 'deactivate', name }));
     setPendingActiveNames((prev) => {
       const next = new Set(prev);
       next.add(name);
@@ -117,6 +145,7 @@ export const WorkflowsCloud: React.FC = () => {
 
   const handleDuplicateConfirm = async (newName: string) => {
     if (dialog.kind !== 'duplicate' || !modelRef) return;
+    if (go) return setDialog(checked({ kind: 'copy', name: dialog.sourceName, newName }));
     try {
       await copyMutation.mutateAsync({
         modelRef,
@@ -132,6 +161,10 @@ export const WorkflowsCloud: React.FC = () => {
 
   const handleRenameConfirm = async (newName: string) => {
     if (dialog.kind !== 'rename' || !modelRef) return;
+    if (go) {
+      if (newName === dialog.oldName) return closeDialog();
+      return setDialog(checked({ kind: 'rename', name: dialog.oldName, newName }));
+    }
     try {
       await renameMutation.mutateAsync({
         modelRef,
@@ -156,6 +189,13 @@ export const WorkflowsCloud: React.FC = () => {
     }
   };
 
+  /** cyoda-go: after a checked action or an import was written. */
+  const written = (done: string) => {
+    queryClient.invalidateQueries({ queryKey: statemachineKeys.workflows() });
+    message.success(done);
+    closeDialog();
+  };
+
   const existingNames = workflows.map((w) => w.name);
 
   // Snapshot timestamp for the disruptive delete dialog. We use dataUpdatedAt
@@ -177,7 +217,9 @@ export const WorkflowsCloud: React.FC = () => {
           <Paragraph>Select an entity model to view its workflows.</Paragraph>
           <Space>
             <ModelPicker value={modelRef} onChange={setModelRef} />
-            {modelRef && (
+            {/* On cyoda-go workflows are written elsewhere and imported, not made here. */}
+            {go && <Button type="primary" onClick={() => setDialog({ kind: 'import' })}>Import workflow</Button>}
+            {modelRef && !go && (
               <Button
                 type="primary"
                 onClick={() =>
@@ -227,6 +269,30 @@ export const WorkflowsCloud: React.FC = () => {
           initialValue={dialog.oldName}
           confirmLoading={renameMutation.isPending}
           onSubmit={handleRenameConfirm}
+          onCancel={closeDialog}
+        />
+      )}
+
+      {dialog.kind === 'check' && modelRef && (
+        <Modal title={dialog.title} open onCancel={closeDialog} footer={null} width={640} destroyOnHidden>
+          <ActionCheck
+            modelRef={modelRef}
+            action={dialog.action}
+            goLabel={dialog.goLabel}
+            onDone={() => written(dialog.done)}
+            onCancel={closeDialog}
+          />
+        </Modal>
+      )}
+
+      {dialog.kind === 'import' && (
+        <ImportWorkflowDialog
+          open
+          initialModel={modelRef}
+          onDone={(model, name) => {
+            setModelRef(model);
+            written(`Imported "${name}" into ${model.entityName}.${model.modelVersion}`);
+          }}
           onCancel={closeDialog}
         />
       )}

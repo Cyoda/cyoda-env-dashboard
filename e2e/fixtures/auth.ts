@@ -1,34 +1,27 @@
-import { test as base, type Page } from '@playwright/test';
-import * as fs from 'fs';
-import * as path from 'path';
-import * as os from 'os';
+import { test as base, type BrowserContextOptions } from '@playwright/test';
+import { readFixture, testProvider } from '../dashboard/providers';
 
-const STATE_DIR = path.join(os.tmpdir(), 'cyoda-e2e-auth');
-const STATE_FILE = path.join(STATE_DIR, 'auth.json');
+type StorageState = Exclude<BrowserContextOptions['storageState'], string | undefined>;
 
-async function performLogin(page: Page) {
-  const user = process.env.TEST_ENV_USER;
-  const secret = process.env.TEST_ENV_SECRET;
-  if (!user || !secret) throw new Error('TEST_ENV_USER and TEST_ENV_SECRET must be set');
-  await page.goto('/login');
-  await page.getByRole('textbox', { name: /Username/i }).fill(user);
-  await page.getByRole('textbox', { name: /Password/i }).fill(secret);
-  await page.getByRole('button', { name: /Log in/i }).click();
-  await page.waitForURL((u) => !u.pathname.includes('/login'));
-}
-
-export const test = base.extend({
-  storageState: async ({ browser }, use) => {
-    if (!fs.existsSync(STATE_FILE)) {
-      fs.mkdirSync(STATE_DIR, { recursive: true });
-      const ctx = await browser.newContext();
-      const page = await ctx.newPage();
-      await performLogin(page);
-      await ctx.storageState({ path: STATE_FILE });
-      await ctx.close();
-    }
-    await use(STATE_FILE);
-  },
+/** Every test starts signed in as ada, who signs in once for all of them. */
+export const test = base.extend<object, { signedIn: StorageState }>({
+  signedIn: [
+    async ({ browser }, use) => {
+      const fixture = readFixture();
+      const context = await browser.newContext({ baseURL: 'http://localhost:5180' });
+      const page = await context.newPage();
+      await page.goto('/');
+      await page.getByRole('button', { name: /^Login with / }).click();
+      await testProvider(fixture).signIn(page, 'ada', fixture.users.ada.password);
+      await page.getByRole('heading', { name: 'Workflows' }).waitFor();
+      // Kept in memory: it holds a session.
+      const state = await context.storageState();
+      await context.close();
+      await use(state);
+    },
+    { scope: 'worker' },
+  ],
+  storageState: ({ signedIn }, use) => use(signedIn),
 });
 
 export { expect } from '@playwright/test';

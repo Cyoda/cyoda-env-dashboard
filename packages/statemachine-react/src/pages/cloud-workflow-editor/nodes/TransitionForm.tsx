@@ -1,5 +1,5 @@
 import React, { useContext, useState } from 'react';
-import { App, Button, Collapse, Form, Input, Modal, Select, Space, Switch, Typography } from 'antd';
+import { Button, Collapse, Form, Input, Modal, Select, Space, Switch, Typography } from 'antd';
 import { useShallow } from 'zustand/react/shallow';
 import { WorkflowEditorStoreContext, useWorkflowEditorStore } from '../storeContext';
 import { ProcessorRow } from './ProcessorRow';

@@ -19,10 +19,6 @@
       "import": "./src/api/entities.ts",
       "types": "./src/api/entities.ts"
     },
-    "./api/auth": {
-      "import": "./src/api/auth.ts",
-      "types": "./src/api/auth.ts"
-    },
     "./api/config": {
       "import": "./src/api/config.ts",
       "types": "./src/api/config.ts"

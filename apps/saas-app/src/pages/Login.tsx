@@ -1,86 +1,45 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Form, Input, Button, Card, App, Divider, Alert } from 'antd';
-import { UserOutlined, LockOutlined } from '@ant-design/icons';
-import { login, HelperStorage, HelperFeatureFlags } from '@cyoda/http-api-react';
-import { isOidcEnabled, getOidcDisplayName, startLogin } from '../auth/oidcClient';
-import { getDefaultRoute } from '../utils/defaultRoute';
+import React, { useState } from 'react';
+import { Navigate, useSearchParams } from 'react-router-dom';
+import { Button, Card, Alert, Spin } from 'antd';
+import { safeReturnTo, startLogin } from '../auth/session';
+import { useSession } from '../auth/useSession';
 import './Login.scss';
 
-const helperStorage = new HelperStorage();
-
 const REASON_NOTICES: Record<string, { type: 'info' | 'warning'; text: string }> = {
-  expired: { type: 'info', text: 'Your session expired. Please log in again.' },
-  rejected: {
+  'not-authorized': {
     type: 'warning',
-    text: 'The server rejected your credentials. Please log in again.',
+    text: "You're signed in, but you don't have access to this dashboard.",
   },
-  // When OIDC is the only way in, the likely cause is backend trust configuration.
-  rejectedOidc: {
+  'provider-unavailable': {
     type: 'warning',
-    text: 'The server rejected your credentials. If this persists, check that the backend trusts this identity provider.',
+    text: "The sign-in service can't be reached. Try again in a few minutes.",
   },
+  'sign-in-failed': { type: 'warning', text: "Sign-in didn't complete. Please try again." },
+  expired: { type: 'info', text: 'Your session has ended. Please sign in again.' },
 };
 
-interface LoginFormValues {
-  username: string;
-  password: string;
-}
-
 const Login: React.FC = () => {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [loading, setLoading] = useState(false);
-  const [oidcLoading, setOidcLoading] = useState(false);
-  const { message } = App.useApp();
+  const [starting, setStarting] = useState(false);
+  // The session may have ended since it was cached, so ask again on opening.
+  const { session, isLoading, isError, refetch } = useSession({ fresh: true });
 
-  const showPasswordForm = !HelperFeatureFlags.isCyodaGo();
-  const showOidc = isOidcEnabled();
-  const displayName = getOidcDisplayName();
   const reason = searchParams.get('reason') ?? '';
-  const notice = REASON_NOTICES[reason === 'rejected' && showOidc && !showPasswordForm ? 'rejectedOidc' : reason];
+  const notice = Object.prototype.hasOwnProperty.call(REASON_NOTICES, reason) ? REASON_NOTICES[reason] : undefined;
+  const returnTo = safeReturnTo(searchParams.get('returnTo'));
 
-  // A back-forward-cache restore after starting the redirect must not leave the button spinning.
-  useEffect(() => {
-    const reset = () => setOidcLoading(false);
-    window.addEventListener('pageshow', reset);
-    return () => window.removeEventListener('pageshow', reset);
-  }, []);
+  if (!isLoading && session?.person) {
+    return <Navigate to={returnTo ?? '/workflows'} replace />;
+  }
 
-  // Standard username/password login
-  const onFinish = async (values: LoginFormValues) => {
-    setLoading(true);
-    try {
-      const response = await login(values.username, values.password);
-      const authData = response.data;
+  // A refused person is still signed in at the provider, so the same button
+  // would be refused again; ask the provider for a new sign-in instead.
+  const asSomeoneElse = reason === 'not-authorized';
 
-      helperStorage.set('auth', {
-        token: authData.token,
-        refreshToken: authData.refreshToken,
-        user: authData.username,
-        userId: authData.userId,
-        legalEntityId: authData.legalEntityId,
-        type: 'standard'
-      });
-
-      navigate(getDefaultRoute());
-    } catch (error: any) {
-      console.error('Login error:', error);
-      const errorMessage = error?.response?.data?.message || 'Login failed. Please check your credentials.';
-      message.error(errorMessage);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleOidcLogin = () => {
-    setOidcLoading(true);
-    startLogin()
-      .catch((err: unknown) => {
-        const reason = err instanceof Error ? err.message : String(err);
-        message.error(`Login with ${displayName} failed: ${reason}`);
-      })
-      .finally(() => setOidcLoading(false));
+  const handleLogin = () => {
+    setStarting(true);
+    if (asSomeoneElse) startLogin(returnTo, true);
+    else startLogin(returnTo);
   };
 
   return (
@@ -97,78 +56,42 @@ const Login: React.FC = () => {
         </div>
 
         <Card className="login-card" variant="borderless">
-          {notice && (
-            <Alert type={notice.type} message={notice.text} showIcon style={{ marginBottom: 24 }} />
+          {isLoading && (
+            <div style={{ textAlign: 'center' }}>
+              <Spin />
+            </div>
           )}
 
-          {!showPasswordForm && !showOidc && (
-            <Alert
-              type="error"
-              showIcon
-              message="No login method is configured"
-              description="This build runs against cyoda-go, which needs OIDC login. Set VITE_APP_OIDC_* (see ENV_FILES_GUIDE.md)."
-            />
+          {!isLoading && isError && (
+            <>
+              <Alert
+                type="error"
+                showIcon
+                message="The dashboard can't be reached."
+                style={{ marginBottom: 24 }}
+              />
+              <Button type="default" size="large" block onClick={refetch}>
+                Try again
+              </Button>
+            </>
           )}
 
-          {showPasswordForm && (
-            <Form
-              name="login"
-              onFinish={onFinish}
-              autoComplete="off"
-              layout="vertical"
-            >
-              <Form.Item
-                name="username"
-                rules={[{ required: true, message: 'Please input your username!' }]}
+          {!isLoading && !isError && session && (
+            <>
+              {notice && (
+                <Alert type={notice.type} message={notice.text} showIcon style={{ marginBottom: 24 }} />
+              )}
+              <p className="login-environment">{session.environmentName}</p>
+              <Button
+                type="default"
+                size="large"
+                block
+                loading={starting}
+                onClick={handleLogin}
               >
-                <Input
-                  prefix={<UserOutlined />}
-                  placeholder="Username"
-                  size="large"
-                />
-              </Form.Item>
-
-              <Form.Item
-                name="password"
-                rules={[{ required: true, message: 'Please input your password!' }]}
-              >
-                <Input.Password
-                  prefix={<LockOutlined />}
-                  placeholder="Password"
-                  size="large"
-                />
-              </Form.Item>
-
-              <Form.Item>
-                <Button
-                  type="primary"
-                  htmlType="submit"
-                  loading={loading}
-                  size="large"
-                  block
-                >
-                  Log in
-                </Button>
-              </Form.Item>
-            </Form>
-          )}
-
-          {showPasswordForm && showOidc && (
-            <Divider style={{ margin: '24px 0' }}>
-              <span style={{ fontSize: '13px' }}>OR</span>
-            </Divider>
-          )}
-
-          {showOidc && (
-            <Button
-              type="default"
-              size="large"
-              block
-              loading={oidcLoading}
-              onClick={handleOidcLogin}
-            >
-              Login with {displayName}
-            </Button>
+                {asSomeoneElse ? 'Sign in as someone else' : `Login with ${session.provider.displayName}`}
+              </Button>
+            </>
           )}
         </Card>
 

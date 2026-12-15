@@ -7,7 +7,6 @@
  */
 import React from 'react';
 import { App, Button, Input, Select, Space, Typography } from 'antd';
-import { HelperFeatureFlags } from '@cyoda/http-api-react';
 import type { QueryCondition } from '../../gateways';
 import {
   CASE_INSENSITIVE_OPS,
@@ -24,8 +23,8 @@ export interface QueryConditionEditorProps {
   onChange: (next: QueryCondition | undefined) => void;
 }
 
-// RANGE_OPS are omitted: BETWEEN needs a [low, high] array operand, which the
-// single text input below cannot produce.
+// BETWEEN and BETWEEN_INCLUSIVE are not offered: they need a [low, high] array
+// operand, which the single text input below cannot produce.
 const toOptions = (ops: string[]) => ops.map((v) => ({ value: v, label: v }));
 const OPERATION_OPTIONS = [
   { label: 'Comparison', options: toOptions(COMPARISON_OPS) },
@@ -105,9 +104,7 @@ export const QueryConditionEditor: React.FC<QueryConditionEditorProps> = ({ valu
             onChange={(e) => onChange({ ...(value as any), value: e.target.value })}
           />
           <Text type="secondary" style={{ fontSize: 12 }}>
-            {HelperFeatureFlags.isCyodaGo()
-              ? 'Parsed against the field\'s declared type, so "30" matches a numeric field. Paths start with $. (e.g. $.amount, $.tags[*]).'
-              : 'Compared as a string. For typed comparisons (numeric, boolean), use a function condition.'}
+            Compared as a string. For typed comparisons (numeric, boolean), use a function condition.
           </Text>
         </Space>
       )}
