@@ -1,29 +1,20 @@
-import * as monaco from 'monaco-editor';
+import * as monaco from 'monaco-editor/editor';
+import 'monaco-editor/features/register.all';
+// Two features that the line above leaves out: "Paste As" and "Move Selected Text".
+import 'monaco-editor/editor/contrib/dropOrPasteInto/browser/copyPasteContribution';
+import 'monaco-editor/editor/contrib/caretOperations/browser/caretOperations';
+import * as json from 'monaco-editor/languages/features/json/register';
 import { loader } from '@monaco-editor/react';
-import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
-import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker';
-import cssWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker';
-import htmlWorker from 'monaco-editor/esm/vs/language/html/html.worker?worker';
-import tsWorker from 'monaco-editor/esm/vs/language/typescript/ts.worker?worker';
+import editorWorker from 'monaco-editor/editor/editor.worker?worker';
+import jsonWorker from 'monaco-editor/languages/features/json/json.worker?worker';
 
 // @monaco-editor/react fetches the editor from a public CDN unless it is handed
 // the module. A closed network cannot reach the CDN, so the editor and its
-// workers come from this bundle.
-loader.config({ monaco });
+// workers come from this bundle. JSON is the only language the screens show;
+// the package's main entry would add all the others, and their workers.
+loader.config({ monaco: { ...monaco, json } });
 window.MonacoEnvironment = {
   getWorker(_: string, label: string) {
-    if (label === 'json') {
-      return new jsonWorker();
-    }
-    if (label === 'css' || label === 'scss' || label === 'less') {
-      return new cssWorker();
-    }
-    if (label === 'html' || label === 'handlebars' || label === 'razor') {
-      return new htmlWorker();
-    }
-    if (label === 'typescript' || label === 'javascript') {
-      return new tsWorker();
-    }
-    return new editorWorker();
+    return label === 'json' ? new jsonWorker() : new editorWorker();
   },
 };

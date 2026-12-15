@@ -1,6 +1,5 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
-import { resolve } from 'path'
 
 export default defineConfig({
   plugins: [react()],
@@ -56,12 +55,6 @@ export default defineConfig({
       '**/e2e/**',
       '**/*.spec.ts',
       '**/*.spec.js'
-    ]
-  },
-  resolve: {
-    alias: [
-      // Monaco needs a real browser. The pattern is exact: monaco-editor/esm/... stays as it is.
-      { find: /^monaco-editor$/, replacement: resolve(__dirname, './vitest.monaco-mock.ts') },
     ]
   }
 })

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
+import type * as json from 'monaco-editor/languages/features/json/register';
 
 export interface JsonEditorProps {
   value: unknown;
@@ -36,9 +37,9 @@ export const JsonEditor: React.FC<JsonEditorProps> = ({ value, onChange, height 
     return () => observer.disconnect();
   }, []);
 
-  const handleMount: OnMount = (editor, monaco) => {
+  const handleMount: OnMount = (editor, monaco: { json: typeof json }) => {
     editorRef.current = editor;
-    monaco.languages.json.jsonDefaults.setDiagnosticsOptions({
+    monaco.json.jsonDefaults.setDiagnosticsOptions({
       validate: true,
       allowComments: false,
       schemaValidation: 'error',

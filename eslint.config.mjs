@@ -18,7 +18,6 @@ export default tseslint.config(
       'playwright.config.ts',
       'vitest.config.ts',
       'vitest.setup.ts',
-      'vitest.monaco-mock.ts',
       'e2e/**',
     ],
   },
