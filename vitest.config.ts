@@ -56,8 +56,7 @@ export default defineConfig({
       '**/e2e/**',
       '**/*.spec.ts',
       '**/*.spec.js',
-      '.old_project/**',
-      'packages/cobi-react/**'
+      '.old_project/**'
     ]
   },
   resolve: {

@@ -7,7 +7,6 @@ RUN corepack enable
 # Every package of the workspace, because pnpm's flat node_modules depends on all of them.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY apps/saas-app/package.json apps/saas-app/
-COPY packages/cobi-react/package.json packages/cobi-react/
 COPY packages/http-api-react/package.json packages/http-api-react/
 COPY packages/statemachine-react/package.json packages/statemachine-react/
 COPY packages/ui-lib-react/package.json packages/ui-lib-react/

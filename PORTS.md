@@ -22,18 +22,9 @@ image) started by `scripts/dashboard.sh up <target>`. It is bound to
 `127.0.0.1` only. `pnpm dev` stays on `5173`. The target `demo` also starts a
 sign-in provider on `8191` and cyoda-go on `8192`, bound to `127.0.0.1` too.
 
-## Packages (standalone development)
-
-Each package with its own dev server can be run standalone. Use this when
-iterating on a single package without bringing up `apps/saas-app`.
-
-| Port   | Workspace                                | Start command                                              |
-|--------|------------------------------------------|------------------------------------------------------------|
-| `3001` | `packages/cobi-react` (legacy)           | `pnpm --filter @cyoda/cobi-react dev`                      |
-
 `packages/ui-lib-react`, `packages/http-api-react` and
-`packages/statemachine-react` are libraries with no standalone dev server. Which packages serve screens of the dashboard, and
-which serve only the Java platform, is listed in
+`packages/statemachine-react` are libraries with no dev server of their own.
+The screens of the dashboard are listed in
 [docs/feature-matrix.md](./docs/feature-matrix.md).
 
 ## Where each port is defined
@@ -41,7 +32,6 @@ which serve only the Java platform, is listed in
 | Port   | Source                                                                                  |
 |--------|-----------------------------------------------------------------------------------------|
 | `5173` | `apps/saas-app/vite.config.ts` (`server.port`)                                          |
-| `3001` | `packages/cobi-react/vite.config.ts`                                                    |
 | `5180` | `deploy/local/compose.yaml` (`ports`)                                                    |
 | `8191`, `8192` | `deploy/local/demo/compose.yaml` (`ports`)                                       |
 
@@ -53,9 +43,6 @@ which serve only the Java platform, is listed in
    the pages.
 2. **No two workspaces may share a port.** When adding a new package, pick an
    unused port from this file and update the table.
-3. **Standalone packages do not collide with the app.** You can run
-   `apps/saas-app` on `5173` while running any package on its own port at the
-   same time.
 
 ## Adding a new workspace
 

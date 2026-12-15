@@ -58,7 +58,6 @@ until the Java-platform code is removed from this branch.
 
 | Part | What it was |
 | --- | --- |
-| `packages/cobi-react` | Data mapping |
 | The Entity Viewer in `packages/ui-lib-react` | Entity models and their relations |
 
 ## Adding a screen

@@ -8,7 +8,6 @@ export default tseslint.config(
   {
     ignores: [
       '.old_project/**',
-      'packages/cobi-react/**',
       '**/dist/**',
       '**/coverage/**',
       '**/node_modules/**',
