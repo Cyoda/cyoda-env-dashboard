@@ -138,7 +138,8 @@ func startStack(t *testing.T, scheme string) *stack {
 		Provider: signin.New(s.cfg, log), Sessions: s.store,
 		Cyoda: cyoda.NewProxy(cyodaURL.JoinPath("api"), tokens, time.Minute),
 	}
-	probe := around((&server{deps}).signedIn(func(w http.ResponseWriter, _ *http.Request, p *session.Session) {
+	srv := &server{deps}
+	probe := srv.around(srv.signedIn(func(w http.ResponseWriter, _ *http.Request, p *session.Session) {
 		_, _ = io.WriteString(w, p.Sub)
 	}))
 	dashboard := New(deps)
@@ -456,6 +457,9 @@ func TestReturnPath(t *testing.T) {
 			t.Errorf("returnPath(%q) = %q, want %q", in, got, want)
 		}
 	}
+	if longest := "/" + strings.Repeat("a", 1023); returnPath(longest) != longest || returnPath(longest+"a") != "/" {
+		t.Errorf("returnPath does not end at 1024 bytes")
+	}
 
 	// What a browser opens when an answer from /auth/callback names the address
 	// on the left, by the WHATWG URL standard. Go's own resolver differs: it
@@ -517,8 +521,11 @@ func TestReturnPath(t *testing.T) {
 		"/%61pi//entity":    "/",
 		"/auth%2Flogin":     "/",
 		"/%2F%61uth//login": "/",
-		// Too long for a cookie: the sign-in works, the path is given up.
-		"/x?" + strings.Repeat("&", 3000): "/",
+		// Short enough, but too long for a cookie once sealed: the sign-in
+		// works, the path is given up.
+		"/x?" + strings.Repeat("&", 1000): "/",
+		// Longer than any address the dashboard shows.
+		"/x?" + strings.Repeat("a", 1022): "/",
 	} {
 		b := s.browser()
 		a := b.get(b.begin(in))
@@ -790,24 +797,39 @@ func TestLogout(t *testing.T) {
 }
 
 func TestSessionAnswersWithoutPerson(t *testing.T) {
-	want := `{"environmentName":"sandbox","provider":{"displayName":"Zitadel"}}`
-	check := func(t *testing.T, b *browser, keepsCookie bool) {
+	// A session that has ended leaves the person signed out; one that exists but
+	// can't be confirmed during an outage is kept, and the answer says so.
+	const signedOut = `{"environmentName":"sandbox","provider":{"displayName":"Zitadel"}}`
+	const unconfirmed = `{"environmentName":"sandbox","provider":{"displayName":"Zitadel"},"status":"unconfirmed"}`
+	check := func(t *testing.T, b *browser, want string, keepsCookie bool) {
 		t.Helper()
 		a := b.get("/auth/session")
 		if a.StatusCode != 200 || strings.TrimSpace(a.body) != want {
-			t.Errorf("%d %s", a.StatusCode, a.body)
+			t.Errorf("%d %s, want %s", a.StatusCode, a.body, want)
 		}
 		if got := b.cookieValue(sessionCookieName) != ""; got != keepsCookie {
 			t.Errorf("cookie kept: %v, want %v", got, keepsCookie)
 		}
 	}
+	t.Run("never signed in", func(t *testing.T) {
+		s := newStack(t)
+		s.store.Close()
+		check(t, s.browser(), signedOut, false)
+	})
 	t.Run("access refused", func(t *testing.T) {
 		s := newStack(t)
 		b := s.browser()
 		b.signIn()
 		s.provider.Claims = map[string]any{"sub": "alice"}
 		s.clock.advance(6 * time.Minute)
-		check(t, b, false)
+		check(t, b, signedOut, false)
+	})
+	t.Run("session over", func(t *testing.T) {
+		s := newStack(t)
+		b := s.browser()
+		b.signIn()
+		s.clock.advance(31 * time.Minute)
+		check(t, b, signedOut, true) // only the request that ended a session removes the cookie
 	})
 	t.Run("access cannot be rechecked", func(t *testing.T) {
 		s := newStack(t)
@@ -815,7 +837,7 @@ func TestSessionAnswersWithoutPerson(t *testing.T) {
 		b.signIn()
 		s.provider.TokenStatus = 503
 		s.clock.advance(11 * time.Minute)
-		check(t, b, true)
+		check(t, b, unconfirmed, true)
 		s.provider.TokenStatus = 0
 		s.clock.advance(time.Minute)
 		if b.person() != "alice" {
@@ -827,7 +849,7 @@ func TestSessionAnswersWithoutPerson(t *testing.T) {
 		b := s.browser()
 		b.signIn()
 		s.store.Close()
-		check(t, b, true)
+		check(t, b, unconfirmed, true)
 	})
 	t.Run("database hangs", func(t *testing.T) {
 		s := newStack(t)
@@ -835,7 +857,7 @@ func TestSessionAnswersWithoutPerson(t *testing.T) {
 		b.signIn()
 		s.proxy.Stall()
 		start := time.Now()
-		check(t, b, true)
+		check(t, b, unconfirmed, true)
 		if d := time.Since(start); d > 6*time.Second {
 			t.Errorf("answered after %v", d)
 		}

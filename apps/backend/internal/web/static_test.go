@@ -18,6 +18,12 @@ import (
 
 func newTestHandler(t *testing.T, ready func(context.Context) error) http.Handler {
 	t.Helper()
+	return newTestHandlerAt(t, ready, "http")
+}
+
+// newTestHandlerAt is newTestHandler with a public address of the given scheme.
+func newTestHandlerAt(t *testing.T, ready func(context.Context) error, scheme string) http.Handler {
+	t.Helper()
 	root := t.TempDir()
 	dir := filepath.Join(root, "web")
 	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0o755); err != nil {
@@ -35,7 +41,7 @@ func newTestHandler(t *testing.T, ready func(context.Context) error) http.Handle
 		ready = func(context.Context) error { return nil }
 	}
 	return New(Deps{
-		Config: &config.Config{WebDir: dir, PublicURL: &url.URL{Scheme: "http", Host: "localhost:5180"}},
+		Config: &config.Config{WebDir: dir, PublicURL: &url.URL{Scheme: scheme, Host: "localhost:5180"}},
 		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Ready:  ready,
 	})

@@ -43,11 +43,13 @@ func New(d Deps) http.Handler {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
-	// /auth/ and /api/ belong to the backend; an unknown path must never fall through to index.html.
+	// /health/, /auth/ and /api/ belong to the backend; an unknown path must
+	// never fall through to index.html, or a probe with a typo would pass.
+	mux.HandleFunc("/health/", notFound)
 	mux.Handle("/auth/", s.authRoutes())
 	mux.Handle("/", staticHandler(d.Config.WebDir))
 	api := s.api()
-	return around(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return s.around(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Not a route of mux, which answers a path with "//" or ".." with a
 		// redirect before any guard has seen it.
 		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
@@ -87,7 +89,8 @@ func notFound(w http.ResponseWriter, r *http.Request) {
 
 type requestIDKey struct{}
 
-func around(next http.Handler) http.Handler {
+func (s *server) around(next http.Handler) http.Handler {
+	https := s.Config.PublicURL.Scheme == "https"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := newRequestID()
 		h := w.Header()
@@ -95,6 +98,10 @@ func around(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		if https {
+			// Not for subdomains, nor preloaded: the parent domain is not the dashboard's.
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id)))
 	})
 }

@@ -167,7 +167,7 @@ func TestHeaders(t *testing.T) {
 	// Content-Length and Connection: close are the backend's own.
 	want := map[string]string{
 		"Accept": "application/json", "Accept-Encoding": "gzip, br", "Accept-Language": "de", "Content-Type": "application/json",
-		"If-Match": `"tx"`, "If-None-Match": `"tx2"`, "User-Agent": "Firefox", "Content-Length": "2", "Connection": "close",
+		"If-Match": `"tx"`, "User-Agent": "Firefox", "Content-Length": "2", "Connection": "close",
 	}
 	for k, v := range want {
 		if got.Get(k) != v {

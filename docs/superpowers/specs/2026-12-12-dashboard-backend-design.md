@@ -81,7 +81,7 @@ browser ──cookie──▶ dashboard (one Go process) ──on-behalf-of toke
 | `GET /auth/login` | Start sign-in. Takes an optional in-app return path; anything but a local path is ignored |
 | `GET /auth/callback` | Finish sign-in |
 | `POST /auth/logout` | End the session; answers the provider's end-session URL |
-| `GET /auth/session` | Always the environment name and the provider's display name; the person's display name too when signed in |
+| `GET /auth/session` | Always the environment name and the provider's display name; the person's display name too when signed in. When a session exists but can't be confirmed (the provider or the session database is down), `"status":"unconfirmed"` and no person: the session is kept, and the pages say so and offer to try again instead of sending the person to sign in |
 | `/api/*` | Passed to cyoda-go if on the allow-list (section 9) |
 | `GET /health/live`, `GET /health/ready` | Process is up; session database reachable and secrets loaded |
 | anything else | Web pages, with `index.html` for in-app paths |

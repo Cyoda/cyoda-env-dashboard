@@ -114,6 +114,42 @@ describe('ImportWorkflowDialog', () => {
     expect(onDone).toHaveBeenCalledWith(model, 'orders');
   });
 
+  it('names every state of cycles that share states, and says when the way back is left out', async () => {
+    renderDialog();
+    const sharing = {
+      ...stored,
+      states: {
+        Open: { transitions: [{ name: 'a', next: 'Wait', manual: false }] },
+        Wait: { transitions: [{ name: 'b', next: 'Check', manual: false }, { name: 'c', next: 'Open', manual: false }] },
+        Check: { transitions: [{ name: 'd', next: 'Wait', manual: false }] },
+      },
+    };
+    await chooseFile(fileOf(sharing));
+    expect(await screen.findByText('Open → Wait → Check (and back)')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Import "orders" with the cycle Open → Wait → Check (and back)' })).toBeInTheDocument();
+  });
+
+  it('does not carry a confirmation over to a file chosen while it was being read', async () => {
+    const looping = (name: string) => ({
+      ...stored, name, states: { Open: { transitions: [{ name: 'again', next: 'Open', manual: false }] } },
+    });
+    renderDialog();
+    await chooseFile(fileOf(looping('first')));
+    const first = await screen.findByRole('checkbox', { name: 'Import "first" with the cycle Open → Open' });
+
+    let finishSecond: (doc: WorkflowDoc) => void = () => {};
+    vi.mocked(readWorkflowFile).mockImplementationOnce(() => new Promise((resolve) => { finishSecond = resolve; }));
+    await chooseFile(fileOf(looping('second')));
+    // The first file is still shown while the second one is read; its box is ticked then.
+    await userEvent.click(first);
+    expect(first).toBeChecked();
+    finishSecond(looping('second') as WorkflowDoc);
+
+    const second = await screen.findByRole('checkbox', { name: 'Import "second" with the cycle Open → Open' });
+    expect(second).not.toBeChecked();
+    expect(await screen.findByRole('button', { name: 'Import "second"' })).toBeDisabled();
+  });
+
   it('asks for no confirmation of a file without such a cycle', async () => {
     renderDialog();
     await chooseFile(fileOf(stored));

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 
 vi.mock('@cyoda/cyoda-sass-react', () => ({
@@ -72,6 +73,18 @@ describe('AppLayout guard', () => {
     renderApp();
     expect(screen.getByText(/^login page/)).toBeInTheDocument();
     expect(child).not.toHaveBeenCalled();
+  });
+
+  it('keeps the person on the page, with no screen, when the session cannot be confirmed', async () => {
+    const refetch = vi.fn();
+    state({ session: { ...base, status: 'unconfirmed' }, refetch });
+    renderApp();
+    expect(screen.getByText("Your access can't be confirmed right now. Try again in a moment.")).toBeInTheDocument();
+    expect(screen.queryByText(/^login page/)).not.toBeInTheDocument();
+    expect(child).not.toHaveBeenCalled();
+    expect(screen.queryByText('header')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 
   it('renders the layout and outlet for a signed-in person', () => {

@@ -4,12 +4,14 @@ import { queryClient } from '../queryClient';
 export interface SessionInfo {
   environmentName: string;
   provider: { displayName: string };
+  /** The session may exist but can't be confirmed at the moment (an outage); there is no person then. */
+  status?: 'unconfirmed';
   person?: { id: string; displayName: string };
 }
 
 export const SESSION_QUERY_KEY = ['auth', 'session'] as const;
 
-/** Never answers 401: a signed-out person is a session without `person`. */
+/** Never answers 401: a signed-out person is a session without `person` or `status`. */
 export async function fetchSession(): Promise<SessionInfo> {
   const response = await fetch('/auth/session', {
     credentials: 'same-origin',
@@ -52,7 +54,14 @@ export async function logout(): Promise<void> {
   if (!response.ok) {
     throw new Error(`The dashboard answered ${response.status}`);
   }
-  const { endSessionUrl } = (await response.json()) as { endSessionUrl: string };
+  // The session has ended: an answer without a usable address still leads to /login.
+  let endSessionUrl = '/login';
+  try {
+    const body = (await response.json()) as { endSessionUrl?: unknown } | null;
+    if (typeof body?.endSessionUrl === 'string' && body.endSessionUrl !== '') endSessionUrl = body.endSessionUrl;
+  } catch {
+    // keep /login
+  }
   queryClient.removeQueries({ queryKey: SESSION_QUERY_KEY });
   // A stray 401 from a call still in flight must not override this navigation.
   suppressLoginRedirect();

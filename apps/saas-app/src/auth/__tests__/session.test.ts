@@ -61,6 +61,18 @@ describe('session', () => {
     expect(assign).toHaveBeenCalledWith('https://idp.example/logout?client_id=c');
   });
 
+  it.each([
+    ['an answer it cannot read', () => fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => { throw new SyntaxError('x'); } })],
+    ['an answer without an address', () => answer(200, {})],
+  ])('goes to /login after a confirmed logout with %s', async (_case, give) => {
+    queryClient.setQueryData(SESSION_QUERY_KEY, { environmentName: 'x' });
+    give();
+    await logout();
+    expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toBeUndefined();
+    expect(suppress).toHaveBeenCalled();
+    expect(assign).toHaveBeenCalledWith('/login');
+  });
+
   it('does not navigate or drop the session when the backend does not confirm', async () => {
     queryClient.setQueryData(SESSION_QUERY_KEY, { environmentName: 'x' });
     answer(503, {});

@@ -41,9 +41,19 @@ describe('findUnguardedCycles', () => {
     expect(findUnguardedCycles(doc(['a'], [['a', 'a', { criterion: null }]]))).toEqual([['a', 'a']]);
   });
 
-  it('names each separate cycle once', () => {
+  it('names each separate cycle once, with every state of a group whose cycles share states', () => {
     const d = doc(['a', 'b', 'c', 'd'], [['a', 'a'], ['b', 'c'], ['c', 'd'], ['d', 'b'], ['c', 'b']]);
-    expect(findUnguardedCycles(d)).toEqual([['a', 'a'], ['b', 'c', 'b']]);
+    expect(findUnguardedCycles(d)).toEqual([['a', 'a'], ['b', 'c', 'd', 'b']]);
+  });
+
+  it('names every state of two cycles through one state, by the transitions there are', () => {
+    const d = doc(['hub', 'x', 'y'], [['hub', 'x'], ['x', 'hub'], ['hub', 'y'], ['y', 'hub']]);
+    expect(findUnguardedCycles(d)).toEqual([['hub', 'x', 'hub', 'y', 'hub']]);
+  });
+
+  it('ends a group at its last new state when no transition leads from there straight back', () => {
+    const d = doc(['a', 'b', 'c'], [['a', 'b'], ['b', 'c'], ['c', 'b'], ['b', 'a']]);
+    expect(findUnguardedCycles(d)).toEqual([['a', 'b', 'c']]);
   });
 
   it('ignores transitions to states that do not exist', () => {

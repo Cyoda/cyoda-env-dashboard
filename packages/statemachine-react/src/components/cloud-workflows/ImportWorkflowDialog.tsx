@@ -29,7 +29,8 @@ const quoted = (items: string[]) => items.map((i) => `"${i}"`).join(', ');
 /** "a", "a and b", "a, b and c" */
 const joined = (items: string[]) => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
-const cycleText = (cycle: string[]) => cycle.join(' → ');
+/** "a → b → a", or "a → b → c (and back)" when the walk leaves out its way back to "a". */
+const cycleText = (cycle: string[]) => (cycle[cycle.length - 1] === cycle[0] ? cycle.join(' → ') : `${cycle.join(' → ')} (and back)`);
 
 const ChangeList: React.FC<{ name: string; model: ModelRef; changes: Changes | 'new' }> = ({ name, model, changes }) => {
   const where = `${model.entityName}.${model.modelVersion}`;
@@ -76,7 +77,11 @@ export const ImportWorkflowDialog: React.FC<ImportWorkflowDialogProps> = ({ open
     } catch (err) {
       next = { error: (err as Error).message };
     }
-    if (serial === choice.current) setFile(next);
+    // A box ticked while this file was read belonged to the one shown then.
+    if (serial === choice.current) {
+      setCyclesConfirmed(false);
+      setFile(next);
+    }
   };
 
   const doc = file && 'doc' in file ? file.doc : null;

@@ -15,7 +15,7 @@ const proxyToBackend = {
   changeOrigin: true,
   secure: false,
   // The backend checks that state-changing requests come from its own origin.
-  headers: { origin: backendTarget },
+  headers: { origin: new URL(backendTarget).origin },
 };
 
 // https://vitejs.dev/config/

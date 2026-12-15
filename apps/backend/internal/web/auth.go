@@ -26,6 +26,8 @@ const (
 	attemptPurpose      = "sign-in attempt"
 	// Browsers drop a cookie whose name and value exceed 4096 bytes.
 	maxAttemptCookie = 4000
+	// No address of the dashboard comes near it.
+	maxReturnPath = 1024
 )
 
 func (s *server) authRoutes() http.Handler {
@@ -123,7 +125,10 @@ func (s *server) refuse(w http.ResponseWriter, r *http.Request, err error, known
 type sessionAnswer struct {
 	EnvironmentName string         `json:"environmentName"`
 	Provider        providerAnswer `json:"provider"`
-	Person          *personAnswer  `json:"person,omitempty"`
+	// "unconfirmed" when the session may exist but can't be confirmed now;
+	// the browser keeps it and asks again rather than signing in anew.
+	Status string        `json:"status,omitempty"`
+	Person *personAnswer `json:"person,omitempty"`
 }
 
 type providerAnswer struct {
@@ -142,8 +147,13 @@ func (s *server) session(w http.ResponseWriter, r *http.Request) {
 		EnvironmentName: s.Config.EnvironmentName,
 		Provider:        providerAnswer{s.Config.OIDC.DisplayName},
 	}
-	if person, err := s.current(w, r); err == nil {
+	person, err := s.current(w, r)
+	switch {
+	case err == nil:
 		a.Person = &personAnswer{person.Sub, person.DisplayName}
+	case errors.Is(err, session.ErrNotFound), errors.Is(err, session.ErrEnded):
+	default:
+		a.Status = "unconfirmed"
 	}
 	writeJSON(w, a)
 }
@@ -236,11 +246,14 @@ func (s *server) sessionCookie(r *http.Request) string {
 	return c.Value
 }
 
-// returnPath returns raw without its fragment if it leads to a page of the
-// dashboard, else "/". Only characters that can stand in an address are
-// accepted, and no "\": browsers drop tabs and newlines and read "\" as "/", so
-// "/\t/host" leads to another host.
+// returnPath returns raw without its fragment if it is at most maxReturnPath
+// bytes long and leads to a page of the dashboard, else "/". Only characters
+// that can stand in an address are accepted, and no "\": browsers drop tabs and
+// newlines and read "\" as "/", so "/\t/host" leads to another host.
 func returnPath(raw string) string {
+	if len(raw) > maxReturnPath {
+		return "/"
+	}
 	raw, _, _ = strings.Cut(raw, "#")
 	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") ||
 		strings.ContainsFunc(raw, func(c rune) bool { return c <= 0x20 || c >= 0x7f || c == '\\' }) {

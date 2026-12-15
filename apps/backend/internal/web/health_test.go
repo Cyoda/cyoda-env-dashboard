@@ -24,6 +24,28 @@ func TestHealth(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "password") {
 		t.Errorf("body carries error text: %q", rec.Body.String())
 	}
+	// A probe with a typo must fail, not get the web build's index.html.
+	for _, p := range []string{"/health/", "/health/lvie", "/health/live/x", "/health/ready/"} {
+		if rec := do(healthy, "GET", p); rec.Code != 404 || strings.Contains(rec.Body.String(), "INDEX") {
+			t.Errorf("%s: %d %q", p, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestStrictTransportSecurity(t *testing.T) {
+	paths := []string{"/", "/health/live", "/health/x", "/auth/session", "/api/x", "/assets/none.js"}
+	https := newTestHandlerAt(t, nil, "https")
+	for _, p := range paths {
+		if got := do(https, "GET", p).Header().Values("Strict-Transport-Security"); len(got) != 1 || got[0] != "max-age=31536000" {
+			t.Errorf("https %s: %q", p, got)
+		}
+	}
+	http := newTestHandler(t, nil)
+	for _, p := range paths {
+		if got := do(http, "GET", p).Header().Values("Strict-Transport-Security"); len(got) != 0 {
+			t.Errorf("http %s: %q", p, got)
+		}
+	}
 }
 
 func TestEveryResponseHeaders(t *testing.T) {

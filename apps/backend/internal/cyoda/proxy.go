@@ -36,8 +36,10 @@ const (
 
 // Only these headers are passed on, spelled as net/http does. The dashboard
 // sets its own security headers, so cyoda-go's must not be added to them.
+// If-None-Match is not passed on: its 304 is a 3xx, which the proxy does not
+// pass back, and every answer is no-store, so a browser has nothing to revalidate.
 var (
-	requestHeaders = []string{"Accept", "Accept-Encoding", "Accept-Language", "Content-Type", "If-Match", "If-None-Match", "User-Agent"}
+	requestHeaders = []string{"Accept", "Accept-Encoding", "Accept-Language", "Content-Type", "If-Match", "User-Agent"}
 	answerHeaders  = []string{"Allow", "Content-Disposition", "Content-Encoding", "Content-Language", "Content-Length", "Content-Type",
 		"Etag", "Last-Modified", "Retry-After", "Vary"}
 )

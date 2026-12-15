@@ -4,9 +4,11 @@ import type { WorkflowDoc } from '../../../gateways';
  * The cycles of automatic transitions without a criterion in one workflow:
  * what cyoda-go refuses at import unless `allowCycles` is set. A transition
  * counts when it is not manual, not disabled and has no criterion; a scheduled
- * one counts too. Each cycle is a list of states that ends where it starts,
- * one per group of states that lead round to each other, shortest first from
- * the group's first state in the workflow.
+ * one counts too. There is one cycle per group of states that lead round to
+ * each other: a walk by those transitions from the group's first state in the
+ * workflow through every state of the group. It ends where it starts when its
+ * last new state leads there straight; otherwise it ends at that state, and the
+ * way back, which exists, is left out.
  */
 export function findUnguardedCycles(doc: WorkflowDoc): string[][] {
   const states = Object.keys(doc.states ?? {});
@@ -56,28 +58,42 @@ export function findUnguardedCycles(doc: WorkflowDoc): string[][] {
     const members = new Set(group);
     const start = states.find((s) => members.has(s))!;
     if (group.length === 1 && !next.get(start)!.includes(start)) continue;
-    cycles.push(shortestWayBack(start, members, next));
+    cycles.push(walkThrough(start, members, next));
   }
   return cycles.sort((a, b) => states.indexOf(a[0]) - states.indexOf(b[0]));
 }
 
-function shortestWayBack(start: string, members: Set<string>, next: Map<string, string[]>): string[] {
-  const from = new Map<string, string>();
-  const queue = [start];
+function walkThrough(start: string, members: Set<string>, next: Map<string, string[]>): string[] {
+  const walk = [start];
+  const seen = new Set(walk);
+  let at = start;
+  while (seen.size < members.size) {
+    const way = shortestWay(at, (s) => !seen.has(s), members, next);
+    if (way.length === 0) break; // not when members lead round to each other
+    way.forEach((s) => seen.add(s));
+    walk.push(...way);
+    at = way[way.length - 1];
+  }
+  if (next.get(at)!.includes(start)) walk.push(start);
+  return walk;
+}
+
+/** The states after `from` on a shortest way within members to a wanted state, [] if there is none. */
+function shortestWay(from: string, wanted: (s: string) => boolean, members: Set<string>, next: Map<string, string[]>): string[] {
+  const before = new Map<string, string>([[from, from]]);
+  const queue = [from];
   while (queue.length > 0) {
     const v = queue.shift()!;
     for (const w of next.get(v)!) {
-      if (!members.has(w)) continue;
-      if (w === start) {
+      if (!members.has(w) || before.has(w)) continue;
+      before.set(w, v);
+      if (wanted(w)) {
         const way: string[] = [];
-        for (let u = v; u !== start; u = from.get(u)!) way.unshift(u);
-        return [start, ...way, start];
+        for (let u = w; u !== from; u = before.get(u)!) way.unshift(u);
+        return way;
       }
-      if (!from.has(w)) {
-        from.set(w, v);
-        queue.push(w);
-      }
+      queue.push(w);
     }
   }
-  return [start, start];
+  return [];
 }

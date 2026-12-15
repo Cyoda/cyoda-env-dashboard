@@ -1,5 +1,5 @@
 import React from 'react';
-import { Layout, Spin } from 'antd';
+import { Alert, Button, Layout, Spin } from 'antd';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AppHeader } from './AppHeader';
 import { LeftSideMenu } from './LeftSideMenu';
@@ -14,13 +14,31 @@ export const AppLayout: React.FC = () => {
   const isToggledMenu = useAppStore((state) => state.isToggledMenu);
   const toggleMenu = useAppStore((state) => state.toggleMenu);
   const location = useLocation();
-  const { session, isLoading } = useSession();
+  const { session, isLoading, refetch } = useSession();
 
   // Never render children (and their API calls) before the session is known or without one.
   if (isLoading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
         <Spin size="large" />
+      </div>
+    );
+  }
+  // The session may still be alive during an outage: keep the person here rather than send them to sign in.
+  if (session?.status === 'unconfirmed') {
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh' }}>
+        <div style={{ maxWidth: 420 }}>
+          <Alert
+            type="warning"
+            showIcon
+            message="Your access can't be confirmed right now. Try again in a moment."
+            style={{ marginBottom: 16 }}
+          />
+          <Button block onClick={refetch}>
+            Try again
+          </Button>
+        </div>
       </div>
     );
   }
