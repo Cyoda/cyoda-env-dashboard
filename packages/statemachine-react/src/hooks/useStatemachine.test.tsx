@@ -283,6 +283,18 @@ describe('useStatemachine hooks', () => {
 
       expect(saveWorkflow).toHaveBeenCalledWith(modelRef, doc, 'MERGE');
     });
+
+    it('passes on that cycles a stored workflow already has are allowed', async () => {
+      const saveWorkflow = vi.fn().mockResolvedValue(undefined);
+      vi.mocked(getWorkflowGateway).mockReturnValue(makeMockGateway({ saveWorkflow }));
+      const { result } = renderHook(() => useUpdateWorkflow(), { wrapper });
+      const doc = { version: '1.5', name: 'poll', initialState: 's', states: {} };
+      const modelRef = { entityName: 'Customer', modelVersion: 1 };
+
+      await result.current.mutateAsync({ modelRef, doc, allowCycles: true });
+
+      expect(saveWorkflow).toHaveBeenCalledWith(modelRef, doc, 'MERGE', { allowCycles: true });
+    });
   });
 
   describe('useDeleteWorkflow', () => {

@@ -12,8 +12,10 @@ import type { QueryCondition } from '../../gateways';
 import {
   CASE_INSENSITIVE_OPS,
   COMPARISON_OPS,
+  OPERATOR_KEYS,
   PATTERN_OPS,
   PRESENCE_OPS,
+  RANGE_OPS,
   STRING_OPS,
 } from './conditionCatalog';
 
@@ -24,8 +26,8 @@ export interface QueryConditionEditorProps {
   onChange: (next: QueryCondition | undefined) => void;
 }
 
-// RANGE_OPS are omitted: BETWEEN needs a [low, high] array operand, which the
-// single text input below cannot produce.
+// RANGE_OPS are omitted outside cyoda-go: BETWEEN needs a [low, high] array
+// operand, which the single text input below cannot produce.
 const toOptions = (ops: string[]) => ops.map((v) => ({ value: v, label: v }));
 const OPERATION_OPTIONS = [
   { label: 'Comparison', options: toOptions(COMPARISON_OPS) },
@@ -34,11 +36,35 @@ const OPERATION_OPTIONS = [
   { label: 'Pattern', options: toOptions(PATTERN_OPS) },
   { label: 'Presence', options: toOptions(PRESENCE_OPS) },
 ];
+const CYODA_GO_OPERATION_OPTIONS = [
+  OPERATION_OPTIONS[0],
+  { label: 'Range', options: toOptions(RANGE_OPS) },
+  ...OPERATION_OPTIONS.slice(1),
+];
+
+/** Condition types the form edits; others are shown as text (cyoda-go). */
+const EDITED_TYPES = ['simple', 'group', 'function'];
 
 function isDestructiveSwitch(from: any, _toType: string): boolean {
   if (from.type === 'group' && (from.conditions?.length ?? 0) > 0) return true;
   if (from.type === 'function' && (from.function?.config || from.function?.criterion)) return true;
+  if (HelperFeatureFlags.isCyodaGo() && !EDITED_TYPES.includes(from.type)) return true;
   return false;
+}
+
+/**
+ * cyoda-go reads the operator from `operatorType`, `operator` or `operation`,
+ * and refuses a clause that has two of them, so an edit keeps the one there is.
+ */
+const operatorKey = (c: any): string => OPERATOR_KEYS.find((k) => k in c) ?? 'operation';
+
+const text = (v: unknown): string => (v === undefined || v === null ? '' : String(v));
+
+/** The value for another operator: two bounds for a range, one value otherwise. */
+function valueFor(op: string, value: unknown): unknown {
+  if (RANGE_OPS.includes(op)) return Array.isArray(value) ? value : [value ?? '', ''];
+  if (Array.isArray(value)) return value[0] ?? '';
+  return value ?? (PRESENCE_OPS.includes(op) ? value : '');
 }
 
 function blankFor(toType: string): QueryCondition {
@@ -49,8 +75,9 @@ function blankFor(toType: string): QueryCondition {
 
 export const QueryConditionEditor: React.FC<QueryConditionEditorProps> = ({ value, onChange }) => {
   const { modal } = App.useApp();
+  const go = HelperFeatureFlags.isCyodaGo();
 
-  if (value === undefined) {
+  if (value === undefined || (go && value === null)) {
     return (
       <Button onClick={() => onChange({ type: 'simple', jsonPath: '', operation: 'EQUALS', value: '' } as any)}>
         + Add criterion
@@ -59,6 +86,14 @@ export const QueryConditionEditor: React.FC<QueryConditionEditorProps> = ({ valu
   }
 
   const t = (value as any).type;
+  const opKey = go ? operatorKey(value) : 'operation';
+  const op = (value as any)[opKey];
+  const range = go && RANGE_OPS.includes(op);
+  const setBound = (i: number, bound: string) => {
+    const bounds = Array.isArray((value as any).value) ? [...(value as any).value] : ['', ''];
+    bounds[i] = bound;
+    onChange({ ...(value as any), value: bounds });
+  };
 
   const handleTypeChange = (toType: string) => {
     if (toType === t) return;
@@ -82,7 +117,10 @@ export const QueryConditionEditor: React.FC<QueryConditionEditorProps> = ({ valu
           style={{ width: 120 }}
           value={t}
           onChange={handleTypeChange}
-          options={[{ value: 'simple', label: 'simple' }, { value: 'group', label: 'group' }, { value: 'function', label: 'function' }]}
+          options={[
+            ...EDITED_TYPES.map((v) => ({ value: v, label: v })),
+            ...(go && !EDITED_TYPES.includes(t) ? [{ value: t, label: t }] : []),
+          ]}
         />
         <Button size="small" onClick={() => onChange(undefined)}>Remove criterion</Button>
       </Space>
@@ -95,15 +133,24 @@ export const QueryConditionEditor: React.FC<QueryConditionEditorProps> = ({ valu
           />
           <Select
             style={{ width: 240 }}
-            value={(value as any).operation}
-            onChange={(op) => onChange({ ...(value as any), operation: op })}
-            options={OPERATION_OPTIONS}
+            value={op}
+            onChange={(next) => onChange(go
+              ? { ...(value as any), [opKey]: next, value: valueFor(next, (value as any).value) }
+              : { ...(value as any), operation: next })}
+            options={go ? CYODA_GO_OPERATION_OPTIONS : OPERATION_OPTIONS}
           />
-          <Input
-            placeholder="Value"
-            value={(value as any).value ?? ''}
-            onChange={(e) => onChange({ ...(value as any), value: e.target.value })}
-          />
+          {range ? (
+            <Space>
+              <Input aria-label="From" placeholder="From" value={text((value as any).value?.[0])} onChange={(e) => setBound(0, e.target.value)} />
+              <Input aria-label="To" placeholder="To" value={text((value as any).value?.[1])} onChange={(e) => setBound(1, e.target.value)} />
+            </Space>
+          ) : (
+            <Input
+              placeholder="Value"
+              value={go ? text((value as any).value) : (value as any).value ?? ''}
+              onChange={(e) => onChange({ ...(value as any), value: e.target.value })}
+            />
+          )}
           <Text type="secondary" style={{ fontSize: 12 }}>
             {HelperFeatureFlags.isCyodaGo()
               ? 'Parsed against the field\'s declared type, so "30" matches a numeric field. Paths start with $. (e.g. $.amount, $.tags[*]).'
@@ -138,6 +185,14 @@ export const QueryConditionEditor: React.FC<QueryConditionEditorProps> = ({ valu
           })}>
             + Add condition
           </Button>
+        </Space>
+      )}
+      {go && !EDITED_TYPES.includes(t) && (
+        <Space direction="vertical" style={{ width: '100%' }}>
+          <Text code>{JSON.stringify(value)}</Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            A {t} condition is saved as it is and cannot be changed here; the Config view shows it in the whole workflow.
+          </Text>
         </Space>
       )}
       {t === 'function' && (

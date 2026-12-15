@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryConditionEditor } from './QueryConditionEditor';
 import type { QueryCondition } from '../../gateways';
+import { ExactNumber } from '../../gateways/exactJson';
 
 /**
  * Wraps QueryConditionEditor with state so controlled inputs behave as they do
@@ -159,5 +160,86 @@ describe('QueryConditionEditor — destructive type switch', () => {
     fireEvent.click(optionItem);
     // Should have applied directly.
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ type: 'simple' }));
+  });
+});
+
+describe('QueryConditionEditor on cyoda-go', () => {
+  beforeEach(() => vi.stubEnv('VITE_FEATURE_FLAG_IS_CYODA_GO', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+
+  const chooseOperator = (current: string, next: string) => {
+    fireEvent.mouseDown(document.querySelector(`.ant-select-selection-item[title="${current}"]`) as HTMLElement);
+    fireEvent.click(document.querySelector(`.ant-select-item-option[title="${next}"]`) as HTMLElement);
+  };
+
+  it('treats a null criterion, as cyoda-go exports it, as none', () => {
+    render(<QueryConditionEditor value={null as any} onChange={vi.fn()} />);
+    expect(screen.getByRole('button', { name: /add criterion/i })).toBeInTheDocument();
+  });
+
+  it('changes the operator under the key the condition has, and keeps the other keys', () => {
+    const onChange = vi.fn();
+    render(<Controlled
+      initialValue={{ type: 'simple', jsonPath: '$.n', operatorType: 'EQUALS', value: new ExactNumber('1.0'), 'x-extra': 1 } as any}
+      onChangeSpy={onChange}
+    />);
+    expect(screen.getByDisplayValue('1.0')).toBeInTheDocument();
+    chooseOperator('EQUALS', 'NOT_EQUAL');
+    const next = onChange.mock.lastCall![0];
+    expect(Object.keys(next)).toEqual(['type', 'jsonPath', 'operatorType', 'value', 'x-extra']);
+    expect(next.operatorType).toBe('NOT_EQUAL');
+    expect(String(next.value)).toBe('1.0');
+  });
+
+  it('shows the two bounds of BETWEEN and changes one of them', async () => {
+    const onChange = vi.fn();
+    const high = new ExactNumber('12345678901234567890');
+    render(<Controlled
+      initialValue={{ type: 'simple', jsonPath: '$.n', operator: 'BETWEEN', value: [1, high] } as any}
+      onChangeSpy={onChange}
+    />);
+    const from = screen.getByRole('textbox', { name: 'From' });
+    expect(from).toHaveValue('1');
+    expect(screen.getByRole('textbox', { name: 'To' })).toHaveValue('12345678901234567890');
+    await userEvent.clear(from);
+    await userEvent.type(from, '5');
+    const next = onChange.mock.lastCall![0];
+    expect(next.value[0]).toBe('5');
+    expect(next.value[1]).toBe(high);
+  });
+
+  it('turns a value into two bounds and back when the operator needs it', () => {
+    const onChange = vi.fn();
+    render(<Controlled
+      initialValue={{ type: 'simple', jsonPath: '$.n', operation: 'EQUALS', value: '30' } as any}
+      onChangeSpy={onChange}
+    />);
+    chooseOperator('EQUALS', 'BETWEEN_INCLUSIVE');
+    expect(onChange.mock.lastCall![0]).toEqual({ type: 'simple', jsonPath: '$.n', operation: 'BETWEEN_INCLUSIVE', value: ['30', ''] });
+    chooseOperator('BETWEEN_INCLUSIVE', 'GREATER_THAN');
+    expect(onChange.mock.lastCall![0]).toEqual({ type: 'simple', jsonPath: '$.n', operation: 'GREATER_THAN', value: '30' });
+  });
+
+  it('shows a lifecycle or array condition as text, and asks before replacing it', async () => {
+    const onChange = vi.fn();
+    const lifecycle = { type: 'lifecycle', field: 'state', operatorType: 'EQUALS', value: 'NEW' };
+    renderWithApp(<Controlled initialValue={lifecycle as any} onChangeSpy={onChange} />);
+    expect(screen.getByText(JSON.stringify(lifecycle))).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByTitle('lifecycle'));
+    fireEvent.click(document.querySelector('.ant-select-item-option[title="simple"]') as HTMLElement);
+    expect(await screen.findByText(/discard/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps the pre-check and the settings of a function condition when its name changes', async () => {
+    const onChange = vi.fn();
+    const criterion = { type: 'simple', jsonPath: '$.vip', operatorType: 'EQUALS', value: true };
+    render(<Controlled
+      initialValue={{ type: 'function', function: { name: 'f', config: { retryPolicy: 'NONE' }, criterion } } as any}
+      onChangeSpy={onChange}
+    />);
+    await userEvent.type(screen.getByDisplayValue('f'), 'g');
+    expect(onChange.mock.lastCall![0]).toEqual({ type: 'function', function: { name: 'fg', config: { retryPolicy: 'NONE' }, criterion } });
   });
 });

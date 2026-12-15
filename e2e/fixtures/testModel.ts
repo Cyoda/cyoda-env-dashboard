@@ -38,9 +38,18 @@ export class Cyoda {
     await accepted(this.api.delete(`model/${model.entityName}/${model.modelVersion}`));
   }
 
-  async importWorkflow(model: ModelRef, doc: ReturnType<typeof workflow>): Promise<void> {
-    const data = { importMode: 'MERGE', workflows: [doc] };
-    await accepted(this.api.post(`model/${model.entityName}/${model.modelVersion}/workflow/import`, { data }));
+  /** `doc` as text keeps numbers such as 1.0, which JSON.stringify would change. */
+  async importWorkflow(model: ModelRef, doc: object | string, options: { allowCycles?: boolean } = {}): Promise<void> {
+    const text = typeof doc === 'string' ? doc : JSON.stringify(doc);
+    const data = `{"importMode":"MERGE","workflows":[${text}]${options.allowCycles ? ',"allowCycles":true' : ''}}`;
+    const headers = { 'Content-Type': 'application/json' };
+    await accepted(this.api.post(`model/${model.entityName}/${model.modelVersion}/workflow/import`, { data, headers }));
+  }
+
+  /** The model's workflows as cyoda-go exports them, as text, so that no number changes on the way. */
+  async exportWorkflows(model: ModelRef): Promise<string> {
+    const response = await accepted(this.api.get(`model/${model.entityName}/${model.modelVersion}/workflow/export`));
+    return response.text();
   }
 
   async createEntity(model: ModelRef, data: object): Promise<string> {

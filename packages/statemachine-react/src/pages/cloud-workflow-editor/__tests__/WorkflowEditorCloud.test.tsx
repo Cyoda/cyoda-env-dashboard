@@ -179,8 +179,9 @@ describe('WorkflowEditorCloud — save flow', () => {
       await waitFor(() => {
         expect(gw.saveWorkflow).toHaveBeenCalledWith(
           expect.anything(),
-          expect.objectContaining({ name: 'created', version: '1.4' }),
+          expect.objectContaining({ name: 'created', version: '1.5' }),
           'MERGE',
+          { quiet: true },
         );
       });
     } finally {

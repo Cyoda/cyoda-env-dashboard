@@ -11,9 +11,10 @@
  * without revisiting the HMR-flag-flip behavior the factory test pins.
  */
 
-import { axios } from '@cyoda/http-api-react';
+import { axios, HelperFeatureFlags } from '@cyoda/http-api-react';
 import { MustHaveActiveWorkflowError, RenameIncompleteError, WorkflowNotFoundError } from './errors';
-import type { WorkflowGateway } from './WorkflowGateway';
+import { parseKeepingNumbers } from './exactJson';
+import type { SaveWorkflowOptions, WorkflowGateway } from './WorkflowGateway';
 import type {
   ModelRef,
   WorkflowDoc,
@@ -28,6 +29,46 @@ function exportUrl(modelRef: ModelRef): string {
 
 function importUrl(modelRef: ModelRef): string {
   return `/model/${encodeURIComponent(modelRef.entityName)}/${modelRef.modelVersion}/workflow/import`;
+}
+
+/**
+ * cyoda-go 0.9.1 exports a processor's `attachEntity` only when it is true,
+ * while an import without it means true. Written out, a false stays false
+ * when the workflow is sent back.
+ */
+function withAttachEntity(doc: WorkflowDoc): WorkflowDoc {
+  for (const state of Object.values(doc.states ?? {})) {
+    for (const t of state.transitions ?? []) {
+      for (const p of t.processors ?? []) {
+        if (!p.config || !('attachEntity' in p.config)) p.config = { attachEntity: false, ...p.config };
+      }
+    }
+  }
+  return doc;
+}
+
+/** The model's workflows as cyoda-go exports them, ready to be sent back unchanged. */
+async function exportedWorkflows(modelRef: ModelRef): Promise<WorkflowDoc[]> {
+  if (!HelperFeatureFlags.isCyodaGo()) {
+    const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef));
+    return response.data.workflows ?? [];
+  }
+  const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef), {
+    // Numbers as cyoda-go wrote them (see exactJson.ts).
+    transformResponse: (text: unknown) => (typeof text === 'string' ? parseKeepingNumbers(text) : text),
+  });
+  return (response.data.workflows ?? []).map(withAttachEntity);
+}
+
+/**
+ * Body of an import that sends back workflows cyoda-go already holds. Its cycle
+ * check looks at every workflow of the model, and a cycle it holds was let in
+ * on purpose (`allowCycles`), say by a scheduled transition that polls.
+ */
+function reimport(importMode: WorkflowImportRequest['importMode'], workflows: WorkflowDoc[]): WorkflowImportRequest {
+  return HelperFeatureFlags.isCyodaGo()
+    ? { importMode, workflows, allowCycles: true }
+    : { importMode, workflows };
 }
 
 function toSummary(doc: WorkflowDoc): WorkflowSummary {
@@ -45,17 +86,14 @@ export class CloudWorkflowGateway implements WorkflowGateway {
     if (modelRef === null) {
       throw new Error('CloudWorkflowGateway.listWorkflows: modelRef is required');
     }
-    const url = exportUrl(modelRef);
-    const response = await axios.get<WorkflowExportResponse>(url);
-    return (response.data.workflows ?? []).map(toSummary);
+    return (await exportedWorkflows(modelRef)).map(toSummary);
   }
 
   async loadWorkflow(modelRef: ModelRef | null, name: string): Promise<WorkflowDoc> {
     if (modelRef === null) {
       throw new Error('CloudWorkflowGateway.loadWorkflow: modelRef is required');
     }
-    const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef));
-    const found = (response.data.workflows ?? []).find((w) => w.name === name);
+    const found = (await exportedWorkflows(modelRef)).find((w) => w.name === name);
     if (!found) {
       throw new WorkflowNotFoundError(modelRef.entityName, modelRef.modelVersion, name);
     }
@@ -65,7 +103,8 @@ export class CloudWorkflowGateway implements WorkflowGateway {
   async saveWorkflow(
     modelRef: ModelRef | null,
     doc: WorkflowDoc,
-    mode: 'MERGE'
+    mode: 'MERGE',
+    options: SaveWorkflowOptions = {}
   ): Promise<{ key: string }> {
     if (modelRef === null) {
       throw new Error('CloudWorkflowGateway.saveWorkflow: modelRef is required');
@@ -75,8 +114,7 @@ export class CloudWorkflowGateway implements WorkflowGateway {
     // is without a fetch, so only enforce when the caller is explicitly
     // setting active=false.
     if (doc.active === false) {
-      const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef));
-      const all = response.data.workflows ?? [];
+      const all = await exportedWorkflows(modelRef);
       const otherActive = all.filter((w) => w.active && w.name !== doc.name);
       if (otherActive.length === 0) {
         throw new MustHaveActiveWorkflowError(
@@ -88,7 +126,13 @@ export class CloudWorkflowGateway implements WorkflowGateway {
       }
     }
     const body: WorkflowImportRequest = { importMode: mode, workflows: [doc] };
-    await axios.post(importUrl(modelRef), body);
+    if (options.allowCycles && HelperFeatureFlags.isCyodaGo()) body.allowCycles = true;
+    if (options.quiet) {
+      // muteErrors is the axios instance's own setting (see http-api-react's axios config).
+      await axios.post(importUrl(modelRef), body, { muteErrors: true } as Record<string, unknown>);
+    } else {
+      await axios.post(importUrl(modelRef), body);
+    }
     return { key: doc.name };
   }
 
@@ -96,8 +140,7 @@ export class CloudWorkflowGateway implements WorkflowGateway {
     if (modelRef === null) {
       throw new Error('CloudWorkflowGateway.deleteWorkflow: modelRef is required');
     }
-    const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef));
-    const all = response.data.workflows ?? [];
+    const all = await exportedWorkflows(modelRef);
     const remaining = all.filter((w) => w.name !== name);
     const remainingActive = remaining.filter((w) => w.active);
     if (remainingActive.length === 0) {
@@ -113,8 +156,7 @@ export class CloudWorkflowGateway implements WorkflowGateway {
       // Nothing to do.
       return;
     }
-    const body: WorkflowImportRequest = { importMode: 'REPLACE', workflows: remaining };
-    await axios.post(importUrl(modelRef), body);
+    await axios.post(importUrl(modelRef), reimport('REPLACE', remaining));
   }
 
   async copyWorkflow(
@@ -125,8 +167,7 @@ export class CloudWorkflowGateway implements WorkflowGateway {
     if (modelRef === null) {
       throw new Error('CloudWorkflowGateway.copyWorkflow: modelRef is required');
     }
-    const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef));
-    const all = response.data.workflows ?? [];
+    const all = await exportedWorkflows(modelRef);
 
     if (all.some((w) => w.name === newName)) {
       throw new Error(
@@ -141,8 +182,7 @@ export class CloudWorkflowGateway implements WorkflowGateway {
     }
 
     const clone: WorkflowDoc = { ...source, name: newName };
-    const body: WorkflowImportRequest = { importMode: 'MERGE', workflows: [clone] };
-    await axios.post(importUrl(modelRef), body);
+    await axios.post(importUrl(modelRef), reimport('MERGE', [clone]));
     return { key: newName };
   }
 

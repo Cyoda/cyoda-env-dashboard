@@ -45,7 +45,12 @@ export interface WorkflowGateway {
    * Returns the gateway-key of the affected workflow so callers (e.g. UI navigation)
    * can address it without a follow-up fetch.
    */
-  saveWorkflow(modelRef: ModelRef | null, doc: WorkflowDoc, mode: 'MERGE'): Promise<{ key: string }>;
+  saveWorkflow(
+    modelRef: ModelRef | null,
+    doc: WorkflowDoc,
+    mode: 'MERGE',
+    options?: SaveWorkflowOptions,
+  ): Promise<{ key: string }>;
 
   /**
    * Delete a workflow by name. In cloud mode, enforces the active-workflow
@@ -67,4 +72,14 @@ export interface WorkflowGateway {
    * if the copy succeeds but the delete fails.
    */
   renameWorkflow(modelRef: ModelRef | null, oldName: string, newName: string): Promise<void>;
+}
+
+export interface SaveWorkflowOptions {
+  /**
+   * cyoda-go only: store the workflow even if its automatic transitions form a
+   * cycle, as a scheduled transition that polls does. The person decides.
+   */
+  allowCycles?: boolean;
+  /** Cloud only: show no error message; the caller shows its own. */
+  quiet?: boolean;
 }

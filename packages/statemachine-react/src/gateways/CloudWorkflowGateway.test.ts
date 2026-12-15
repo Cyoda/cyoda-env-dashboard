@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { CloudWorkflowGateway } from './CloudWorkflowGateway';
 import { MustHaveActiveWorkflowError, WorkflowNotFoundError } from './errors';
 
@@ -6,6 +6,9 @@ vi.mock('@cyoda/http-api-react', () => ({
   axios: {
     get: vi.fn(),
     post: vi.fn(),
+  },
+  HelperFeatureFlags: {
+    isCyodaGo: () => import.meta.env.VITE_FEATURE_FLAG_IS_CYODA_GO === 'true',
   },
 }));
 
@@ -533,5 +536,100 @@ describe('CloudWorkflowGateway loadWorkflow — typed not-found error', () => {
     await expect(
       gw.loadWorkflow({ entityName: 'Customer', modelVersion: 1 }, 'missing'),
     ).rejects.toThrow(/Workflow "missing" not found in model Customer v1/);
+  });
+});
+
+describe('CloudWorkflowGateway on cyoda-go', () => {
+  const model = { entityName: 'Customer', modelVersion: 1 };
+  // As cyoda-go exports it: numbers as they were written, workflows in stored order.
+  const exportText = '{"entityName":"Customer","modelVersion":1,"workflows":['
+    + '{"version":"1.5","name":"a","initialState":"s","active":true,"criterion":{"type":"simple","jsonPath":"$.n","operatorType":"EQUALS","value":1.0},"states":{"s":{}}},'
+    + '{"version":"1.5","name":"b","initialState":"s","active":true,"annotations":{"big":12345678901234567890},"states":{"s":{}}},'
+    + '{"version":"1.5","name":"c","initialState":"s","active":false,"states":{"s":{}}}]}';
+  const workflowsOf = (text: string) => text.slice(text.indexOf('['), -1);
+  /** The text of one workflow in the export. */
+  const exported = (name: string) => exportText.match(new RegExp(`\\{"version":"1.5","name":"${name}".*?"states":\\{"s":\\{\\}\\}\\}`))![0];
+
+  let gateway: CloudWorkflowGateway;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('VITE_FEATURE_FLAG_IS_CYODA_GO', 'true');
+    gateway = new CloudWorkflowGateway();
+    // Like axios: the answer's text goes through the transformResponse the call passes.
+    (axios.get as any).mockImplementation(async (_url: string, config?: { transformResponse?: (t: string) => unknown }) => ({
+      data: config?.transformResponse ? config.transformResponse(exportText) : JSON.parse(exportText),
+    }));
+    (axios.post as any).mockResolvedValue({ data: { success: true } });
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  const posted = () => (axios.post as any).mock.calls.map(([, body]: [string, unknown]) => JSON.stringify(body));
+
+  it('saves a loaded workflow with its numbers as cyoda-go wrote them', async () => {
+    const a = await gateway.loadWorkflow(model, 'a');
+    const b = await gateway.loadWorkflow(model, 'b');
+    await gateway.saveWorkflow(model, a, 'MERGE');
+    await gateway.saveWorkflow(model, b, 'MERGE');
+    expect(posted()).toEqual([
+      `{"importMode":"MERGE","workflows":[${exported('a')}]}`,
+      `{"importMode":"MERGE","workflows":[${exported('b')}]}`,
+    ]);
+  });
+
+  it('puts back the attachEntity: false that the export of a processor leaves out', async () => {
+    // cyoda-go 0.9.1 exports a processor's attachEntity only when true, and an import without it means true.
+    const text = '{"entityName":"Customer","modelVersion":1,"workflows":[{"version":"1.5","name":"p","initialState":"s","active":true,'
+      + '"states":{"s":{"transitions":[{"name":"t","next":"s","manual":true,"processors":['
+      + '{"type":"externalized","name":"off","config":{"calculationNodesTags":"x"}},'
+      + '{"type":"externalized","name":"bare"},'
+      + '{"type":"externalized","name":"on","config":{"attachEntity":true}}]}]}}}]}';
+    (axios.get as any).mockImplementation(async (_url: string, config: { transformResponse: (t: string) => unknown }) => ({
+      data: config.transformResponse(text),
+    }));
+    const doc = await gateway.loadWorkflow(model, 'p');
+    await gateway.saveWorkflow(model, doc, 'MERGE');
+    expect(JSON.parse(posted()[0]).workflows[0].states.s.transitions[0].processors).toEqual([
+      { type: 'externalized', name: 'off', config: { attachEntity: false, calculationNodesTags: 'x' } },
+      { type: 'externalized', name: 'bare', config: { attachEntity: false } },
+      { type: 'externalized', name: 'on', config: { attachEntity: true } },
+    ]);
+  });
+
+  it('a quiet save leaves the error message to the caller', async () => {
+    await gateway.saveWorkflow(model, { version: '1.5', name: 'p', initialState: 's', states: { s: {} } } as any, 'MERGE', { quiet: true });
+    expect((axios.post as any).mock.calls[0][2]).toEqual({ muteErrors: true });
+  });
+
+  it('saving one workflow sends only that one, with MERGE, so the others stay as they are', async () => {
+    const a = await gateway.loadWorkflow(model, 'a');
+    await gateway.saveWorkflow(model, { ...a, desc: 'changed' }, 'MERGE');
+    const body = JSON.parse(posted()[0]);
+    expect(body.importMode).toBe('MERGE');
+    expect(body.workflows.map((w: { name: string }) => w.name)).toEqual(['a']);
+  });
+
+  it('allows cycles only when asked to', async () => {
+    const a = await gateway.loadWorkflow(model, 'a');
+    await gateway.saveWorkflow(model, a, 'MERGE');
+    await gateway.saveWorkflow(model, a, 'MERGE', { allowCycles: true });
+    expect(posted().map((body: string) => JSON.parse(body).allowCycles)).toEqual([undefined, true]);
+  });
+
+  it('deleting sends the others back unchanged, in their order, and allows the cycles they already have', async () => {
+    await gateway.deleteWorkflow(model, 'b');
+    const all = JSON.parse(workflowsOf(exportText)) as unknown[];
+    const kept = workflowsOf(exportText).replace(`,${exported('b')}`, '');
+    expect(JSON.parse(kept)).toHaveLength(all.length - 1);
+    expect(posted()).toEqual([`{"importMode":"REPLACE","workflows":${kept},"allowCycles":true}`]);
+  });
+
+  it('copying keeps every field and allows the cycles the source already has', async () => {
+    await gateway.copyWorkflow(model, 'b', 'b2');
+    expect(posted()).toEqual([
+      '{"importMode":"MERGE","workflows":[{"version":"1.5","name":"b2","initialState":"s","active":true,'
+        + '"annotations":{"big":12345678901234567890},"states":{"s":{}}}],"allowCycles":true}',
+    ]);
   });
 });

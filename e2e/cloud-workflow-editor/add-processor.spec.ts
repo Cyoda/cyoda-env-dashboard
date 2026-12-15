@@ -1,7 +1,6 @@
 import { test, expect, workflow } from '../fixtures/testModel';
-import { REFUSES_SCHEMA_1_5 } from './versionCheck';
 
-test.fixme('add an externalized processor to a transition → save', REFUSES_SCHEMA_1_5, async ({ page, cyoda, model }) => {
+test('add an externalized processor to a transition → save', async ({ page, cyoda, model }) => {
   const transition = { name: 't', next: 'draft', manual: true };
   await cyoda.importWorkflow(model, workflow('wf', { draft: { transitions: [transition] } }));
   await page.goto(`/workflow/${model.entityName}/${model.modelVersion}/wf`);

@@ -97,7 +97,8 @@ export const WorkflowsCloud: React.FC = () => {
     try {
       const gateway = getWorkflowGateway();
       const doc = await gateway.loadWorkflow(modelRef, name);
-      await updateMutation.mutateAsync({ modelRef, doc: { ...doc, active } });
+      // Only the flag changes, so a cycle the stored workflow has stays allowed.
+      await updateMutation.mutateAsync({ modelRef, doc: { ...doc, active }, allowCycles: true });
       message.success(active ? `Activated "${name}"` : `Deactivated "${name}"`);
     } catch (err) {
       message.error(`Failed to ${active ? 'activate' : 'deactivate'} "${name}": ${(err as Error).message}`);
