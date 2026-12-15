@@ -113,7 +113,8 @@ jobs:
 
   dashboard-e2e:
     name: Browser tests (${{ matrix.provider }})
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: Playwright 1.59 has no browsers for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
