@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
 import { Modal, Select, Space, Table, Tag, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
+import { HelperFeatureFlags } from '@cyoda/http-api-react';
 import { getInstancesGateway, type AuditEvent } from '../../gateways';
 
 const { Text } = Typography;
+
+type Severity = 'INFO' | 'ERROR' | 'DEBUG' | 'WARN';
+const SEVERITIES: Severity[] = ['DEBUG', 'INFO', 'WARN', 'ERROR'];
 
 export interface StateMachineAuditModalProps {
   open: boolean;
@@ -14,10 +18,15 @@ export interface StateMachineAuditModalProps {
 }
 
 export const StateMachineAuditModal: React.FC<StateMachineAuditModalProps> = ({ open, onClose, entityId, transactionId }) => {
-  const [severity, setSeverity] = useState<'INFO' | 'ERROR' | 'DEBUG' | 'WARN'>('DEBUG');
+  // cyoda-go answers the events of exactly the severity asked for, so it starts with all of them.
+  const go = HelperFeatureFlags.isCyodaGo();
+  const [severity, setSeverity] = useState<Severity | 'ALL'>(go ? 'ALL' : 'DEBUG');
   const query = useQuery({
     queryKey: ['cloud-instances', 'audit', entityId, transactionId ?? null, severity],
-    queryFn: () => getInstancesGateway().loadAuditEvents(entityId, { severity, limit: 50, transactionId }),
+    queryFn: () => getInstancesGateway().loadAuditEvents(
+      entityId,
+      severity === 'ALL' ? { limit: 50, transactionId } : { severity, limit: 50, transactionId },
+    ),
     enabled: open,
   });
   const items = query.data?.items ?? [];
@@ -51,13 +60,11 @@ export const StateMachineAuditModal: React.FC<StateMachineAuditModalProps> = ({ 
   return (
     <Modal open={open} onCancel={onClose} footer={null} width={1200} title={title}>
       <Space style={{ marginBottom: 12 }}>
-        <Text>Minimum Severity:</Text>
+        <Text>{go ? 'Severity:' : 'Minimum Severity:'}</Text>
         <Select value={severity} onChange={setSeverity} style={{ width: 120 }}
           options={[
-            { value: 'DEBUG', label: 'DEBUG' },
-            { value: 'INFO',  label: 'INFO' },
-            { value: 'WARN',  label: 'WARN' },
-            { value: 'ERROR', label: 'ERROR' },
+            ...(go ? [{ value: 'ALL', label: 'All' }] : []),
+            ...SEVERITIES.map((s) => ({ value: s, label: s })),
           ]} />
       </Space>
       <Table dataSource={items} columns={columns as any} rowKey={(r) => `${r.transactionId}/${r.utcTime}/${r.eventType ?? r.changeType ?? ''}`} size="small" loading={query.isLoading} pagination={{ pageSize: 10 }} />

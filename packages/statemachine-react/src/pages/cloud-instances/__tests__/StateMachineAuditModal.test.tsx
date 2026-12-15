@@ -1,6 +1,6 @@
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { StateMachineAuditModal } from '../StateMachineAuditModal';
@@ -62,5 +62,29 @@ describe('StateMachineAuditModal', () => {
     } as any);
     renderIt({ open: true, entityId: 'eid' });
     expect(screen.getByText('Minimum Severity:')).toBeInTheDocument();
+  });
+});
+
+describe('StateMachineAuditModal on cyoda-go', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('VITE_FEATURE_FLAG_IS_CYODA_GO', 'true');
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  // cyoda-go answers events of exactly the severity asked for: DEBUG alone hides the INFO ones.
+  it('asks for events of every severity at first, and for one when it is chosen', async () => {
+    const loadAuditEvents = vi.fn().mockResolvedValue({ items: [], hasNext: false });
+    vi.mocked(getInstancesGateway).mockReturnValue({ loadAuditEvents } as any);
+    renderIt({ open: true, entityId: 'eid' });
+
+    await waitFor(() => expect(loadAuditEvents).toHaveBeenCalledTimes(1));
+    expect(loadAuditEvents.mock.calls[0][1]).not.toHaveProperty('severity');
+    expect(screen.getByText('Severity:')).toBeInTheDocument();
+
+    fireEvent.mouseDown(document.querySelector('.ant-select-selection-item[title="All"]') as HTMLElement);
+    fireEvent.click(document.querySelector('.ant-select-item-option[title="INFO"]') as HTMLElement);
+    await waitFor(() => expect(loadAuditEvents).toHaveBeenCalledTimes(2));
+    expect(loadAuditEvents.mock.calls[1][1]).toMatchObject({ severity: 'INFO' });
   });
 });
