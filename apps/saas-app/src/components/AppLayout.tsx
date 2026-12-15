@@ -3,7 +3,7 @@ import { Alert, Button, Layout, Spin } from 'antd';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AppHeader } from './AppHeader';
 import { LeftSideMenu } from './LeftSideMenu';
-import { useAppStore } from '@cyoda/cyoda-sass-react';
+import { useAppStore } from '../stores/appStore';
 import { useSession } from '../auth/useSession';
 import './AppLayout.scss';
 

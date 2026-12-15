@@ -4,7 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider, Spin, theme as antdTheme, App as AntdApp } from 'antd';
 import type { ThemeConfig } from 'antd';
 import { AppRoutes } from './routes';
-import { ErrorBoundary } from '@cyoda/ui-lib-react';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { useThemeStore } from './stores/themeStore';
 import { queryClient } from './queryClient';
 import './App.scss';

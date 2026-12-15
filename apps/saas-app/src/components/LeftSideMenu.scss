@@ -31,6 +31,7 @@
 .saas-left-side-menu {
   background: var(--refine-bg-secondary) !important;
   border-right: none !important;
+  transition: all 0.2s; // Ant Design leaves out the background, which changes with the theme
 
   // Glassmorphism effect
   backdrop-filter: blur(20px);

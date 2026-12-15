@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 
-vi.mock('@cyoda/cyoda-sass-react', () => ({
+vi.mock('../../stores/appStore', () => ({
   useAppStore: (selector: (s: any) => unknown) => selector({ isToggledMenu: false, toggleMenu: () => {} }),
 }));
 vi.mock('../AppHeader', () => ({ AppHeader: () => <div>header</div> }));

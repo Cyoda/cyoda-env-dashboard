@@ -1,0 +1,47 @@
+/** React Query hooks that read the workflows and the entity models. */
+
+import { useQuery } from '@tanstack/react-query';
+import { getEntityModelList } from './index';
+import type { EntityModelListItem } from './index';
+import { getWorkflowGateway } from './workflows';
+import type { ModelRef, WorkflowDoc, WorkflowSummary } from './workflows/workflowDocTypes';
+
+export const queryKeys = {
+  workflows: () => ['workflows'] as const,
+  workflowsList: (modelRef?: ModelRef | null) =>
+    [...queryKeys.workflows(), 'list', modelRef ?? null] as const,
+  workflowDoc: (modelRef: ModelRef | null, name: string | undefined) =>
+    [...queryKeys.workflows(), 'doc', modelRef, name] as const,
+  entityModelList: () => ['entity-model-list'] as const,
+};
+
+export function useWorkflowsList(modelRef: ModelRef | null = null): ReturnType<typeof useQuery<WorkflowSummary[]>> {
+  return useQuery<WorkflowSummary[]>({
+    queryKey: queryKeys.workflowsList(modelRef),
+    queryFn: async () => {
+      const gateway = getWorkflowGateway();
+      return gateway.listWorkflows(modelRef);
+    },
+  });
+}
+
+export function useWorkflowDoc(modelRef: ModelRef | null, name: string, enabled = true) {
+  return useQuery<WorkflowDoc>({
+    queryKey: queryKeys.workflowDoc(modelRef, name),
+    queryFn: async () => {
+      const gateway = getWorkflowGateway();
+      return gateway.loadWorkflow(modelRef, name);
+    },
+    enabled: enabled && !!name,
+  });
+}
+
+export function useEntityModelList() {
+  return useQuery<EntityModelListItem[]>({
+    queryKey: queryKeys.entityModelList(),
+    queryFn: async () => {
+      const response = await getEntityModelList();
+      return response.data ?? [];
+    },
+  });
+}

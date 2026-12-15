@@ -22,28 +22,10 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true,
 
-    /* Path aliases.
-     *
-     * Each `@/` alias is multi-path: tsc falls back to the next candidate
-     * when the first doesn't resolve. This matters because `tsc --noEmit`
-     * follows relative imports into the workspace packages (ui-lib-react,
-     * reporting-react, etc.), and those packages use `@/types` etc. as
-     * their own internal aliases. Without the fallback, a `@/types`
-     * import inside reporting-react resolves against saas-app's src.
-     */
+    /* Path aliases */
     "baseUrl": ".",
     "paths": {
-      "@/*": [
-        "./src/*",
-        "../../packages/statemachine-react/src/*",
-        "../../packages/ui-lib-react/src/*"
-      ],
-      "@cyoda/ui-lib-react": ["../../packages/ui-lib-react/src"],
-      "@cyoda/ui-lib-react/*": ["../../packages/ui-lib-react/src/*"],
-      "@cyoda/http-api-react": ["../../packages/http-api-react/src"],
-      "@cyoda/cyoda-sass-react": ["../../packages/cyoda-sass-react/src"],
-      "@cyoda/statemachine-react": ["../../packages/statemachine-react/src"],
-      "@cyoda/cobi-react": ["./src/cobi-react.d.ts"]
+      "@/*": ["./src/*"]
     },
 
     /* Types */

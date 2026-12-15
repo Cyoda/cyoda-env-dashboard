@@ -320,7 +320,8 @@ because a new name would otherwise go to the end and change which workflow is ch
    - Instances: an advanced search with more than 1,000 matches is refused (`SEARCH_RESULT_LIMIT`)
      instead of paged.
 3. **The new Entity Viewer**, starting with its own design.
-4. **Removing Java-platform code** from `main`.
+4. **Removing Java-platform code** from `main`: done, as described in
+   `docs/superpowers/plans/2026-12-15-remove-java-platform.md`.
 5. **Release pipeline and versioning**, including deployment to Cloud Run.
 
 ## 16. Left to the builder

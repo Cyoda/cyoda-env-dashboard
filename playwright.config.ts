@@ -21,7 +21,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'dashboard', testDir: './e2e/dashboard' },
-    { name: 'cloud-instances', testDir: './e2e/cloud-instances' },
-    { name: 'cloud-workflow-editor', testDir: './e2e/cloud-workflow-editor' },
+    { name: 'instances', testDir: './e2e/instances' },
+    { name: 'workflows', testDir: './e2e/workflows' },
   ],
 });

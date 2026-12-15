@@ -14,16 +14,8 @@ dist/
 build/
 
 # Environment variables
-# .env.template and .env*.example files are committed templates/examples;
-# every other .env* file is local and ignored
+# The web build needs none; any .env file is local
 .env*
-!.env.template
-!.env*.example
-
-# Ignore .env files in packages (for standalone development)
-packages/*/.env.local
-packages/*/.env.development.local
-packages/*/.env.production.local
 
 # IDE
 .vscode/

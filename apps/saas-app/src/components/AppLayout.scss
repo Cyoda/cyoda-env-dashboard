@@ -8,6 +8,7 @@
     padding: 24px; // Outer spacing - creates gap between sidebar and container
     min-height: calc(100vh - 56px);
     background: var(--refine-bg-primary);
+    overflow: auto; // Content wider than the window scrolls here, not the whole page
 
     // Add subtle gradient overlay
     position: relative;

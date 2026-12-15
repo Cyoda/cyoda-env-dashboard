@@ -1,6 +1,5 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
-import { resolve } from 'path'
 
 export default defineConfig({
   plugins: [react()],
@@ -55,34 +54,7 @@ export default defineConfig({
       '**/dist/**',
       '**/e2e/**',
       '**/*.spec.ts',
-      '**/*.spec.js',
-      '.old_project/**',
-      'packages/cobi-react/**',
-      'packages/cyoda-sass-react/**'
+      '**/*.spec.js'
     ]
-  },
-  resolve: {
-    alias: {
-      '@': resolve(__dirname, './packages/ui-lib-react/src'),
-      '@cyoda/http-api-react/api/entities': resolve(__dirname, './packages/http-api-react/src/api/entities.ts'),
-      '@cyoda/http-api-react/api': resolve(__dirname, './packages/http-api-react/src/api'),
-      '@cyoda/http-api-react/utils': resolve(__dirname, './packages/http-api-react/src/utils'),
-      '@cyoda/http-api-react/stores/globalUiSettingsStore': resolve(__dirname, './packages/http-api-react/src/stores/globalUiSettingsStore.ts'),
-      '@cyoda/http-api-react/stores': resolve(__dirname, './packages/http-api-react/src/stores'),
-      '@cyoda/http-api-react': resolve(__dirname, './packages/http-api-react/src/index.ts'),
-      '@cyoda/ui-lib-react/components/CodeEditor/monacoWorkers': resolve(__dirname, './packages/ui-lib-react/src/components/CodeEditor/monacoWorkers.ts'),
-      '@cyoda/ui-lib-react': resolve(__dirname, './packages/ui-lib-react/src/index.ts'),
-      '@cyoda/tasks-react': resolve(__dirname, './packages/tasks-react/src/index.ts'),
-      '@cyoda/statemachine-react': resolve(__dirname, './packages/statemachine-react/src/index.ts'),
-      '@cyoda/reporting-react': resolve(__dirname, './packages/reporting-react/src/index.ts'),
-      'monaco-editor': resolve(__dirname, './vitest.monaco-mock.ts'),
-      // Mock monaco-editor workers
-      'monaco-editor/esm/vs/editor/editor.worker?worker': resolve(__dirname, './vitest.worker-mock.ts'),
-      'monaco-editor/esm/vs/language/json/json.worker?worker': resolve(__dirname, './vitest.worker-mock.ts'),
-      'monaco-editor/esm/vs/language/css/css.worker?worker': resolve(__dirname, './vitest.worker-mock.ts'),
-      'monaco-editor/esm/vs/language/html/html.worker?worker': resolve(__dirname, './vitest.worker-mock.ts'),
-      'monaco-editor/esm/vs/language/typescript/ts.worker?worker': resolve(__dirname, './vitest.worker-mock.ts'),
-    }
   }
 })
-

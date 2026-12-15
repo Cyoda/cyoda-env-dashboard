@@ -1,2 +1,0 @@
-export { ResizableTitle } from './ResizableTitle';
-

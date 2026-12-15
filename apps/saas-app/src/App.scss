@@ -427,6 +427,11 @@ div.ant-card.ant-card-borderless > .ant-card-body {
   padding-left: 0 !important;
 }
 
+// A short table keeps its place: what is below it does not move up.
+.ant-spin-nested-loading {
+  min-height: 200px;
+}
+
 // Global Table Styling - CYODA Theme
 .ant-table {
   background: transparent;

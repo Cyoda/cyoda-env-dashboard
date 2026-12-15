@@ -1,8 +1,7 @@
 # The dashboard's web pages
 
-`@cyoda/saas-app` is the web part of the dashboard: a Vite and React app that
-puts the Workflows and Instances screens of `@cyoda/statemachine-react` behind a
-login page. The backend in [`apps/backend`](../backend/README.md) serves its
+`@cyoda/saas-app` is the web part of the dashboard: a Vite and React app with
+the Workflows and Instances screens behind a login page. The backend in [`apps/backend`](../backend/README.md) serves its
 build and everything it calls, from one origin. The
 [repository README](../../README.md) says how to start the whole dashboard.
 
@@ -54,17 +53,23 @@ build.
 ## How the pages talk to the backend
 
 - The browser holds one `HttpOnly` session cookie and no token.
-- Calls to cyoda-go go to `/api/...` on the same origin, without an
-  `Authorization` header (`packages/http-api-react/src/config/axios.ts`). The
+- Every call to cyoda-go goes through the axios instance in `src/api/axios.ts`,
+  to `/api/...` on the same origin and without an `Authorization` header. The
   backend adds the person's cyoda token and passes the call on if it is on its
   allow-list.
-- A 401 from `/api` leads to the login page. 502 and 503 mean that the backend
-  cannot reach cyoda-go or the provider; they are shown as errors and keep the
-  session.
+- A 401 from `/api` leads to the login page, once, however many calls fail
+  together.
+- 502, 503 and 504 are shown as errors and keep the session. 502 means that the
+  backend cannot reach cyoda-go, or that cyoda-go refuses the backend's own
+  credentials; 504, that cyoda-go did not answer in time. 503 means that the
+  backend cannot read the session, or cannot confirm at the provider that the
+  person still has access.
+- `src/api/errors.ts` shows the errors. A call with `muteErrors: true` shows
+  none; the caller does.
 - `src/auth/session.ts` asks `GET /auth/session` who is signed in and logs out
   with `POST /auth/logout`, then follows the provider's end-session address.
 - `src/auth/startup.ts` removes what older versions of the dashboard left in
-  the browser: stored tokens and the Technical view setting.
+  the browser: stored tokens and a setting that nothing reads any more.
 
 ## Layout
 
@@ -72,11 +77,31 @@ build.
 apps/saas-app/src/
   main.tsx            start-up
   App.tsx             providers, theme, router
+  monaco.ts           the code editor, served by the app and not by a CDN
   routes/index.tsx    the routes
   auth/               session, login state, start-up clean-up
   pages/Login.tsx     the login page
-  components/         layout, header, menu
+  stores/             the theme and the folded menu, kept in the browser
+  components/         layout, header, menu, model picker, error page
+  api/                calls to cyoda-go: axios, errors, entity models
+  api/workflows/      reading and importing the workflows of a model
+  features/workflows/ the Workflows screens: the list, one workflow read-only,
+                      and the checked actions
+  features/instances/ the Instances screens: the list, and one entity in tabs
+  features/graph/     the graph of a workflow, which both of them show
 ```
+
+Imports go one way, so that each part can be read and changed alone:
+
+- `features/` imports from `api/` and `components/`, never the other way round.
+- `features/workflows/` and `features/instances/` both import from
+  `features/graph/`, and never from each other. What both of them need goes into
+  `features/graph/` if it belongs to the graph, and otherwise into `api/` or
+  `components/`.
+
+The screens, the graph and the code editor are loaded after the login page, with
+the first screen that needs them (`src/routes/index.tsx`). Import them from
+there only, or they end up in the part that every visitor loads first.
 
 [docs/feature-matrix.md](../../docs/feature-matrix.md) lists the routes, the
 screens behind them, and the cyoda-go calls they make.
@@ -84,11 +109,12 @@ screens behind them, and the cyoda-go calls they make.
 ## Tests
 
 ```bash
-pnpm vitest run apps/saas-app/src
+pnpm vitest run apps/saas-app
 pnpm --filter @cyoda/saas-app type-check
 ```
 
-The browser tests in `e2e/` run against the built dashboard, not against
+The Vitest configuration is `vitest.config.ts` in the repository root. The
+browser tests in `e2e/` run against the built dashboard, not against
 `pnpm dev`; the repository README says how to run them.
 
 ## Problems

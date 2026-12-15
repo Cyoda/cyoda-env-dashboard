@@ -10,7 +10,6 @@
 !apps/backend/cmd
 !apps/backend/internal
 !apps/saas-app
-!packages
 
 # The same inside those directories.
 **/.git

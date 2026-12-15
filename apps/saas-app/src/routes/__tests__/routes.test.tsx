@@ -5,12 +5,12 @@ import { MemoryRouter, Outlet } from 'react-router-dom';
 vi.mock('../../components/AppLayout', () => ({ AppLayout: () => <Outlet /> }));
 vi.mock('../../pages/Login', () => ({ default: () => <div>login page</div> }));
 vi.mock('../../monaco', () => ({}));
-vi.mock('@cyoda/statemachine-react', () => {
+vi.mock('../../features', () => {
   const Workflows = () => <div>workflows screen</div>;
-  const WorkflowEditorCloud = () => <div>workflow editor screen</div>;
+  const WorkflowReadOnly = () => <div>workflow screen</div>;
   const Instances = () => <div>instances screen</div>;
   const InstanceDetail = () => <div>instance detail screen</div>;
-  return { Workflows, WorkflowEditorCloud, Instances, InstanceDetail };
+  return { Workflows, WorkflowReadOnly, Instances, InstanceDetail };
 });
 
 import { AppRoutes } from '../index';
@@ -39,8 +39,8 @@ describe('routes', () => {
 
   it.each([
     ['/workflows', 'workflows screen'],
-    ['/workflow/Order/1/new', 'workflow editor screen'],
-    ['/workflow/Order/1/main', 'workflow editor screen'],
+    ['/workflow/Order/1/new', 'workflow screen'],
+    ['/workflow/Order/1/main', 'workflow screen'],
     ['/instances', 'instances screen'],
     ['/instances/abc', 'instance detail screen'],
     ['/login', 'login page'],
