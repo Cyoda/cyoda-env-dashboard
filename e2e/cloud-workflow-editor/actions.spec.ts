@@ -53,6 +53,25 @@ test('deactivating the only active workflow is refused, with the reason', async 
   expect(await cyoda.exportWorkflows(model)).toBe(before);
 });
 
+test('in a model whose only workflow is inactive, copying it is allowed: the default workflow stays in charge', async ({ page, cyoda, model }) => {
+  const off = { ...workflow('off', { draft: {} }), active: false };
+  await cyoda.importWorkflow(model, off);
+  const before = await cyoda.exportWorkflows(model);
+
+  await page.goto(listOf(model));
+  await page.getByRole('row', { name: /^off / }).getByRole('button', { name: 'Duplicate' }).click();
+  await page.getByLabel('new name').fill('off again');
+  await page.getByRole('button', { name: 'OK' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Copy workflow "off"' });
+  await expect(dialog.getByText('Checked: no entity would be left in a state its workflow does not declare.')).toBeVisible();
+  await expect(dialog.getByText('This cannot be done')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Copy to "off again"' }).click();
+  await expect(page.getByText('Copied "off" to "off again"')).toBeVisible();
+
+  const copy = workflowText(before, 'off').replace('"name":"off"', '"name":"off again"');
+  expect(await cyoda.exportWorkflows(model)).toBe(before.replace(/\]\}(\s*)$/, `,${copy}]}$1`));
+});
+
 // `order` puts an entity of this test in the state Open.
 test('an import that drops the state of the demo\'s entities warns with their number, and goes ahead on the typed name', async ({ page, cyoda, order: _order }) => {
   const { name, version } = readFixture().model;

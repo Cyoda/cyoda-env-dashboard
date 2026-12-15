@@ -39,9 +39,6 @@ function listNames(names: Array<string | null>): string {
 }
 
 function refusalText(r: Refusal): string {
-  if (r.kind === 'no-active' && r.already) {
-    return 'This model has no active workflow, so cyoda-go runs every entity on its default workflow. Activate one of its workflows first, or import an active one.';
-  }
   if (r.kind === 'no-active') {
     return 'No active workflow would be left in this model, and cyoda-go would run every entity on its default workflow. Activate another workflow first.';
   }

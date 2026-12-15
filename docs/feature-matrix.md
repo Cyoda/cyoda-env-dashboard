@@ -114,8 +114,8 @@ true, so that the file imports back to what is stored.
 The list imports a workflow file and activates, deactivates, copies and renames
 whole workflows, each as one workflow import. Before each, it counts by state
 (`POST /entity/stats/{e}/{v}/query`) the entities each active workflow would
-handle, refuses an action that leaves no active workflow or activates one that
-is never chosen, and warns, with the numbers, about entities that would be left
+handle, refuses an action that takes a model from active workflows to none or
+activates one that is never chosen, and warns, with the numbers, about entities that would be left
 in a state their workflow does not declare (spec section 13a). There is no
 delete. An import names what the file changes, `attachEntity` included, and the
 file's own unguarded cycles of automatic transitions, which the person confirms;

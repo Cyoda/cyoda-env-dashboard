@@ -9,6 +9,7 @@ import {
   toCount,
   type Plan,
   type StateCounts,
+  type WorkflowAction,
 } from './check';
 import type { QueryCondition, WorkflowDoc } from '../../../gateways';
 
@@ -130,19 +131,44 @@ describe('populations: which entities each active workflow handles', () => {
 });
 
 describe('refusals', () => {
-  it('refuses an action that leaves no active workflow', () => {
-    const plan = planAction([wf('only', ['Open']), wf('off', ['Open'], { active: false })], { kind: 'deactivate', name: 'only' });
+  it('refuses an action that takes the model from active workflows to none', () => {
     const stored = [wf('only', ['Open']), wf('off', ['Open'], { active: false })];
-    expect(refusals(stored, plan)).toEqual([{ kind: 'no-active', already: false }]);
-    expect(check(stored, plan, new Map())).toEqual({ refusals: [{ kind: 'no-active', already: false }], stuck: [] });
+    const plan = planAction(stored, { kind: 'deactivate', name: 'only' });
+    expect(refusals(stored, plan)).toEqual([{ kind: 'no-active' }]);
+    expect(check(stored, plan, new Map())).toEqual({ refusals: [{ kind: 'no-active' }], stuck: [] });
   });
 
-  it('says when the model has no active workflow already', () => {
+  describe('in a model that has no active workflow, and so runs on the default workflow', () => {
     const stored = [wf('off', ['Open'], { active: false })];
-    const plan = planAction(stored, { kind: 'copy', name: 'off', newName: 'off2' });
-    expect(refusals(stored, plan)).toEqual([{ kind: 'no-active', already: true }]);
-    expect(refusals([], planAction([], { kind: 'import', workflow: wf('new', ['Open'], { active: false }) })))
-      .toEqual([{ kind: 'no-active', already: true }]);
+
+    it.each<[string, WorkflowAction]>([
+      ['a copy', { kind: 'copy', name: 'off', newName: 'off2' }],
+      ['a rename', { kind: 'rename', name: 'off', newName: 'renamed' }],
+      ['an import of an inactive workflow', { kind: 'import', workflow: wf('new', ['Open'], { active: false }) }],
+      ['an import of an inactive version of its workflow', { kind: 'import', workflow: wf('off', ['Closed'], { active: false }) }],
+    ])('allows %s, which changes nothing about which workflow is chosen', (_, action) => {
+      const plan = planAction(stored, action);
+      expect(refusals(stored, plan)).toEqual([]);
+      // The default workflow keeps every entity: nothing to count, nothing new to judge.
+      expect(toCount(stored, plan)).toEqual([]);
+      expect(check(stored, plan, new Map())).toEqual({ refusals: [], stuck: [] });
+    });
+
+    it('allows the same in a model with no workflow at all', () => {
+      const plan = planAction([], { kind: 'import', workflow: wf('new', ['Open'], { active: false }) });
+      expect(refusals([], plan)).toEqual([]);
+      expect(check([], plan, new Map())).toEqual({ refusals: [], stuck: [] });
+    });
+
+    it('checks an activation as usual: the default workflow\'s entities would be left in its states', () => {
+      const plan = planAction(stored, { kind: 'activate', name: 'off' });
+      expect(refusals(stored, plan)).toEqual([]);
+      expect(toCount(stored, plan).map((p) => [p.workflow?.name ?? null, p.condition])).toEqual([['off', undefined]]);
+      expect(check(stored, plan, counts([undefined, { CREATED: 2 }]))).toEqual({
+        refusals: [],
+        stuck: [{ workflow: 'off', state: 'CREATED', count: 2 }],
+      });
+    });
   });
 
   it('refuses to activate a workflow that an earlier active one without criterion always comes before', () => {

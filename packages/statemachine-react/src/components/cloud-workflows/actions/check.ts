@@ -47,8 +47,8 @@ export interface Population {
 }
 
 export type Refusal =
-  /** `already`: the model has no active workflow before the action either. */
-  | { kind: 'no-active'; already: boolean }
+  /** The action would take the model from one or more active workflows to none. */
+  | { kind: 'no-active' }
   | { kind: 'never-chosen'; workflow: string; catchAll: string };
 
 /** Entities in a state their workflow does not declare. workflow null: the default workflow. */
@@ -180,7 +180,9 @@ export function populationKey(condition: QueryCondition | undefined): string {
 
 export function refusals(stored: WorkflowDoc[], plan: Plan): Refusal[] {
   const active = plan.after.filter(isActive);
-  if (active.length === 0) return [{ kind: 'no-active', already: !stored.some(isActive) }];
+  // A model that has none already runs on the default workflow; an action
+  // that leaves it so changes nothing about which workflow is chosen.
+  if (active.length === 0 && stored.some(isActive)) return [{ kind: 'no-active' }];
   if (plan.activates) {
     const catchAll = active.slice(0, active.findIndex((w) => w.name === plan.subject)).find(takesAll);
     if (catchAll) return [{ kind: 'never-chosen', workflow: plan.subject, catchAll: catchAll.name }];
