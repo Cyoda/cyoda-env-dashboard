@@ -13,8 +13,9 @@ package's `dev` script overrides it, in that script in `package.json`.
 | `8191` | sign-in provider of the demo | `scripts/dashboard.sh up demo`               |
 | `8192` | cyoda-go of the demo       | `scripts/dashboard.sh up demo`                 |
 
-`http://localhost:5173` is the canonical URL for the Cyoda Env Dashboard during
-local development. The port is set explicitly in `apps/saas-app/vite.config.ts`.
+`http://localhost:5173` serves the web pages with instant reload during work
+on them, and passes `/api` and `/auth` to the dashboard at `5180`. The port is
+set in `apps/saas-app/vite.config.ts`.
 
 `5180` is the local address of the dashboard (backend and web build in one
 image) started by `scripts/dashboard.sh up <target>`. It is bound to
@@ -36,8 +37,10 @@ iterating on a single package without bringing up `apps/saas-app`.
 | `3014` | `packages/statemachine-react`            | `pnpm --filter @cyoda/statemachine-react dev`              |
 | `5176` | `packages/source-configuration-react`    | `pnpm --filter @cyoda/source-configuration-react dev`      |
 
-`packages/ui-lib-react`, `packages/http-api-react`, and `packages/cli` are
-libraries with no standalone dev server.
+`packages/ui-lib-react` and `packages/http-api-react` are libraries with no
+standalone dev server. Which packages serve screens of the dashboard, and
+which serve only the Java platform, is listed in
+[docs/feature-matrix.md](./docs/feature-matrix.md).
 
 ## Where each port is defined
 
@@ -56,8 +59,9 @@ libraries with no standalone dev server.
 
 ## Rules
 
-1. **Do not change `apps/saas-app`'s port.** `5173` is the canonical local URL
-   and is referenced by tests, OIDC redirect URIs, and developer bookmarks.
+1. **Do not change the ports of the dashboard.** `5180` is the address that the
+   local runs register at the sign-in provider (`/auth/callback`), and the
+   browser tests use it. `5173` is where `pnpm dev` serves the pages.
 2. **No two workspaces may share a port.** When adding a new package, pick an
    unused port from this file and update the table.
 3. **Standalone packages do not collide with the app.** You can run

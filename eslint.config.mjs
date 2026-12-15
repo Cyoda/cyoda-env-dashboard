@@ -10,7 +10,6 @@ export default tseslint.config(
       '.old_project/**',
       'packages/cobi-react/**',
       'packages/cyoda-sass-react/**',
-      'packages/cli/**',
       '**/dist/**',
       '**/coverage/**',
       '**/node_modules/**',

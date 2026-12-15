@@ -11,17 +11,23 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# No job needs more than reading the repository, and none uses a secret.
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -36,12 +42,14 @@ jobs:
     name: Type check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -56,12 +64,14 @@ jobs:
     name: Unit tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -71,3 +81,92 @@ jobs:
 
       - name: Vitest
         run: pnpm test:run
+
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/backend/go.mod
+          cache-dependency-path: apps/backend/go.sum
+
+      - name: go vet
+        working-directory: apps/backend
+        run: go vet ./...
+
+      # The session tests start a Postgres container of their own.
+      - name: go test
+        working-directory: apps/backend
+        run: go test -race ./...
+
+      - name: Tests of scripts/dashboard.sh
+        run: bash scripts/dashboard.test.sh
+
+      - name: Build the image
+        run: docker build -f apps/backend/Dockerfile -t cyoda-env-dashboard:ci .
+
+  dashboard-e2e:
+    name: Browser tests (${{ matrix.provider }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [zitadel, keycloak]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      # The browser and the dashboard's container both reach the provider by
+      # this name. Public DNS answers 127.0.0.1 for it; this line does not
+      # depend on that.
+      - name: Resolve auth.localtest.me
+        run: echo "127.0.0.1 auth.localtest.me" | sudo tee -a /etc/hosts
+
+      - name: Start the demo stack
+        run: scripts/dashboard.sh up demo --provider "$PROVIDER"
+        env:
+          PROVIDER: ${{ matrix.provider }}
+          # The tests take a role away and wait for the dashboard to notice.
+          DASHBOARD_ACCESS_RECHECK: 5s
+
+      - name: Playwright
+        run: pnpm exec playwright test
+
+      - name: Dashboard log
+        if: failure()
+        run: docker logs --tail 200 dashboard-demo-cyoda-env-dashboard-1 || true
+
+      # The report can hold typed passwords of the demo's throwaway accounts, which end with this job.
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-${{ matrix.provider }}
+          path: playwright-report/
+          retention-days: 3
+
+      - name: Remove the demo stack
+        if: always()
+        run: scripts/dashboard.sh down demo
