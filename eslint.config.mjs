@@ -27,12 +27,7 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: [
-      'packages/http-api-react/**/*.{ts,tsx}',
-      'packages/ui-lib-react/**/*.{ts,tsx}',
-      'packages/statemachine-react/**/*.{ts,tsx}',
-      'apps/saas-app/**/*.{ts,tsx}',
-    ],
+    files: ['apps/saas-app/**/*.{ts,tsx}'],
     languageOptions: { globals: { ...globals.browser } },
     plugins: { 'react-hooks': reactHooks, 'react-refresh': reactRefresh },
     rules: {

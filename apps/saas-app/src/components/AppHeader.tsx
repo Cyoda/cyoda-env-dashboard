@@ -1,6 +1,6 @@
 import React from 'react';
 import { Layout } from 'antd';
-import { AppLogo } from '@cyoda/ui-lib-react';
+import { AppLogo } from './AppLogo';
 import { useSession } from '../auth/useSession';
 import './AppHeader.scss';
 

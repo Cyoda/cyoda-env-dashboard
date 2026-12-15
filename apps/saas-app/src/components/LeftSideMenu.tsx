@@ -11,8 +11,8 @@ import {
   BulbOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
-import { HelperStorage } from '@cyoda/http-api-react';
-import { AppLogo } from '@cyoda/ui-lib-react';
+import { HelperStorage } from '../api';
+import { AppLogo } from './AppLogo';
 import { useThemeStore } from '../stores/themeStore';
 import { logout } from '../auth/session';
 import './LeftSideMenu.scss';

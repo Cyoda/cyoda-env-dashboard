@@ -5,7 +5,7 @@ import { MemoryRouter, Outlet } from 'react-router-dom';
 vi.mock('../../components/AppLayout', () => ({ AppLayout: () => <Outlet /> }));
 vi.mock('../../pages/Login', () => ({ default: () => <div>login page</div> }));
 vi.mock('../../monaco', () => ({}));
-vi.mock('@cyoda/statemachine-react', () => {
+vi.mock('../../features', () => {
   const Workflows = () => <div>workflows screen</div>;
   const WorkflowEditorCloud = () => <div>workflow editor screen</div>;
   const Instances = () => <div>instances screen</div>;

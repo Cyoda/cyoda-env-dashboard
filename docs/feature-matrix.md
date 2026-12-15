@@ -6,8 +6,9 @@ Instances.
 ## Routed screens
 
 The routes are in `apps/saas-app/src/routes/index.tsx`; the menu is in
-`apps/saas-app/src/components/LeftSideMenu.tsx`. The login page is the app's
-own; the screens come from `@cyoda/statemachine-react`.
+`apps/saas-app/src/components/LeftSideMenu.tsx`. The login page is in
+`apps/saas-app/src/pages/`, the other screens are in
+`apps/saas-app/src/features/`.
 
 | Route | Page | What it shows |
 | --- | --- | --- |

@@ -103,7 +103,7 @@ after a check that no entity is left in a state its workflow does not declare.
 | --- | --- | --- |
 | Backend | `cd apps/backend && go vet ./... && go test -race ./...` | Go 1.26, Docker for a test Postgres |
 | `scripts/dashboard.sh` | `bash scripts/dashboard.test.sh` | bash |
-| Web pages | `pnpm vitest run apps/saas-app/src packages/http-api-react/src packages/statemachine-react/src packages/ui-lib-react/src` | `pnpm install` |
+| Web pages | `pnpm vitest run apps/saas-app` | `pnpm install` |
 | Lint, types | `pnpm lint` and `pnpm type-check` | `pnpm install` |
 | Browser | see below | the demo |
 
@@ -126,7 +126,6 @@ Zitadel and once with Keycloak, and builds the image.
 ```
 apps/backend/          Go backend: sign-in, sessions, calls to cyoda-go
 apps/saas-app/         The web pages (Vite and React)
-packages/              Libraries of the web pages
 deploy/local/          Docker Compose for the local runs, and the demo environment
 scripts/dashboard.sh   up, down and logs of the local runs
 e2e/                   Browser tests (Playwright)

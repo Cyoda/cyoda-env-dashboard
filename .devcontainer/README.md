@@ -41,7 +41,7 @@ No `.env` file is needed: the web build takes no settings.
 ```bash
 pnpm lint
 pnpm type-check
-pnpm vitest run apps/saas-app/src packages/http-api-react/src packages/statemachine-react/src packages/ui-lib-react/src
+pnpm vitest run apps/saas-app
 pnpm build:saas
 ```
 

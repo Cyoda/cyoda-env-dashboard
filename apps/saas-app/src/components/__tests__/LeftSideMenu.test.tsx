@@ -15,7 +15,7 @@ const storageMock = vi.hoisted(() => ({
 }));
 
 // Mock the storage helper
-vi.mock('@cyoda/http-api-react', () => ({
+vi.mock('../../api', () => ({
   HelperStorage: vi.fn().mockImplementation(() => storageMock),
 }));
 
@@ -32,7 +32,7 @@ vi.mock('react-router-dom', async (orig) => ({
 }));
 
 // Mock the AppLogo component
-vi.mock('@cyoda/ui-lib-react', () => ({
+vi.mock('../AppLogo', () => ({
   AppLogo: () => <div data-testid="app-logo">Logo</div>,
 }));
 

@@ -22,12 +22,6 @@ export default defineConfig(() => {
     'process.env': {},
   },
   optimizeDeps: {
-    // Exclude local packages from pre-bundling to enable HMR for SCSS
-    exclude: [
-      '@cyoda/ui-lib-react',
-      '@cyoda/http-api-react',
-      '@cyoda/statemachine-react',
-    ],
     esbuildOptions: {
       define: {
         global: 'globalThis',
@@ -35,22 +29,12 @@ export default defineConfig(() => {
     },
   },
   resolve: {
-    // The app and its packages must share one React Router. With two copies in
-    // the build, the packages' screens don't find the app's <BrowserRouter> and fail.
-    dedupe: ['react-router', 'react-router-dom'],
     alias: {
       '@': path.resolve(__dirname, './src'),
-      '@cyoda/ui-lib-react': path.resolve(__dirname, '../../packages/ui-lib-react/src'),
-      '@cyoda/http-api-react': path.resolve(__dirname, '../../packages/http-api-react/src'),
-      '@cyoda/statemachine-react': path.resolve(__dirname, '../../packages/statemachine-react/src'),
     },
   },
   server: {
     port: 5173,
-    watch: {
-      // Watch files in linked packages for changes
-      ignored: ['!**/node_modules/@cyoda/**'],
-    },
     proxy: {
       '/api': proxyToBackend,
       '/auth': proxyToBackend,

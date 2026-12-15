@@ -6,7 +6,7 @@ const setupWorkers = vi.hoisted(() => vi.fn());
 
 vi.mock('monaco-editor', () => bundled);
 vi.mock('@monaco-editor/react', () => ({ loader: { config: loaderConfig } }));
-vi.mock('@cyoda/ui-lib-react/components/CodeEditor/monacoWorkers', () => ({
+vi.mock('../monacoWorkers', () => ({
   setupMonacoWorkers: setupWorkers,
 }));
 

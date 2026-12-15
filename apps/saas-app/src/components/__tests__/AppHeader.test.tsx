@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-vi.mock('@cyoda/ui-lib-react', () => ({
+vi.mock('../AppLogo', () => ({
   AppLogo: () => <div>logo</div>,
 }));
 const session = vi.hoisted(() => ({

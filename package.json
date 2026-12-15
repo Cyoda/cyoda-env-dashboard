@@ -11,7 +11,7 @@
     "dev:all": "pnpm -r --parallel --if-present run dev",
     "dev:saas": "pnpm --filter @cyoda/saas-app dev",
     "build": "pnpm -r --if-present run build",
-    "build:saas": "pnpm --filter ...@cyoda/saas-app run build",
+    "build:saas": "pnpm --filter @cyoda/saas-app run build",
     "test": "vitest",
     "test:run": "vitest run",
     "test:ui": "vitest --ui",
@@ -23,7 +23,7 @@
     "lint:fix": "eslint . --fix",
     "type-check": "pnpm -r --if-present run type-check",
     "clean": "pnpm -r --if-present run clean && rm -rf node_modules",
-    "format": "prettier --write \"packages/**/*.{ts,tsx,js,jsx,json,md}\""
+    "format": "prettier --write \"apps/saas-app/**/*.{ts,tsx,js,jsx,json,md}\""
   },
   "pnpm": {
     "onlyBuiltDependencies": [

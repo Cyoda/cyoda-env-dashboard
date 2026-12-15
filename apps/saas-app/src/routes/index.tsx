@@ -2,14 +2,14 @@ import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AppLayout } from '../components/AppLayout';
 
-type StatemachineModule = typeof import('@cyoda/statemachine-react');
+type StatemachineModule = typeof import('../features');
 
 // The code editor is large, so it is loaded with the screens that show it and
 // not with the login page. It must be set up before the first editor is made.
 const screen = (pick: (m: StatemachineModule) => React.ComponentType) =>
   React.lazy(async () => {
     await import('../monaco');
-    const m = await import('@cyoda/statemachine-react');
+    const m = await import('../features');
     return { default: pick(m) };
   });
 

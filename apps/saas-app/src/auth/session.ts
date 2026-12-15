@@ -1,4 +1,4 @@
-import { suppressLoginRedirect } from '@cyoda/http-api-react';
+import { suppressLoginRedirect } from '../api';
 import { queryClient } from '../queryClient';
 
 export interface SessionInfo {

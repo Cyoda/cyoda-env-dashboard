@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { queryClient } from '../../queryClient';
 
 const suppress = vi.hoisted(() => vi.fn());
-vi.mock('@cyoda/http-api-react', () => ({ suppressLoginRedirect: suppress }));
+vi.mock('../../api', () => ({ suppressLoginRedirect: suppress }));
 
 import { fetchSession, logout, safeReturnTo, startLogin, SESSION_QUERY_KEY } from '../session';
 

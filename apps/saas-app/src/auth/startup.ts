@@ -1,4 +1,4 @@
-import { HelperStorage } from '@cyoda/http-api-react';
+import { HelperStorage } from '../api';
 
 // A setting of earlier versions that nothing reads any more.
 const TECHNICAL_VIEW_KEY = 'cyoda_global_ui_settings';
