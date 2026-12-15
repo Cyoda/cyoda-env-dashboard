@@ -21,11 +21,6 @@ export * from './providers';
 // Export stores
 export * from './stores';
 
-// Export components
-export * from './components';
-
-
-
 // Export axios instances
 export { default as axios, axiosPublic, axiosPlatform, axiosProcessing, axiosGrafana, axiosAI } from './config/axios';
 

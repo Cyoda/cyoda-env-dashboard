@@ -51,15 +51,6 @@ storage only change code that the dashboard does not reach; the screens ask for
 neither. The web build takes no other settings; it learns the environment's name
 and the provider's display name from `GET /auth/session`.
 
-## Not routed
-
-These parts of the repository are not reachable in the dashboard. They stay
-until the Java-platform code is removed from this branch.
-
-| Part | What it was |
-| --- | --- |
-| The Entity Viewer in `packages/ui-lib-react` | Entity models and their relations |
-
 ## Adding a screen
 
 1. Add the route to `apps/saas-app/src/routes/index.tsx` and the menu entry to

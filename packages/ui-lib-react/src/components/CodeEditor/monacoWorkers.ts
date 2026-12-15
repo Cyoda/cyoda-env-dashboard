@@ -3,6 +3,8 @@
  * This file is imported dynamically only in non-test environments
  */
 
+// For the type of window.MonacoEnvironment only.
+import type {} from 'monaco-editor'
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
 import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker'
 import cssWorker from 'monaco-editor/esm/vs/language/css/css.worker?worker'

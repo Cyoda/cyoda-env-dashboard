@@ -39,10 +39,6 @@
       "import": "./src/utils/HelperEntities.ts",
       "types": "./src/utils/HelperEntities.ts"
     },
-    "./components": {
-      "import": "./src/components/index.ts",
-      "types": "./src/components/index.ts"
-    },
     "./pages": {
       "import": "./src/pages/index.ts",
       "types": "./src/pages/index.ts"
