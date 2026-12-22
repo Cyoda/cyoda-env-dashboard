@@ -471,4 +471,69 @@ describe('EntityPage tools', () => {
     await loaded();
     expect(screen.queryByRole('banner')).toBeNull();
   });
+describe('EntityPage side panel', () => {
+  const panel = () => screen.getByRole('complementary', { name: 'Selected field' });
+
+  it('describes the whole entity, then the selected field with its history', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    expect(within(panel()).getByText(/values set\./)).toBeInTheDocument();
+    await user.click(item('$.note')!);
+    expect(await within(panel()).findByText('History of this field')).toBeInTheDocument();
+    const list = await within(panel()).findByRole('list', { name: 'Versions that changed the field' });
+    await waitFor(() => expect(within(list).getAllByRole('button')).toHaveLength(2));
+    const [newest, oldest] = within(list).getAllByRole('button');
+    expect(newest).toHaveTextContent('"via JFK"');
+    expect(oldest).toHaveTextContent('"old"');
+    await user.click(oldest);
+    expect(new URLSearchParams(seen.location!.search).get('v')).toBe('a');
+  });
+
+  it('copies the path from the panel', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(item('$.note')!);
+    await user.click(within(panel()).getByRole('button', { name: 'Copy path' }));
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe('$.note'));
+  });
+
+  it('clears the selected field with Escape, unless the focus is in a text field', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&field=${encodeURIComponent('$.note')}`);
+    await loaded();
+    await waitFor(() => expect(field()).toBe('$.note'));
+    await user.click(search());
+    await user.keyboard('{Escape}');
+    expect(field()).toBe('$.note');
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(field()).toBeNull());
+    expect(within(panel()).getByText(/values set\./)).toBeInTheDocument();
+  });
+
+  it('replaces the history entry when Escape clears the field', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(item('$.note')!);
+    await waitFor(() => expect(field()).toBe('$.note'));
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(field()).toBeNull());
+    seen.back!();
+    await waitFor(() => expect(field()).toBeNull());
+  });
+
+  it('keeps the panel hidden while the page is open', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Hide the side panel' }));
+    await user.click(item('$.note')!);
+    expect(screen.getByRole('button', { name: 'Show the side panel' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('History of this field')).toBeNull();
+  });
+});
 });

@@ -67,7 +67,7 @@ export const RowView = memo(function RowView({
         className="entity-tree__name"
         data-testid="name"
         style={{ paddingLeft: `${indentOf(row.depth)}px` }}
-        title={row.id}
+        title={row.change === 'removed' ? undefined : row.id}
         onClick={container ? () => onToggle(row.id) : undefined}
       >
         <span className="entity-tree__twisty" aria-hidden="true">

@@ -77,8 +77,15 @@
 
 .entity-page__main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   gap: 12px;
+}
+
+@media (max-width: 1000px) {
+  .entity-page__main {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* The tree draws only the rows in view, so its box needs a height. */

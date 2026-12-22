@@ -5,6 +5,7 @@ import { formatJson, kindOf, type Json } from './lib/json';
 import { formatPath, getAt, parsePath, type Path } from './lib/path';
 import { ancestorIds, copyText, visibleRows, type Row } from './lib/rows';
 import { findInEntity, parentsOf, type Found } from './lib/search';
+import { SidePanel } from './side/SidePanel';
 import { Tree } from './tree/Tree';
 import { Header } from './Header';
 import { Notice } from './Notice';
@@ -120,12 +121,14 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     [data, model, root, shownOpen, showUnset, onlyIds],
   );
 
-  // Every place of the shown version, set or in the model, to tell whether the field in the address exists.
+  // Every place of the shown version, set or in the model: tells whether the field in the address exists.
   const places = useMemo(() => {
-    if (view.field === undefined || data === undefined || entity.model.isLoading) return undefined;
-    return new Set(visibleRows({ data, model, root: [], open: NONE, openAll: true, showUnset: true }).map((r) => r.id));
-  }, [view.field, data, model, entity.model.isLoading]);
-  const missingField = view.field !== undefined && places && !places.has(view.field) ? view.field : undefined;
+    if (view.field === undefined || data === undefined) return undefined;
+    return new Map(visibleRows({ data, model, root: [], open: NONE, openAll: true, showUnset: true }).map((r) => [r.id, r]));
+  }, [view.field, data, model]);
+  const missingField =
+    view.field !== undefined && places && !entity.model.isLoading && !places.has(view.field) ? view.field : undefined;
+  const selectedRow = view.field === undefined ? undefined : places?.get(view.field);
 
   // Focus goes somewhere sensible when the control that had it goes away.
   const searchRef = useRef<InputRef>(null);
@@ -151,6 +154,21 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []);
+
+  // Escape clears the selected field, unless the focus is in a text field or a dialog.
+  const fieldSelected = view.field !== undefined;
+  useEffect(() => {
+    if (!fieldSelected) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const target = event.target as Element | null;
+      if (target?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"]')) return;
+      setSelected(undefined);
+      setView({ field: undefined }, 'replace');
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [fieldSelected, setView]);
 
   const copy = useCallback(
     async (text: string) => {
@@ -182,6 +200,19 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
       }),
     [],
   );
+  // The side panel chooses a field, or none: the whole entity.
+  const onPick = useCallback(
+    (id?: string) => {
+      if (id !== undefined) {
+        onSelect(id, 'pointer');
+        return;
+      }
+      setSelected(undefined);
+      setView({ field: undefined }, 'replace');
+    },
+    [onSelect, setView],
+  );
+  const onOpenVersion = useCallback((transactionId: string) => setView({ version: transactionId }), [setView]);
   const onCopy = useCallback((row: Row, what: 'value' | 'path') => void copy(copyText(row, what)), [copy]);
   const onOpenAlone = useCallback((row: Row) => setView({ alone: formatPath(row.path) }), [setView]);
 
@@ -346,7 +377,18 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         <div ref={dataRef} className="entity-page__data">
           {body}
         </div>
-        {/* The side panel goes here, right of the data. */}
+        {data !== undefined && (
+          <SidePanel
+            row={selectedRow}
+            data={data}
+            model={model}
+            entityId={entityId}
+            versions={versions}
+            onSelect={onPick}
+            onOpenVersion={onOpenVersion}
+            onCopy={(text) => void copy(text)}
+          />
+        )}
       </div>
     </div>
   );

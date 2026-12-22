@@ -270,9 +270,16 @@ function brief(value: Json): string {
   return showValue(value);
 }
 
-/** What Copy and Path put on the clipboard: a string as its text, any other value as JSON. */
+/**
+ * What Copy and Path put on the clipboard: a string as its text, any other value as JSON.
+ * The path of a row under "each element" is its id (`$.legs[*].m`); a removed row has no path here.
+ */
 export function copyText(row: Row, what: 'value' | 'path'): string {
-  if (what === 'path') return formatPath(row.path);
+  if (what === 'path') {
+    if (row.change === 'removed') return '';
+    const path = formatPath(row.path);
+    return path === row.id ? path : row.id;
+  }
   const value = row.value;
   if (value === undefined) return '';
   return typeof value === 'string' ? value : formatJson(value);

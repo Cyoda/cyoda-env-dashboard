@@ -182,6 +182,21 @@ describe('copyText', () => {
     expect(copyText(byId(list, '$.o'), 'path')).toBe('$.o');
     expect(copyText(byId(rows('{"a b":1}'), '$["a b"]'), 'path')).toBe('$["a b"]');
   });
+
+  it('copies the id as the path under each element, and a field named * as it is', () => {
+    const each = rows('{"legs":[]}', { model, showUnset: true, open: new Set(['$.legs', '$.legs[*]']) });
+    expect(copyText(byId(each, '$.legs[*].m'), 'path')).toBe('$.legs[*].m');
+    expect(copyText(byId(each, '$.legs[*]'), 'path')).toBe('$.legs[*]');
+    expect(copyText(byId(rows('{"*":1}'), '$["*"]'), 'path')).toBe('$["*"]');
+  });
+
+  it('has no path for a removed row', () => {
+    const diff = compare(parse('{"legs":[{"m":"a"},{"m":"b"}]}'), parse('{"legs":[{"m":"a"}]}'));
+    const list = rows('{"legs":[{"m":"a"}]}', { diff, open: new Set(['$.legs']) });
+    const removed = list.find((r) => r.change === 'removed')!;
+    expect(removed.id).toBe('$.legs[-2]');
+    expect(copyText(removed, 'path')).toBe('');
+  });
 });
 
 describe('ancestorIds', () => {

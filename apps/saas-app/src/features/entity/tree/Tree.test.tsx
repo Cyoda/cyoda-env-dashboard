@@ -175,6 +175,14 @@ describe('Tree', () => {
     expect(screen.getByRole('tree')).not.toHaveTextContent(/\bwas\b/);
   });
 
+  it('shows the id as the name tooltip, but not the [-2] id of a removed row', () => {
+    render(<Harness data='{"legs":[{"m":"a"}]}' other='{"legs":[{"m":"a"},{"m":"b"}]}' initiallyOpen={['$.legs']} />);
+    expect(within(item('$.legs[0]')!).getByTestId('name')).toHaveAttribute('title', '$.legs[0]');
+    const removed = items().find((el) => el.dataset.id === '$.legs[-2]')!;
+    expect(removed).toBeTruthy();
+    expect(within(removed).getByTestId('name')).not.toHaveAttribute('title');
+  });
+
   it('counts the changes inside a closed parent', () => {
     render(<Harness data='{"a":{"b":2,"c":3}}' other='{"a":{"b":1,"c":4}}' otherVersion="version 5" />);
     expect(item('$.a')).toHaveTextContent('2 changes inside');
