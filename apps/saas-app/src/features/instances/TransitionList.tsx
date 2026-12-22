@@ -1,7 +1,7 @@
 /**
  * TransitionList — buttons for all manual transitions available from the current state.
  *
- * Per spec §3.8.1 and §5: fireTransition is last-write-wins. The page that owns
+ * Saves carry If-Match and are refused when somebody else saved. The page that owns
  * the entity body (DetailsTab via gateway.load query) passes the just-loaded body
  * so this component just fires it through. No modal-with-body-editing in v1.
  *
@@ -50,8 +50,8 @@ export const TransitionList: React.FC<TransitionListProps> = ({ entityId, modelR
   const showFailure = (e: unknown) => {
     if (isStale(e)) {
       modal.error({
-        title: 'Not saved',
-        content: 'Somebody else saved this entity after you opened it. Your save was refused, so nothing of theirs is overwritten. Copy your changes, then reload the page to see the new version.',
+        title: 'Somebody else saved first',
+        content: 'Somebody else saved this entity after you opened it. cyoda-go refused your save, so nothing of theirs is overwritten. Copy your changes, then reload the page to see what is stored now.',
       });
     } else {
       message.error(`Failed: ${problemOf(e).detail ?? 'unknown error'}`);

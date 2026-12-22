@@ -28,6 +28,9 @@ vi.mock('@monaco-editor/react', () => ({
     <div data-testid="json-editor" data-readonly={String(options?.readOnly)}>
       {defaultValue}
       <button onClick={() => onChange?.((defaultValue ?? '').replace('"a"', '"b"'))}>edit-name</button>
+      {['null', '5', '"x"', '[1]'].map((t) => (
+        <button key={t} onClick={() => onChange?.(t)}>{`set-${t}`}</button>
+      ))}
     </div>
   ),
 }));
@@ -101,7 +104,21 @@ describe('DetailsTab', () => {
     vi.mocked(getWorkflowGateway).mockReturnValue({ loadWorkflow: vi.fn().mockResolvedValue(workflow) } as any);
     renderIt({ entityId: 'eid', modelRef: { entityName: 'C', modelVersion: 1 }, workflowName: 'wf' });
     expect(await screen.findByText(/cannot keep long numbers exact/)).toBeInTheDocument();
+    expect(screen.getByText(/Long numbers may be shown rounded\./)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'loopback' })).toBeNull();
     expect(screen.getByTestId('json-editor')).toHaveAttribute('data-readonly', 'true');
+  });
+
+  it.each(['null', '5', '"x"', '[1]'])('treats the valid JSON %s that is no object like invalid JSON', async (text) => {
+    const fireLoopback = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(getInstancesGateway).mockReturnValue({
+      load: vi.fn().mockResolvedValue({ data: parseKeepingNumbers(bigEntity), meta: { id: 'eid', state: 'NEW', transactionId: 'tx-1' } }),
+      fireLoopback,
+    } as any);
+    vi.mocked(getWorkflowGateway).mockReturnValue({ loadWorkflow: vi.fn().mockResolvedValue(workflow) } as any);
+    renderIt({ entityId: 'eid', modelRef: { entityName: 'C', modelVersion: 1 }, workflowName: 'wf' });
+    await userEvent.click(await screen.findByRole('button', { name: `set-${text}` }));
+    expect(await screen.findByText('An entity is a JSON object — fix to enable transitions')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'loopback' })).toBeDisabled();
   });
 });

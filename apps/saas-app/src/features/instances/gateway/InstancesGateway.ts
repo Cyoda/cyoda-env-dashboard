@@ -67,6 +67,7 @@ export interface EntityEnvelopeResponse {
     creationDate?: string;
     lastUpdateTime?: string;
     previousTransition?: string;
+    transactionId?: string;
     [key: string]: unknown;
   } | undefined;
 }

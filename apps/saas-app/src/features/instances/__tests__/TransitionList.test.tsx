@@ -82,14 +82,15 @@ describe('TransitionList', () => {
     response: { status: 412, data: { status: 412, detail: 'entity was modified', properties: { errorCode: 'ENTITY_MODIFIED' } } },
   });
 
-  it('says that nothing was overwritten when somebody else saved', async () => {
+  it('says only what was checked when somebody else saved', async () => {
     const fireLoopback = vi.fn().mockRejectedValue(stale);
     vi.mocked(getWorkflowGateway).mockReturnValue({ loadWorkflow: vi.fn().mockResolvedValue(wfDoc) } as any);
     vi.mocked(getInstancesGateway).mockReturnValue({ fireLoopback } as any);
     renderIt({ entityId: 'eid', modelRef: { entityName: 'C', modelVersion: 1 }, workflowName: 'wf', entityBody: {}, currentState: 'NEW', ifMatch: 'tx-1' });
     await userEvent.click(await screen.findByRole('button', { name: 'loopback' }));
     await userEvent.click(await screen.findByRole('button', { name: /^Fire$/ }));
-    expect(await screen.findByText(/Somebody else saved this entity after you opened it\. Your save was refused, so nothing of theirs is overwritten\. Copy your changes, then reload the page to see the new version\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Somebody else saved this entity after you opened it\. cyoda-go refused your save, so nothing of theirs is overwritten\. Copy your changes, then reload the page to see what is stored now\./)).toBeInTheDocument();
+    expect(screen.getAllByText('Somebody else saved first').length).toBeGreaterThan(0);
     expect(fireLoopback).toHaveBeenCalledWith('eid', {}, 'tx-1');
   });
 

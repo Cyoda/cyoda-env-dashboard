@@ -11,7 +11,7 @@ import './DetailsTab.css';
 const { Title, Text } = Typography;
 
 export const CANNOT_KEEP_NUMBERS =
-  'This browser cannot keep long numbers exact, so entities can be viewed here but not changed. A current version of Chrome, Edge, Firefox or Safari can.';
+  'This browser cannot keep long numbers exact, so entities can be viewed here but not changed. A current version of Chrome, Edge, Firefox or Safari can. Long numbers may be shown rounded.';
 
 const MetaRow: React.FC<{ label: string; value?: string | null; mono?: boolean }> = ({ label, value, mono }) => (
   <div className="instance-meta-row">
@@ -34,6 +34,7 @@ export const DetailsTab: React.FC<DetailsTabProps> = ({ entityId, modelRef, work
 
   const [editedBody, setEditedBody] = useState<Record<string, unknown> | undefined>(undefined);
   const [parseValid, setParseValid] = useState(true);
+  const [notObject, setNotObject] = useState(false);
   const editable = keepsNumbers();
 
   if (query.isLoading) return <Text>Loading…</Text>;
@@ -43,8 +44,10 @@ export const DetailsTab: React.FC<DetailsTabProps> = ({ entityId, modelRef, work
   const dataUpdatedAt = query.dataUpdatedAt;
 
   const onJsonChange = ({ parsed, valid }: { parsed: unknown; valid: boolean }) => {
+    const isObject = valid && parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
     setParseValid(valid);
-    if (valid && parsed && typeof parsed === 'object') {
+    setNotObject(valid && !isObject);
+    if (isObject) {
       setEditedBody(parsed as Record<string, unknown>);
     }
   };
@@ -68,14 +71,15 @@ export const DetailsTab: React.FC<DetailsTabProps> = ({ entityId, modelRef, work
           workflowName={workflowName}
           entityBody={bodyForFire}
           currentState={meta?.state ?? ''}
-          disabled={!parseValid}
-          ifMatch={meta?.transactionId as string | undefined}
+          disabled={!parseValid || notObject}
+          ifMatch={meta?.transactionId}
         />
       )}
       <div>
         <div className="instance-data-header">
           <Title level={4} style={{ margin: 0 }}>Entity</Title>
           {!parseValid && <Alert type="warning" message="Invalid JSON — fix to enable transitions" showIcon />}
+          {parseValid && notObject && <Alert type="warning" message="An entity is a JSON object — fix to enable transitions" showIcon />}
         </div>
         <JsonEditor
           value={data}
