@@ -1,5 +1,6 @@
 import { kindOf, showValue, type Json } from '../lib/json';
 import { preview, type Row } from '../lib/rows';
+import { splitMatch } from '../lib/search';
 
 /** Long values are cut in the row; the tooltip shows this much, the side panel all. */
 const TITLE = 500;
@@ -8,10 +9,24 @@ interface ValueCellProps {
   row: Row;
   /** E.g. 'version 5'. */
   otherVersion: string;
+  /** Search text to mark. */
+  query?: string;
+}
+
+/** The text with the parts that equal the query marked. */
+export function Marked({ text, query }: { text: string; query?: string }) {
+  if (!query) return <>{text}</>;
+  const pieces = splitMatch(text, query);
+  if (pieces.length === 1 && !pieces[0].hit) return <>{text}</>;
+  return (
+    <>
+      {pieces.map((piece, i) => (piece.hit ? <mark key={i}>{piece.text}</mark> : piece.text))}
+    </>
+  );
 }
 
 /** The value of a row as JSON, and what the comparison says about it. */
-export function ValueCell({ row, otherVersion }: ValueCellProps) {
+export function ValueCell({ row, otherVersion, query }: ValueCellProps) {
   const note = noteOf(row, otherVersion);
   let value;
   if (!row.set || row.value === undefined) {
@@ -28,7 +43,7 @@ export function ValueCell({ row, otherVersion }: ValueCellProps) {
         data-testid="value"
         title={row.shape === 'leaf' ? cut(text) : undefined}
       >
-        {text}
+        {row.shape === 'leaf' ? <Marked text={text} query={query} /> : text}
       </span>
     );
   }

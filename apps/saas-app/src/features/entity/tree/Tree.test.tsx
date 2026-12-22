@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { parseExact } from '../../../api/exactJson';
@@ -7,44 +7,12 @@ import { compare } from '../lib/compare';
 import type { Json } from '../lib/json';
 import { parseSimpleView, type Model } from '../lib/model';
 import { visibleRows } from '../lib/rows';
+import { fakeLayout } from './testLayout';
 import { Tree, type TreeProps } from './Tree';
 
 const parse = (text: string) => parseExact(text) as Json;
 
-// jsdom lays nothing out: the scroll box gets a size, and scrolling moves scrollTop.
-const saved: [string, PropertyDescriptor | undefined][] = [];
-beforeAll(() => {
-  const size: Record<string, number> = { clientHeight: 600, clientWidth: 900, offsetHeight: 600, offsetWidth: 900 };
-  for (const [name, value] of Object.entries(size)) {
-    saved.push([name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)]);
-    Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get: () => value });
-  }
-  // As tall as the content, which the virtualiser sizes with style.height.
-  saved.push(['scrollHeight', Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight')]);
-  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
-    configurable: true,
-    get(this: HTMLElement) {
-      const inner = this.firstElementChild as HTMLElement | null;
-      return Math.max(size.clientHeight, parseFloat(inner?.style.height ?? '') || 0);
-    },
-  });
-  saved.push(['scrollTo', Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo')]);
-  Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
-    configurable: true,
-    writable: true,
-    value(this: HTMLElement, options: ScrollToOptions) {
-      if (options.top !== undefined) this.scrollTop = options.top;
-      // A browser tells of a scroll later, not during the call.
-      setTimeout(() => this.dispatchEvent(new Event('scroll')));
-    },
-  });
-});
-afterAll(() => {
-  for (const [name, descriptor] of saved) {
-    if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
-    else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
-  }
-});
+fakeLayout();
 
 interface HarnessProps extends Partial<TreeProps> {
   data: string;
@@ -223,6 +191,16 @@ describe('Tree', () => {
     expect(within(item('$.s')!).queryByRole('button', { name: 'Open alone', hidden: true })).toBeNull();
     fireEvent.click(within(item('$.o')!).getByRole('button', { name: 'Open alone', hidden: true }));
     expect(onOpenAlone).toHaveBeenCalledWith(expect.objectContaining({ id: '$.o' }));
+  });
+
+  it('marks the searched text in names and values, keeping the text the same', () => {
+    render(<Harness data='{"legJfk":"to JFK","n":12,"o":{"jfk":1}}' query="jfk" />);
+    const marks = (id: string) => [...item(id)!.querySelectorAll('mark')].map((m) => m.textContent);
+    expect(marks('$.legJfk')).toEqual(['Jfk', 'JFK']);
+    expect(within(item('$.legJfk')!).getByTestId('value').textContent).toBe('"to JFK"');
+    expect(marks('$.n')).toEqual([]);
+    // A preview is not marked: only names and values of leaves are.
+    expect(marks('$.o')).toEqual([]);
   });
 
   it('shows field names as text', () => {

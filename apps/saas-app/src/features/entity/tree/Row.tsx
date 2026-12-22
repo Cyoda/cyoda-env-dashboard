@@ -6,7 +6,7 @@ import { typesLabel } from '../lib/model';
 import type { Row } from '../lib/rows';
 import { indentOf, isEachElement } from './layout';
 import type { TreeProps } from './Tree';
-import { ValueCell } from './ValueCell';
+import { Marked, ValueCell } from './ValueCell';
 
 interface RowViewProps extends Pick<TreeProps, 'onSelect' | 'onToggle' | 'onCopy' | 'onOpenAlone'> {
   row: Row;
@@ -16,6 +16,7 @@ interface RowViewProps extends Pick<TreeProps, 'onSelect' | 'onToggle' | 'onCopy
   selected: boolean;
   typed: boolean;
   otherVersion: string;
+  query?: string;
 }
 
 /** One row of the tree: name, value, types, and on hover Copy, Path and Open alone. */
@@ -26,6 +27,7 @@ export const RowView = memo(function RowView({
   selected,
   typed,
   otherVersion,
+  query,
   onSelect,
   onToggle,
   onCopy,
@@ -76,10 +78,12 @@ export const RowView = memo(function RowView({
         ) : typeof row.name === 'number' ? (
           <span className="entity-tree__index">{row.name}</span>
         ) : (
-          <span className="entity-tree__field">{row.name}</span>
+          <span className="entity-tree__field">
+            <Marked text={row.name} query={query} />
+          </span>
         )}
       </span>
-      <ValueCell row={row} otherVersion={otherVersion} />
+      <ValueCell row={row} otherVersion={otherVersion} query={query} />
       {typed && (
         <span className="entity-tree__types" data-testid="types" title={row.node ? typesLabel(row.node) : undefined}>
           {row.node ? typesLabel(row.node) : 'not in the model'}

@@ -306,3 +306,12 @@
     right: 14px;
   }
 }
+
+/* Search matches in names and values. */
+.entity-tree mark {
+  padding: 0;
+  border-radius: 2px;
+  color: inherit;
+  background: var(--entity-tree-mark);
+  box-shadow: 0 0 0 1px var(--entity-tree-mark-line);
+}

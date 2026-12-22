@@ -18,6 +18,8 @@ export interface TreeProps {
   onToggle(id: string): void;
   onCopy(row: Row, what: 'value' | 'path'): void;
   onOpenAlone(row: Row): void;
+  /** Search text: marked in names and values. */
+  query?: string;
 }
 
 const NARROWEST = 120;
@@ -30,7 +32,7 @@ const STEP = 24;
  * Focus stays on the tree, one Tab stop; the arrow keys move the active row,
  * which `aria-activedescendant` names. Only the rows in view are drawn.
  */
-export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, onCopy, onOpenAlone }: TreeProps) {
+export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, onCopy, onOpenAlone, query }: TreeProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const domPrefix = useId();
   const style = useTreeColours();
@@ -234,6 +236,7 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
                   selected={item.index === current}
                   typed={typed}
                   otherVersion={label}
+                  query={query}
                   onSelect={onSelect}
                   onToggle={onToggle}
                   onCopy={onCopy}
@@ -271,6 +274,9 @@ function useTreeColours(): Record<string, string> {
     '--entity-tree-boolean': dark ? token.purple9 : token.purple7,
     '--entity-tree-mono': token.fontFamilyCode,
     '--entity-tree-font': token.fontFamily,
+    // The 3rd shade is light in the light theme and dark in the dark one: the text keeps its colour.
+    '--entity-tree-mark': token.yellow3,
+    '--entity-tree-mark-line': token.colorWarningBorder,
   };
 }
 

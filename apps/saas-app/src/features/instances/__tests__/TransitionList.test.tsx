@@ -111,4 +111,28 @@ describe('TransitionList', () => {
     expect(await screen.findByRole('button', { name: 'loopback' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'submit' })).toBeDisabled();
   });
+
+  it('has the viewer read the entity again after a transition', async () => {
+    const fire = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(getWorkflowGateway).mockReturnValue({ loadWorkflow: vi.fn().mockResolvedValue(wfDoc) } as unknown as ReturnType<typeof getWorkflowGateway>);
+    vi.mocked(getInstancesGateway).mockReturnValue({ fireTransition: fire } as unknown as ReturnType<typeof getInstancesGateway>);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    render(
+      <App>
+        <QueryClientProvider client={client}>
+          <TransitionList entityId="eid" modelRef={{ entityName: 'C', modelVersion: 1 }} workflowName="wf" entityBody={{}} currentState="NEW" ifMatch="tx-1" />
+        </QueryClientProvider>
+      </App>
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'submit' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Fire$/ }));
+    await waitFor(() => expect(fire).toHaveBeenCalled());
+    const keys = () => invalidate.mock.calls.map(([filters]) => filters?.queryKey);
+    await waitFor(() => expect(keys()).toEqual(expect.arrayContaining([
+      ['entity', 'eid', 'latest'], ['entity', 'eid', 'changes'], ['entity', 'eid', 'events'],
+    ])));
+    // Not the whole entity: the versions read once stay.
+    expect(keys()).not.toContainEqual(['entity', 'eid']);
+  });
 });
