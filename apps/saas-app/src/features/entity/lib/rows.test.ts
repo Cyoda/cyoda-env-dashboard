@@ -192,3 +192,12 @@ describe('ancestorIds', () => {
     expect(ancestorIds('$.legs[-2].m')).toEqual(['$.legs', '$.legs[-2]']);
   });
 });
+
+describe('openAll', () => {
+  it('returns every row and ignores open', () => {
+    const data = '{"a":{"x":{"y":1}},"b":[1]}';
+    expect(ids(rows(data, { openAll: true }))).toEqual(['$.a', '$.a.x', '$.a.x.y', '$.b', '$.b[0]']);
+    expect(byId(rows(data, { openAll: true }), '$.a').open).toBe(true);
+    expect(ids(rows(data, { openAll: true, open: new Set(['$.b']) }))).toHaveLength(5);
+  });
+});

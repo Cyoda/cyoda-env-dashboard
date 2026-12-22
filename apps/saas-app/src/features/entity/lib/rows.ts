@@ -15,6 +15,8 @@ export interface RowsInput {
   diff?: DiffNode;
   /** Rows to keep, with their parents. */
   only?: ReadonlySet<string>;
+  /** Every row is open and `open` is ignored. */
+  openAll?: boolean;
 }
 
 export interface Row {
@@ -54,7 +56,8 @@ type Fields = { [field: string]: Json };
 
 /** The rows on show, in order: fields by name, elements in their order. */
 export function visibleRows(input: RowsInput): Row[] {
-  const { data, model, root, open, showUnset, only } = input;
+  const { data, model, root, showUnset, only } = input;
+  const open = (id: string): boolean => input.openAll === true || input.open.has(id);
   const out: Row[] = [];
   const value = getAt(data, root);
   if (value === undefined) return out;
@@ -82,7 +85,7 @@ interface Place {
   compared: Compared;
 }
 
-function makeRow(place: Place, depth: number, parent: string | undefined, open: ReadonlySet<string>): Row {
+function makeRow(place: Place, depth: number, parent: string | undefined, isOpen: (id: string) => boolean): Row {
   const { id, path, value, node, compared } = place;
   const set = value !== undefined;
   const shape = set ? shapeOf(value) : node?.fields ? 'object' : node?.element ? 'list' : 'leaf';
@@ -97,7 +100,7 @@ function makeRow(place: Place, depth: number, parent: string | undefined, open: 
     set,
     value,
     node,
-    open: shape !== 'leaf' && open.has(id),
+    open: shape !== 'leaf' && isOpen(id),
     change,
     inside: compared.all ? 0 : (compared.diff?.inside ?? 0),
     position: 0,
