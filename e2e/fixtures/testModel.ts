@@ -28,13 +28,23 @@ async function accepted(answer: Promise<APIResponse>): Promise<APIResponse> {
 export class Cyoda {
   constructor(private readonly api: APIRequestContext) {}
 
-  async importModel(model: ModelRef): Promise<void> {
-    // Not locked: that is for storing entities, and a workflow can be imported without.
-    const data = { id: 1, name: 'sample' };
-    await accepted(this.api.post(`model/import/JSON/SAMPLE_DATA/${model.entityName}/${model.modelVersion}`, { data }));
+  /** Not locked: that is for storing entities (lockModel), and a workflow can be imported without. */
+  async importModel(model: ModelRef, sample: object | string = { id: 1, name: 'sample' }): Promise<void> {
+    const data = typeof sample === 'string' ? sample : JSON.stringify(sample);
+    const headers = { 'Content-Type': 'application/json' };
+    await accepted(this.api.post(`model/import/JSON/SAMPLE_DATA/${model.entityName}/${model.modelVersion}`, { data, headers }));
   }
 
+  async lockModel(model: ModelRef): Promise<void> {
+    await accepted(this.api.put(`model/${model.entityName}/${model.modelVersion}/lock`));
+  }
+
+  /** Deletes the model's entities and unlocks it first, as cyoda-go refuses to delete a model that has either. */
   async deleteModel(model: ModelRef): Promise<void> {
+    await accepted(this.api.delete(`entity/${model.entityName}/${model.modelVersion}`));
+    const unlocked = await this.api.put(`model/${model.entityName}/${model.modelVersion}/unlock`);
+    // A model that was never locked answers MODEL_ALREADY_UNLOCKED: that is fine.
+    if (!unlocked.ok() && !(await unlocked.text()).includes('MODEL_ALREADY_UNLOCKED')) await accepted(Promise.resolve(unlocked));
     await accepted(this.api.delete(`model/${model.entityName}/${model.modelVersion}`));
   }
 
@@ -80,9 +90,17 @@ export class Cyoda {
     return events;
   }
 
-  async createEntity(model: ModelRef, data: object): Promise<string> {
-    const response = await accepted(this.api.post(`entity/JSON/${model.entityName}/${model.modelVersion}`, { data }));
+  /** `data` as text keeps numbers such as 12345678901234567890, which JSON.stringify would change. */
+  async createEntity(model: ModelRef, data: object | string): Promise<string> {
+    const body = typeof data === 'string' ? data : JSON.stringify(data);
+    const headers = { 'Content-Type': 'application/json' };
+    const response = await accepted(this.api.post(`entity/JSON/${model.entityName}/${model.modelVersion}`, { data: body, headers }));
     return (await response.json())[0].entityIds[0];
+  }
+
+  /** The answer for an entity, as text, so that no number changes on the way. */
+  async readEntity(id: string): Promise<string> {
+    return (await accepted(this.api.get(`entity/${id}`))).text();
   }
 
   async updateEntity(id: string, data: object): Promise<void> {

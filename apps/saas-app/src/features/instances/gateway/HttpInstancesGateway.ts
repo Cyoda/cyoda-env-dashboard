@@ -30,6 +30,11 @@ function readEntityLines(body: unknown): CyodaEntityEnvelope[] {
   return body ? [body as CyodaEntityEnvelope] : [];
 }
 
+/** A save that only goes through on the version that was loaded; the caller shows a failure. */
+function saving(ifMatch: string): Parameters<typeof axios.put>[2] {
+  return { headers: { 'If-Match': ifMatch }, muteErrors: true } as unknown as Parameters<typeof axios.put>[2];
+}
+
 export class HttpInstancesGateway implements InstancesGateway {
   async list(modelRef: ModelRef, opts: {
     pageSize?: number; pageNumber?: number; entityIds?: string[];
@@ -140,13 +145,13 @@ export class HttpInstancesGateway implements InstancesGateway {
       nextCursor: response.data?.pagination?.nextCursor,
     };
   }
-  async fireTransition(entityId: string, transition: string, body: unknown): Promise<void> {
+  async fireTransition(entityId: string, transition: string, body: unknown, ifMatch: string): Promise<void> {
     const url = `/entity/JSON/${encodeURIComponent(entityId)}/${encodeURIComponent(transition)}`;
-    await axios.put(url, body);
+    await axios.put(url, body, saving(ifMatch));
   }
-  async fireLoopback(entityId: string, body: unknown): Promise<void> {
+  async fireLoopback(entityId: string, body: unknown, ifMatch: string): Promise<void> {
     const url = `/entity/JSON/${encodeURIComponent(entityId)}`;
-    await axios.put(url, body);
+    await axios.put(url, body, saving(ifMatch));
   }
   async delete(entityId: string): Promise<void> {
     await axios.delete(`/entity/${encodeURIComponent(entityId)}`);

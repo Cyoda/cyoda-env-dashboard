@@ -70,10 +70,44 @@ describe('TransitionList', () => {
     vi.mocked(getInstancesGateway).mockReturnValue({
       fireTransition: fire,
     } as any);
-    renderIt({ entityId: 'eid', modelRef: { entityName: 'C', modelVersion: 1 }, workflowName: 'wf', entityBody: { foo: 'bar' }, currentState: 'NEW' });
+    renderIt({ entityId: 'eid', modelRef: { entityName: 'C', modelVersion: 1 }, workflowName: 'wf', entityBody: { foo: 'bar' }, currentState: 'NEW', ifMatch: 'tx-1' });
     await userEvent.click(await screen.findByRole('button', { name: 'submit' }));
     // Confirm modal Fire button
     await userEvent.click(await screen.findByRole('button', { name: /^Fire$/ }));
-    await waitFor(() => expect(fire).toHaveBeenCalledWith('eid', 'submit', { foo: 'bar' }));
+    await waitFor(() => expect(fire).toHaveBeenCalledWith('eid', 'submit', { foo: 'bar' }, 'tx-1'));
+  });
+
+  const stale = Object.assign(new Error('Request failed'), {
+    isAxiosError: true,
+    response: { status: 412, data: { status: 412, detail: 'entity was modified', properties: { errorCode: 'ENTITY_MODIFIED' } } },
+  });
+
+  it('says that nothing was overwritten when somebody else saved', async () => {
+    const fireLoopback = vi.fn().mockRejectedValue(stale);
+    vi.mocked(getWorkflowGateway).mockReturnValue({ loadWorkflow: vi.fn().mockResolvedValue(wfDoc) } as any);
+    vi.mocked(getInstancesGateway).mockReturnValue({ fireLoopback } as any);
+    renderIt({ entityId: 'eid', modelRef: { entityName: 'C', modelVersion: 1 }, workflowName: 'wf', entityBody: {}, currentState: 'NEW', ifMatch: 'tx-1' });
+    await userEvent.click(await screen.findByRole('button', { name: 'loopback' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Fire$/ }));
+    expect(await screen.findByText(/Somebody else saved this entity after you opened it\. Your save was refused, so nothing of theirs is overwritten\. Copy your changes, then reload the page to see the new version\./)).toBeInTheDocument();
+    expect(fireLoopback).toHaveBeenCalledWith('eid', {}, 'tx-1');
+  });
+
+  it('shows the detail of any other failure', async () => {
+    const other = Object.assign(new Error('x'), { isAxiosError: true, response: { status: 400, data: { detail: 'bad field', properties: { errorCode: 'VALIDATION_FAILED' } } } });
+    vi.mocked(getWorkflowGateway).mockReturnValue({ loadWorkflow: vi.fn().mockResolvedValue(wfDoc) } as any);
+    vi.mocked(getInstancesGateway).mockReturnValue({ fireLoopback: vi.fn().mockRejectedValue(other) } as any);
+    renderIt({ entityId: 'eid', modelRef: { entityName: 'C', modelVersion: 1 }, workflowName: 'wf', entityBody: {}, currentState: 'NEW', ifMatch: 'tx-1' });
+    await userEvent.click(await screen.findByRole('button', { name: 'loopback' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Fire$/ }));
+    expect(await screen.findByText(/bad field/)).toBeInTheDocument();
+  });
+
+  it('sends nothing without the version it loaded', async () => {
+    vi.mocked(getWorkflowGateway).mockReturnValue({ loadWorkflow: vi.fn().mockResolvedValue(wfDoc) } as any);
+    vi.mocked(getInstancesGateway).mockReturnValue({} as any);
+    renderIt({ entityId: 'eid', modelRef: { entityName: 'C', modelVersion: 1 }, workflowName: 'wf', entityBody: {}, currentState: 'NEW' });
+    expect(await screen.findByRole('button', { name: 'loopback' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'submit' })).toBeDisabled();
   });
 });

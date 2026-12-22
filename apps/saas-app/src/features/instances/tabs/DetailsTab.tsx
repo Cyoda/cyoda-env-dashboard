@@ -69,6 +69,7 @@ export const DetailsTab: React.FC<DetailsTabProps> = ({ entityId, modelRef, work
           entityBody={bodyForFire}
           currentState={meta?.state ?? ''}
           disabled={!parseValid}
+          ifMatch={meta?.transactionId as string | undefined}
         />
       )}
       <div>

@@ -48,6 +48,7 @@ export const WorkflowTab: React.FC<WorkflowTabProps> = ({ entityId, modelRef, wo
           workflowName={workflowName}
           entityBody={meta.data?.data}
           currentState={meta.data?.meta?.state ?? ''}
+          ifMatch={meta.data?.meta?.transactionId as string | undefined}
         />
       ) : (
         <Alert type="warning" message={CANNOT_KEEP_NUMBERS} showIcon />

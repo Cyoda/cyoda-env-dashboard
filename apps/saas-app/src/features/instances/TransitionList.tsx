@@ -13,6 +13,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getWorkflowGateway, type ModelRef } from '../../api/workflows';
 import { getInstancesGateway } from './gateway';
 import { queryKeys } from '../../api/queries';
+import { isStale, problemOf } from '../../api/cyodaProblem';
 
 const { Title, Text } = Typography;
 
@@ -26,9 +27,11 @@ export interface TransitionListProps {
   currentState: string;
   /** When true, transition buttons are disabled (e.g. JSON in editor is invalid). */
   disabled?: boolean;
+  /** The transactionId of the loaded entity. Without it nothing is sent. */
+  ifMatch?: string;
 }
 
-export const TransitionList: React.FC<TransitionListProps> = ({ entityId, modelRef, workflowName, entityBody, currentState, disabled = false }) => {
+export const TransitionList: React.FC<TransitionListProps> = ({ entityId, modelRef, workflowName, entityBody, currentState, disabled = false, ifMatch }) => {
   const { modal, message } = App.useApp();
   const queryClient = useQueryClient();
   const wf = useQuery({
@@ -44,6 +47,17 @@ export const TransitionList: React.FC<TransitionListProps> = ({ entityId, modelR
     queryClient.invalidateQueries({ queryKey: ['instances', 'changes', entityId] }),
   ]);
 
+  const showFailure = (e: unknown) => {
+    if (isStale(e)) {
+      modal.error({
+        title: 'Not saved',
+        content: 'Somebody else saved this entity after you opened it. Your save was refused, so nothing of theirs is overwritten. Copy your changes, then reload the page to see the new version.',
+      });
+    } else {
+      message.error(`Failed: ${problemOf(e).detail ?? 'unknown error'}`);
+    }
+  };
+
   const onFire = (transitionName: string) => {
     modal.confirm({
       title: `Fire transition "${transitionName}"?`,
@@ -51,11 +65,11 @@ export const TransitionList: React.FC<TransitionListProps> = ({ entityId, modelR
       okText: 'Fire',
       onOk: async () => {
         try {
-          await getInstancesGateway().fireTransition(entityId, transitionName, entityBody ?? {});
+          await getInstancesGateway().fireTransition(entityId, transitionName, entityBody ?? {}, ifMatch!);
           await invalidate();
           message.success(`Transition "${transitionName}" fired`);
-        } catch (e: any) {
-          message.error(`Failed: ${e?.message ?? 'unknown error'}`);
+        } catch (e) {
+          showFailure(e);
         }
       },
     });
@@ -68,15 +82,17 @@ export const TransitionList: React.FC<TransitionListProps> = ({ entityId, modelR
       okText: 'Fire',
       onOk: async () => {
         try {
-          await getInstancesGateway().fireLoopback(entityId, entityBody ?? {});
+          await getInstancesGateway().fireLoopback(entityId, entityBody ?? {}, ifMatch!);
           await invalidate();
           message.success('Loopback fired');
-        } catch (e: any) {
-          message.error(`Failed: ${e?.message ?? 'unknown error'}`);
+        } catch (e) {
+          showFailure(e);
         }
       },
     });
   };
+
+  const blocked = disabled || !ifMatch;
 
   if (!modelRef || !workflowName) return null;
   if (wf.isLoading) return <Text>Loading transitions…</Text>;
@@ -85,9 +101,9 @@ export const TransitionList: React.FC<TransitionListProps> = ({ entityId, modelR
     <div>
       <Title level={4}>Transition Entity</Title>
       <Space wrap>
-        <Button disabled={disabled} onClick={onSaveLoopback}>loopback</Button>
+        <Button disabled={blocked} onClick={onSaveLoopback}>loopback</Button>
         {transitions.map((t: any) => (
-          <Button key={t.name} disabled={disabled} onClick={() => onFire(t.name)}>{t.name}</Button>
+          <Button key={t.name} disabled={blocked} onClick={() => onFire(t.name)}>{t.name}</Button>
         ))}
         {transitions.length === 0 && <Text type="secondary">No manual transitions from this state</Text>}
       </Space>

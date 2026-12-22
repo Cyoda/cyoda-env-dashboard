@@ -304,15 +304,16 @@ describe('HttpInstancesGateway.fireTransition', () => {
     (axios.put as any).mockResolvedValueOnce({ data: {} });
     const gw = new HttpInstancesGateway();
     const body = { foo: 'bar', baz: 42 };
-    await gw.fireTransition('eid', 'submit', body);
-    expect(axios.put).toHaveBeenCalledWith('/entity/JSON/eid/submit', body);
+    await gw.fireTransition('eid', 'submit', body, 'tx-1');
+    expect(axios.put).toHaveBeenCalledWith('/entity/JSON/eid/submit', body,
+      expect.objectContaining({ headers: { 'If-Match': 'tx-1' }, muteErrors: true }));
   });
 
   it('URL-encodes entityId and transition', async () => {
     (axios.put as any).mockResolvedValueOnce({ data: {} });
     const gw = new HttpInstancesGateway();
-    await gw.fireTransition('a/b', 'go to next', {});
-    expect(axios.put).toHaveBeenCalledWith('/entity/JSON/a%2Fb/go%20to%20next', {});
+    await gw.fireTransition('a/b', 'go to next', {}, 'tx-1');
+    expect(axios.put).toHaveBeenCalledWith('/entity/JSON/a%2Fb/go%20to%20next', {}, expect.anything());
   });
 });
 
@@ -323,15 +324,16 @@ describe('HttpInstancesGateway.fireLoopback', () => {
     (axios.put as any).mockResolvedValueOnce({ data: {} });
     const gw = new HttpInstancesGateway();
     const body = { foo: 'bar' };
-    await gw.fireLoopback('eid', body);
-    expect(axios.put).toHaveBeenCalledWith('/entity/JSON/eid', body);
+    await gw.fireLoopback('eid', body, 'tx-1');
+    expect(axios.put).toHaveBeenCalledWith('/entity/JSON/eid', body,
+      expect.objectContaining({ headers: { 'If-Match': 'tx-1' }, muteErrors: true }));
   });
 
   it('URL-encodes entityId', async () => {
     (axios.put as any).mockResolvedValueOnce({ data: {} });
     const gw = new HttpInstancesGateway();
-    await gw.fireLoopback('a/b', {});
-    expect(axios.put).toHaveBeenCalledWith('/entity/JSON/a%2Fb', {});
+    await gw.fireLoopback('a/b', {}, 'tx-1');
+    expect(axios.put).toHaveBeenCalledWith('/entity/JSON/a%2Fb', {}, expect.anything());
   });
 });
 

@@ -79,7 +79,7 @@ describe('DetailsTab', () => {
   it('sends a long number unchanged after another field was edited', async () => {
     const fireLoopback = vi.fn().mockResolvedValue(undefined);
     vi.mocked(getInstancesGateway).mockReturnValue({
-      load: vi.fn().mockResolvedValue({ data: parseKeepingNumbers(bigEntity), meta: { id: 'eid', state: 'NEW' } }),
+      load: vi.fn().mockResolvedValue({ data: parseKeepingNumbers(bigEntity), meta: { id: 'eid', state: 'NEW', transactionId: 'tx-1' } }),
       fireLoopback,
     } as any);
     vi.mocked(getWorkflowGateway).mockReturnValue({ loadWorkflow: vi.fn().mockResolvedValue(workflow) } as any);
@@ -90,6 +90,7 @@ describe('DetailsTab', () => {
     await user.click(await screen.findByRole('button', { name: 'Fire' }));
     await waitFor(() => expect(fireLoopback).toHaveBeenCalled());
     expect(JSON.stringify(fireLoopback.mock.calls[0][1])).toBe('{"big":12345678901234567890,"name":"b"}');
+    expect(fireLoopback.mock.calls[0][2]).toBe('tx-1');
   });
 
   it('offers no editing or transition when the browser cannot keep numbers', async () => {
