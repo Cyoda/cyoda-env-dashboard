@@ -85,6 +85,12 @@ function Shortcuts() {
   );
 }
 
+/** The same for every element of the innermost list, so the siblings stay mounted (and keep the focus) when one is chosen. */
+function listKey(row: Row): string {
+  const at = row.path.map((s) => typeof s).lastIndexOf('number');
+  return formatPath(row.path.map((s, k) => (k === at ? '*' : s)));
+}
+
 /** The same field in the other elements of the innermost list, the selected one among them. */
 function Siblings({ row, data, onSelect }: { row: Row; data: Json; onSelect(id: string): void }) {
   const [all, setAll] = useState(false);
@@ -220,7 +226,7 @@ export function SidePanel({ row, data, model, entityId, versions, onSelect, onOp
         <div className="entity-side__actions">
           {!removed && row.set && (
             <Button size="small" onClick={() => onCopy(copyText(row, 'value'))}>
-              {row.shape === 'leaf' ? 'Copy value' : 'Copy JSON'}
+              Copy value
             </Button>
           )}
           {!removed && (
@@ -245,7 +251,7 @@ export function SidePanel({ row, data, model, entityId, versions, onSelect, onOp
             <FieldHistory versions={versions} path={row.path} data={history} onOpenVersion={onOpenVersion} />
           </>
         )}
-        {!removed && <Siblings key={row.id} row={row} data={data} onSelect={onSelect} />}
+        {!removed && <Siblings key={listKey(row)} row={row} data={data} onSelect={onSelect} />}
       </>
     );
   }

@@ -526,6 +526,49 @@ describe('EntityPage side panel', () => {
     await waitFor(() => expect(field()).toBeNull());
   });
 
+  it('keeps the focus on the page when the panel lets go of the field', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&field=${encodeURIComponent('$.note')}`);
+    await loaded();
+    await user.click(within(panel()).getByRole('button', { name: 'Whole entity' }));
+    await waitFor(() => expect(field()).toBeNull());
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    expect(screen.getByRole('tree')).toHaveFocus();
+  });
+
+  it('keeps the focus on the chosen element in the list of siblings', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&field=${encodeURIComponent('$.legs[0].from')}`);
+    await loaded();
+    const list = await within(panel()).findByRole('list', { name: 'The same field in every element' });
+    const second = within(list).getAllByRole('button')[1];
+    await user.click(second);
+    await waitFor(() => expect(field()).toBe('$.legs[1].from'));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(panel().contains(document.activeElement)).toBe(true);
+  });
+
+  it('keeps the focus when Escape is pressed in the value box', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&field=${encodeURIComponent('$.note')}`);
+    await loaded();
+    const box = await within(panel()).findByRole('region', { name: 'Value of $.note' });
+    box.focus();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(field()).toBeNull());
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('ignores Escape while the page is in a hidden tab', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&field=${encodeURIComponent('$.note')}`);
+    await loaded();
+    document.querySelector('.entity-page')!.parentElement!.classList.add('ant-tabs-tabpane-hidden');
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard('{Escape}');
+    expect(field()).toBe('$.note');
+  });
+
   it('keeps the panel hidden while the page is open', async () => {
     const user = userEvent.setup();
     renderPage();

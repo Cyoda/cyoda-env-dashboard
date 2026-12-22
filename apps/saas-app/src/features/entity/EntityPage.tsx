@@ -163,8 +163,11 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       const target = event.target as Element | null;
       if (target?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"]')) return;
+      // Not in a tab that is hidden.
+      if (dataRef.current?.closest('[hidden], .ant-tabs-tabpane-hidden')) return;
       setSelected(undefined);
       setView({ field: undefined }, 'replace');
+      setFocusTo('data');
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -209,6 +212,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
       }
       setSelected(undefined);
       setView({ field: undefined }, 'replace');
+      setFocusTo('data');
     },
     [onSelect, setView],
   );
