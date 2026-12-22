@@ -221,6 +221,26 @@ describe('useVersionData', () => {
     expect(result.current.failed.size).toBe(0);
   });
 
+  it('loads nothing else while the newest version fails, and checks the size after a retry', async () => {
+    const vs = versions(3);
+    const big = { text: 'x'.repeat(1_000_100) };
+    let fail = true;
+    gateway.load.mockImplementation(async (_id: string, o: { transactionId: string }) => {
+      if (o.transactionId === 't3' && fail) throw new Error('x');
+      return envelope(o.transactionId, big);
+    });
+    const { result } = renderHook(() => useVersionData('e1', vs, true), { wrapper });
+    await waitFor(() => expect(result.current.failed.has('t3')).toBe(true));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(gateway.load).toHaveBeenCalledTimes(1);
+    expect(result.current.loaded.size).toBe(0);
+    fail = false;
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.tooLarge).toBeGreaterThan(1_000_000));
+    expect(gateway.load).toHaveBeenCalledTimes(2);
+    expect(result.current.loaded.size).toBe(1);
+  });
+
   it('skips a deletion', async () => {
     const vs = versions(2, true);
     const { result } = renderHook(() => useVersionData('e1', vs, true), { wrapper });

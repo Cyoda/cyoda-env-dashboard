@@ -203,12 +203,7 @@ export function useVersionData(entityId: string, versions: Version[], wanted: bo
 
     const fetchOne = async (id: string): Promise<void> => {
       try {
-        const answer = await client.fetchQuery({
-          queryKey: ['entity', entityId, 'version', id],
-          queryFn: () => getInstancesGateway().load(entityId, { transactionId: id, muteErrors: true }),
-          staleTime: Infinity,
-          gcTime: Infinity,
-        });
+        const answer = await client.fetchQuery(versionQuery(entityId, id));
         if (cancelled) return;
         const data = (answer.data ?? {}) as Json;
         setLoaded((prev) => (prev.has(id) ? prev : new Map(prev).set(id, data)));
@@ -222,23 +217,27 @@ export function useVersionData(entityId: string, versions: Version[], wanted: bo
 
     const run = async (): Promise<void> => {
       setLoading(true);
-      const todo = targets.filter((id) => !failedRef.current.has(id));
-      // The newest first: it tells how large the entity is.
-      const [newest, ...rest] = todo;
-      if (newest !== undefined && newest === ids[0]) {
-        await fetchOne(newest);
-        if (cancelled) return;
-        const answer = client.getQueryData<EntityEnvelopeResponse>(['entity', entityId, 'version', newest]);
-        const size = answer ? formatJson((answer.data ?? {}) as Json).length : 0;
-        if (size > LARGE && !agreed) {
-          setTooLarge(size);
-          setLoading(false);
-          return;
-        }
-        setTooLarge(undefined);
-      } else if (newest !== undefined) {
-        rest.unshift(newest);
+      // The newest first: it tells how large the entity is. Without it, nothing else loads.
+      const newest = ids[0];
+      if (failedRef.current.has(newest)) {
+        setLoading(false);
+        return;
       }
+      await fetchOne(newest);
+      if (cancelled) return;
+      const answer = client.getQueryData<EntityEnvelopeResponse>(versionQuery(entityId, newest).queryKey);
+      if (!answer) {
+        setLoading(false);
+        return;
+      }
+      const size = formatJson((answer.data ?? {}) as Json).length;
+      if (size > LARGE && !agreed) {
+        setTooLarge(size);
+        setLoading(false);
+        return;
+      }
+      setTooLarge(undefined);
+      const rest = targets.slice(1).filter((id) => !failedRef.current.has(id));
       const queue = rest;
       const worker = async (): Promise<void> => {
         while (!cancelled) {
