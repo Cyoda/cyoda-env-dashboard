@@ -1,12 +1,39 @@
 import { describe, expect, it } from 'vitest';
 import { parseExact } from '../../../api/exactJson';
-import { changesOf, compare } from './compare';
-import type { Json } from './json';
-import { formatPath } from './path';
+import { changesOf, compare, type Change } from './compare';
+import { sameValue, type Json } from './json';
+import { formatPath, getAt } from './path';
 
 const parse = (text: string) => parseExact(text) as Json;
 const diff = (a: string, b: string) => compare(parse(a), parse(b));
 const changes = (a: string, b: string) => changesOf(diff(a, b)).map((c) => `${c.kind} ${formatPath(c.path)}`);
+
+/** n objects of `leaves` fields; after: one inserted in front and field f0 of each touched. */
+function touched(n: number, leaves: number): { before: Json[]; after: Json[] } {
+  const element = (tag: string) => Object.fromEntries(Array.from({ length: leaves }, (_, k) => [`f${k}`, `${tag}-${k}`]));
+  const before = Array.from({ length: n }, (_, i) => element(`a${i}`));
+  const after = [element('new'), ...before.map((e, i) => ({ ...e, f0: `touched${i}` }))];
+  return { before, after };
+}
+
+/** Every change says what is at its paths. */
+function expectTrue(before: Json, after: Json, all: Change[]): void {
+  const wrong = all.filter((c) => {
+    const was = getAt(before, c.kind === 'changed' ? (c.beforePath ?? c.path) : c.path);
+    const is = getAt(after, c.path);
+    switch (c.kind) {
+      case 'added':
+        return is === undefined || !sameValue(is, c.after!);
+      case 'removed':
+        return was === undefined || !sameValue(was, c.before!);
+      case 'changed':
+        return (
+          was === undefined || is === undefined || !sameValue(was, c.before!) || !sameValue(is, c.after!) || sameValue(was, is)
+        );
+    }
+  });
+  expect(wrong).toEqual([]);
+}
 
 describe('compare', () => {
   it('passes the cases of the plan', () => {
@@ -154,17 +181,73 @@ describe('compare', () => {
     expect(changes('[1,{"a":1},3]', '[1,{"b":2},3]')).toEqual(['removed $[1].a', 'added $[1].b']);
   });
 
-  it('pairs by position when there are too many pairs to look at', () => {
+  it('pairs the most similar first, keeping the order', () => {
+    const fields = (values: string[]) => Object.fromEntries(values.map((v, k) => [`f${k}`, v]));
+    const x = Array.from({ length: 11 }, (_, k) => `x${k}`);
+    const X = fields(x);
+    const Q = fields([...x.slice(0, 10), 'q']); // X~Q 10/11
+    const P = fields([...x.slice(0, 6), 'p6', 'p7', 'p8', 'p9', 'p10']); // X~P 6/11
+    const Y = fields([...x.slice(0, 6), 'y6', 'y7', 'y8', 'y9', 'y10']); // Y~Q 6/11
+    // pairing X with P and Y with Q has the higher total, but X has a near twin in Q
+    const all = changesOf(compare([X, Y], [P, Q, { z: 1 }]));
+    expect(all.map((c) => `${c.kind} ${formatPath(c.path)}`)).toEqual([
+      'added $[0]',
+      'changed $[1].f10',
+      'removed $[1]',
+      'added $[2]',
+    ]);
+    expect(all[1].beforePath).toEqual([0, 'f10']);
+  });
+
+  it('pairs by position when comparing would cost more than 5,000,000 leaf comparisons', () => {
+    // 999 × 1,000 pairs of 5 leaves: 4,995,000, still compared
+    const under = touched(999, 5);
+    const near = changesOf(compare(under.before, under.after));
+    expect(near).toHaveLength(1000);
+    expect(near.slice(0, 2).map((c) => `${c.kind} ${formatPath(c.path)}`)).toEqual(['added $[0]', 'changed $[1].f0']);
+    expectTrue(under.before, under.after, near);
+    // 1,000 × 1,001 pairs of 5 leaves: 5,005,000, paired by position
+    const over = touched(1000, 5);
+    const far = changesOf(compare(over.before, over.after));
+    expect(far).toHaveLength(5001);
+    expect(formatPath(far[0].path)).toBe('$[0].f0');
+    expect(formatPath(far[5000].path)).toBe('$[1000]');
+    expectTrue(over.before, over.after, far);
+    // well below the limit unrelated elements are not paired
     const list = (n: number, offset: number) => `[${Array.from({ length: n }, (_, i) => `{"id":${i + offset}}`).join(',')}]`;
-    // 1,001 × 1,002 pairs: more than 1,000,000
-    const big = changes(list(1001, 0), list(1002, 5000));
-    expect(big).toHaveLength(1002);
-    expect(big[0]).toBe('changed $[0].id');
-    expect(big[1001]).toBe('added $[1001]');
-    // below the limit the same lists are not paired
     const small = changes(list(10, 0), list(11, 5000));
     expect(small).toHaveLength(21);
     expect(small[0]).toBe('removed $[0]');
+  });
+
+  it('stays fast with large elements', () => {
+    const { before, after } = touched(999, 100);
+    const start = performance.now();
+    const all = changesOf(compare(before, after));
+    const took = performance.now() - start;
+    expect(took).toBeLessThan(300);
+    expect(all.length).toBeGreaterThan(0);
+    expectTrue(before, after, all);
+  });
+
+  it('shares one budget between all the lists of a value', () => {
+    const before: { [name: string]: Json } = {};
+    const after: { [name: string]: Json } = {};
+    for (let g = 0; g < 20; g++) {
+      const lists = touched(999, 3);
+      const name = `g${String(g).padStart(2, '0')}`;
+      before[name] = lists.before;
+      after[name] = lists.after;
+    }
+    const start = performance.now();
+    const all = changesOf(compare(before, after));
+    const took = performance.now() - start;
+    expect(took).toBeLessThan(300);
+    expectTrue(before, after, all);
+    // the first list (2,997,000 leaf comparisons) is compared, the rest no longer fit
+    expect(all.filter((c) => c.path[0] === 'g00')).toHaveLength(1000);
+    expect(all.filter((c) => c.path[0] === 'g01')).toHaveLength(999 * 3 + 1);
+    expect(all.filter((c) => c.path[0] === 'g19')).toHaveLength(999 * 3 + 1);
   });
 
   it('treats fields with the names of built-in properties like any others', () => {

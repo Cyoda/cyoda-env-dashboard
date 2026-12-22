@@ -26,8 +26,18 @@ export interface Change {
   after?: Json;
 }
 
-/** Above this many pairs of elements to look at, a list is paired by position. */
-const LIMIT = 1_000_000;
+/**
+ * What one `compare` may spend on matching list elements, in leaf comparisons
+ * (and equal pairs looked at), over all its lists together. Beyond it, lists
+ * are paired by position: less helpful, still true, and the page stays responsive.
+ */
+const BUDGET = 5_000_000;
+
+interface Work {
+  left: number;
+  /** Set once a gap did not fit: every later gap is paired by position. */
+  byPosition: boolean;
+}
 
 /** From this share of equal leaves on, two elements count as the same element. */
 const SIMILAR = 0.5;
@@ -39,10 +49,14 @@ type Fields = { [field: string]: Json };
  * values; an added or removed object or list is one change, not one per leaf.
  */
 export function compare(before: Json, after: Json): DiffNode {
+  return compareWith(before, after, { left: BUDGET, byPosition: false });
+}
+
+function compareWith(before: Json, after: Json, work: Work): DiffNode {
   const kind = kindOf(before);
   if (kind !== kindOf(after)) return { state: 'changed', inside: 0, before, after };
-  if (kind === 'object') return compareObjects(before as Fields, after as Fields);
-  if (kind === 'list') return compareLists(before as Json[], after as Json[]);
+  if (kind === 'object') return compareObjects(before as Fields, after as Fields, work);
+  if (kind === 'list') return compareLists(before as Json[], after as Json[], work);
   return { state: sameValue(before, after) ? 'same' : 'changed', inside: 0, before, after };
 }
 
@@ -89,7 +103,7 @@ function count(node: DiffNode): number {
 const added = (after: Json): DiffNode => ({ state: 'added', inside: 0, after });
 const removed = (before: Json): DiffNode => ({ state: 'removed', inside: 0, before });
 
-function compareObjects(before: Fields, after: Fields): DiffNode {
+function compareObjects(before: Fields, after: Fields, work: Work): DiffNode {
   const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
   const fields = new Map<string, DiffNode>();
   let inside = 0;
@@ -97,7 +111,7 @@ function compareObjects(before: Fields, after: Fields): DiffNode {
     const inBefore = hasOwn(before, name);
     const inAfter = hasOwn(after, name);
     const node =
-      inBefore && inAfter ? compare(before[name], after[name]) : inAfter ? added(after[name]) : removed(before[name]);
+      inBefore && inAfter ? compareWith(before[name], after[name], work) : inAfter ? added(after[name]) : removed(before[name]);
     fields.set(name, node);
     inside += count(node);
   }
@@ -112,10 +126,10 @@ function compareObjects(before: Fields, after: Fields): DiffNode {
  *    sides have as many, otherwise each with the most similar one, keeping
  *    the order, from half of the leaves equal;
  * 4. the rest are additions and removals.
- * With more than LIMIT pairs to look at, the rest is paired by position.
+ * A gap the budget cannot cover is paired by position, and so is every later one.
  */
-function compareLists(before: Json[], after: Json[]): DiffNode {
-  const pairs = matchElements(before, after);
+function compareLists(before: Json[], after: Json[], work: Work): DiffNode {
+  const pairs = matchElements(before, after, work);
   const elements: NonNullable<DiffNode['elements']> = [];
   let a = 0;
   let b = 0;
@@ -125,7 +139,7 @@ function compareLists(before: Json[], after: Json[]): DiffNode {
   };
   for (const [pa, pb] of pairs) {
     flush(pa, pb);
-    elements.push({ before: pa, after: pb, node: compare(before[pa], after[pb]) });
+    elements.push({ before: pa, after: pb, node: compareWith(before[pa], after[pb], work) });
     a = pa + 1;
     b = pb + 1;
   }
@@ -135,7 +149,7 @@ function compareLists(before: Json[], after: Json[]): DiffNode {
 }
 
 /** Pairs of indices (before, after) that are one element, in increasing order on both sides. */
-function matchElements(before: Json[], after: Json[]): [number, number][] {
+function matchElements(before: Json[], after: Json[], work: Work): [number, number][] {
   let start = 0;
   while (start < before.length && start < after.length && sameValue(before[start], after[start])) start++;
   let endA = before.length;
@@ -149,7 +163,7 @@ function matchElements(before: Json[], after: Json[]): [number, number][] {
   for (let i = 0; i < start; i++) pairs.push([i, i]);
 
   // Equal elements of the rest, then the gaps between them.
-  const equal = commonSubsequence(before.slice(start, endA), after.slice(start, endB)).map(
+  const equal = commonSubsequence(before.slice(start, endA), after.slice(start, endB), work).map(
     ([i, j]): [number, number] => [i + start, j + start],
   );
   const gaps: { a: number; b: number; lengthA: number; lengthB: number }[] = [];
@@ -160,15 +174,13 @@ function matchElements(before: Json[], after: Json[]): [number, number][] {
     a = i + 1;
     b = j + 1;
   }
-  const toLookAt = gaps.reduce((sum, g) => sum + (g.lengthA === g.lengthB ? 0 : g.lengthA * g.lengthB), 0);
-  const byPosition = toLookAt > LIMIT;
-
   gaps.forEach((gap, k) => {
-    if (gap.lengthA === gap.lengthB || byPosition) {
+    const gapA = before.slice(gap.a, gap.a + gap.lengthA);
+    const gapB = after.slice(gap.b, gap.b + gap.lengthB);
+    if (gap.lengthA === gap.lengthB || !afford(gapA, gapB, work)) {
       for (let i = 0; i < Math.min(gap.lengthA, gap.lengthB); i++) pairs.push([gap.a + i, gap.b + i]);
     } else {
-      for (const [i, j] of pairSimilar(before.slice(gap.a, gap.a + gap.lengthA), after.slice(gap.b, gap.b + gap.lengthB)))
-        pairs.push([gap.a + i, gap.b + j]);
+      for (const [i, j] of pairSimilar(gapA, gapB)) pairs.push([gap.a + i, gap.b + j]);
     }
     if (k < equal.length) pairs.push(equal[k]);
   });
@@ -193,10 +205,45 @@ function canonical(value: Json): string {
 }
 
 /**
- * Longest common subsequence of equal elements (Hunt–Szymanski). Gives up,
- * finding none, when there are more than LIMIT equal pairs to look at.
+ * Whether the budget covers pairing a gap by similarity, and if so takes it.
+ * Comparing two elements looks at each leaf of the one with fewer leaves.
  */
-function commonSubsequence(before: Json[], after: Json[]): [number, number][] {
+function afford(before: Json[], after: Json[], work: Work): boolean {
+  if (work.byPosition) return false;
+  if (before.length === 0 || after.length === 0) return true;
+  if (before.length * after.length > work.left) {
+    work.byPosition = true;
+    return false;
+  }
+  // The sum over all pairs of the smaller leaf count, from sorted counts.
+  const counts = after.map(countLeaves).sort((x, y) => x - y);
+  const sums = [0];
+  for (const c of counts) sums.push(sums[sums.length - 1] + c);
+  let cost = 0;
+  for (const value of before) {
+    const c = countLeaves(value);
+    let low = 0;
+    let high = counts.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (counts[mid] < c) low = mid + 1;
+      else high = mid;
+    }
+    cost += sums[low] + c * (counts.length - low);
+    if (cost > work.left) {
+      work.byPosition = true;
+      return false;
+    }
+  }
+  work.left -= cost;
+  return true;
+}
+
+/**
+ * Longest common subsequence of equal elements (Hunt–Szymanski). Each equal
+ * pair looked at costs one from the budget; if they do not fit, it finds none.
+ */
+function commonSubsequence(before: Json[], after: Json[], work: Work): [number, number][] {
   if (before.length === 0 || after.length === 0) return [];
   const ids = new Map<string, number>();
   const idOf = (value: Json) => {
@@ -218,7 +265,8 @@ function commonSubsequence(before: Json[], after: Json[]): [number, number][] {
   const idsBefore = before.map(idOf);
   let total = 0;
   for (const id of idsBefore) total += positions.get(id)?.length ?? 0;
-  if (total === 0 || total > LIMIT) return [];
+  if (total === 0 || total > work.left) return [];
+  work.left -= total;
 
   interface Link { i: number; j: number; previous?: Link }
   const tails: number[] = [];
@@ -242,6 +290,21 @@ function commonSubsequence(before: Json[], after: Json[]): [number, number][] {
   const result: [number, number][] = [];
   for (let link: Link | undefined = links[links.length - 1]; link; link = link.previous) result.push([link.i, link.j]);
   return result.reverse();
+}
+
+/** The number of leaves, as `leaves` finds them. */
+function countLeaves(value: Json): number {
+  const kind = kindOf(value);
+  let count = 0;
+  if (kind === 'list' && (value as Json[]).length > 0) {
+    for (const item of value as Json[]) count += countLeaves(item);
+    return count;
+  }
+  if (kind === 'object') {
+    const fields = value as Fields;
+    for (const name of Object.keys(fields)) count += countLeaves(fields[name]);
+  }
+  return count === 0 ? 1 : count;
 }
 
 /** Each leaf of a value by its path: simple values, empty objects and empty lists. */
@@ -273,8 +336,10 @@ function share(x: Map<string, string>, y: Map<string, string>): number {
 }
 
 /**
- * Pairs elements of a gap with the most similar ones, keeping the order:
- * the pairing with the highest total share, using only pairs from SIMILAR on.
+ * Pairs each element of a gap with the most similar one not yet paired,
+ * keeping the order: pairs are taken by falling share, from SIMILAR on, and
+ * one that would cross a pair already taken is left out. Most similar first,
+ * so a near twin is never given up for a higher total of weaker pairs.
  */
 function pairSimilar(before: Json[], after: Json[]): [number, number][] {
   const n = before.length;
@@ -282,34 +347,39 @@ function pairSimilar(before: Json[], after: Json[]): [number, number][] {
   if (n === 0 || m === 0) return [];
   const leavesBefore = before.map((v) => leaves(v, '', new Map()));
   const leavesAfter = after.map((v) => leaves(v, '', new Map()));
-  const shares = new Float64Array(n * m);
-  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) shares[i * m + j] = share(leavesBefore[i], leavesAfter[j]);
-
-  // best[i][j]: the highest total share pairing the first i of before with the first j of after.
-  const width = m + 1;
-  const best = new Float64Array((n + 1) * width);
-  for (let i = 1; i <= n; i++) {
-    for (let j = 1; j <= m; j++) {
-      let value = Math.max(best[(i - 1) * width + j], best[i * width + j - 1]);
-      const s = shares[(i - 1) * m + j - 1];
-      if (s >= SIMILAR) value = Math.max(value, best[(i - 1) * width + j - 1] + s);
-      best[i * width + j] = value;
+  // Candidates by share; within one share they come by before, then after index.
+  const byShare = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < m; j++) {
+      const s = share(leavesBefore[i], leavesAfter[j]);
+      if (s < SIMILAR) continue;
+      const list = byShare.get(s);
+      if (list) list.push(i * m + j);
+      else byShare.set(s, [i * m + j]);
     }
   }
-  const result: [number, number][] = [];
-  let i = n;
-  let j = m;
-  while (i > 0 && j > 0) {
-    const s = shares[(i - 1) * m + j - 1];
-    if (s >= SIMILAR && best[i * width + j] === best[(i - 1) * width + j - 1] + s) {
-      result.push([i - 1, j - 1]);
-      i--;
-      j--;
-    } else if (best[i * width + j] === best[(i - 1) * width + j]) {
-      i--;
-    } else {
-      j--;
+  const shares = [...byShare.keys()].sort((x, y) => y - x);
+  // Pairs taken, sorted by before index; their after indices then rise too.
+  const taken: [number, number][] = [];
+  const most = Math.min(n, m);
+  for (const s of shares) {
+    for (const candidate of byShare.get(s)!) {
+      const i = Math.floor(candidate / m);
+      const j = candidate - i * m;
+      let low = 0;
+      let high = taken.length;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if (taken[mid][0] < i) low = mid + 1;
+        else high = mid;
+      }
+      const next = taken[low];
+      const previous = taken[low - 1];
+      if (next && next[0] === i) continue;
+      if ((previous && previous[1] >= j) || (next && next[1] <= j)) continue;
+      taken.splice(low, 0, [i, j]);
+      if (taken.length === most) return taken;
     }
   }
-  return result.reverse();
+  return taken;
 }
