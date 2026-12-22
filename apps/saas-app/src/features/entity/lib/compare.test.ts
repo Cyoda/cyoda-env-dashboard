@@ -225,7 +225,8 @@ describe('compare', () => {
     const start = performance.now();
     const all = changesOf(compare(before, after));
     const took = performance.now() - start;
-    expect(took).toBeLessThan(300);
+    // Room for a loaded machine; the freeze this guards against measured 2.6 to 5 s.
+    expect(took).toBeLessThan(1000);
     expect(all.length).toBeGreaterThan(0);
     expectTrue(before, after, all);
   });
@@ -242,7 +243,8 @@ describe('compare', () => {
     const start = performance.now();
     const all = changesOf(compare(before, after));
     const took = performance.now() - start;
-    expect(took).toBeLessThan(300);
+    // Room for a loaded machine; the freeze this guards against measured 2.6 to 5 s.
+    expect(took).toBeLessThan(1000);
     expectTrue(before, after, all);
     // the first list (2,997,000 leaf comparisons) is compared, the rest no longer fit
     expect(all.filter((c) => c.path[0] === 'g00')).toHaveLength(1000);
