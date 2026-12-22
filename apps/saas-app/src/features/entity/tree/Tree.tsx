@@ -22,6 +22,8 @@ export interface TreeProps {
 
 const NARROWEST = 120;
 const WIDEST = 1200;
+/** One step of the name column by key or click. */
+const STEP = 24;
 
 /**
  * The fields of an entity as a tree with three columns: name, value, types.
@@ -64,20 +66,43 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
     if (current >= 0) virtualizer.scrollToIndex(current, { align: 'auto' });
   }, [current, virtualizer]);
 
+  // The name column: computed from the depth until changed by drag, click or keys.
   const [dragged, setDragged] = useState<number>();
-  const width = dragged ?? nameWidth(rows);
-  const drag = useRef<{ x: number; width: number }>();
+  const treeWidth = virtualizer.scrollRect?.width ?? 0;
+  // Wider than half the tree would not show (tree.css).
+  const widest = treeWidth > 0 ? Math.max(NARROWEST, Math.floor(treeWidth / 2)) : WIDEST;
+  const fit = (value: number) => Math.max(NARROWEST, Math.min(widest, value));
+  const width = fit(dragged ?? nameWidth(rows));
+  const drag = useRef<{ x: number; width: number; moved: boolean }>();
   const onResizeStart = (event: PointerEvent<HTMLSpanElement>) => {
-    event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = { x: event.clientX, width };
+    drag.current = { x: event.clientX, width, moved: false };
   };
   const onResizeMove = (event: PointerEvent<HTMLSpanElement>) => {
     const start = drag.current;
-    if (start) setDragged(Math.max(NARROWEST, Math.min(WIDEST, start.width + event.clientX - start.x)));
+    if (!start || event.clientX === start.x) return;
+    start.moved = true;
+    setDragged(fit(start.width + event.clientX - start.x));
   };
   const onResizeEnd = () => {
-    drag.current = undefined;
+    if (drag.current?.moved) {
+      // The click that ends a drag does not also step the width.
+      setTimeout(() => (drag.current = undefined));
+    } else {
+      drag.current = undefined;
+    }
+  };
+  // A click without dragging widens by one step; past the widest it starts at the narrowest.
+  const onResizeClick = () => {
+    if (drag.current?.moved) return;
+    setDragged(width >= widest ? NARROWEST : fit(width + STEP));
+  };
+  const onResizeKey = (event: KeyboardEvent<HTMLSpanElement>) => {
+    if (event.key === 'ArrowLeft') setDragged(fit(width - STEP));
+    else if (event.key === 'ArrowRight') setDragged(fit(width + STEP));
+    else if (event.key === 'Home') setDragged(undefined);
+    else return;
+    event.preventDefault();
   };
 
   const select = (index: number) => {
@@ -144,21 +169,30 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
       className={`entity-tree${typed ? ' entity-tree--typed' : ''}`}
       style={{ ...style, '--entity-tree-name': `${width}px` } as CSSProperties}
     >
-      <div className="entity-tree__head" aria-hidden="true">
+      <div className="entity-tree__head">
         <span className="entity-tree__head-name">
-          Name
+          <span aria-hidden="true">Name</span>
           <span
             className="entity-tree__resize"
-            title="Drag to change the width, double-click to reset"
+            role="separator"
+            tabIndex={0}
+            aria-label="Width of the name column"
+            aria-orientation="vertical"
+            aria-valuenow={width}
+            aria-valuemin={NARROWEST}
+            aria-valuemax={widest}
+            title="Drag, click or use the arrow keys to change the width; double-click or Home resets it"
             onPointerDown={onResizeStart}
             onPointerMove={onResizeMove}
             onPointerUp={onResizeEnd}
             onPointerCancel={onResizeEnd}
+            onClick={onResizeClick}
             onDoubleClick={() => setDragged(undefined)}
+            onKeyDown={onResizeKey}
           />
         </span>
-        <span>Value</span>
-        {typed && <span>Types</span>}
+        <span aria-hidden="true">Value</span>
+        {typed && <span aria-hidden="true">Types</span>}
       </div>
       <div className="entity-tree__body">
         {parents.length > 0 && (

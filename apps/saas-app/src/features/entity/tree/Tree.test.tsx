@@ -140,6 +140,7 @@ describe('Tree', () => {
   it('moves with the keys and is one Tab stop', async () => {
     const user = userEvent.setup();
     render(<Harness data='{"a":{"b":{"c":1}},"d":2}' />);
+    await user.tab(); // the width of the name column comes first
     await user.tab();
     expect(screen.getByRole('tree')).toHaveFocus();
     await user.keyboard('{ArrowDown}');
@@ -246,6 +247,46 @@ describe('Tree', () => {
     const { container } = render(<Harness data='{"a":{"b":1}}' initiallyOpen={['$.a']} />);
     const box = container.querySelector<HTMLElement>('.entity-tree')!;
     expect(box.style.getPropertyValue('--entity-tree-name')).toBe('238px');
+  });
+
+  it('changes the width of the name column by keyboard', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness data='{"a":{"b":1}}' initiallyOpen={['$.a']} />);
+    const width = () => container.querySelector<HTMLElement>('.entity-tree')!.style.getPropertyValue('--entity-tree-name');
+    await user.tab();
+    const separator = screen.getByRole('separator', { name: 'Width of the name column' });
+    expect(separator).toHaveFocus();
+    expect(separator.closest('[aria-hidden="true"]')).toBeNull();
+    expect(separator).toHaveAttribute('aria-orientation', 'vertical');
+    expect(separator).toHaveAttribute('aria-valuenow', '238');
+    expect(separator).toHaveAttribute('aria-valuemin', '120');
+    // Wider than half the tree (900 px here) would not show.
+    expect(separator).toHaveAttribute('aria-valuemax', '450');
+    await user.keyboard('{ArrowRight}');
+    expect(separator).toHaveAttribute('aria-valuenow', '262');
+    expect(width()).toBe('262px');
+    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(separator).toHaveAttribute('aria-valuenow', '214');
+    expect(width()).toBe('214px');
+    await user.keyboard('{Home}');
+    expect(separator).toHaveAttribute('aria-valuenow', '238');
+    expect(width()).toBe('238px');
+    await user.tab();
+    expect(screen.getByRole('tree')).toHaveFocus();
+  });
+
+  it('changes the width of the name column by clicks, without dragging', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness data='{"a":1}' />);
+    const width = () => container.querySelector<HTMLElement>('.entity-tree')!.style.getPropertyValue('--entity-tree-name');
+    const separator = screen.getByRole('separator', { name: 'Width of the name column' });
+    await user.click(separator);
+    expect(width()).toBe('244px');
+    // Past the widest it starts again at the narrowest, so every width is reachable.
+    for (let i = 0; i < 10; i++) await user.click(separator);
+    expect(width()).toBe('120px');
+    await user.dblClick(separator);
+    expect(width()).toBe('220px');
   });
 });
 
