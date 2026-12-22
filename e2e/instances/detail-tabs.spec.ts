@@ -1,23 +1,26 @@
 import { test, expect } from '../fixtures/testModel';
-import { openOrder } from './open';
+import { openDetails, openOrder } from './open';
 
 test('detail page renders all tabs and switches between them', async ({ page, order }) => {
   await openOrder(page, order);
-  await expect(page.getByRole('tab')).toHaveText(['Details', 'Workflow', 'Audit', 'Data Lineage']);
+  await expect(page.getByRole('tab')).toHaveText(['Data', 'Details', 'Workflow', 'Audit', 'Data Lineage']);
+  await expect(page.getByRole('tab', { name: 'Data', exact: true })).toHaveAttribute('aria-selected', 'true');
   const content = {
+    Data: page.getByRole('tree', { name: 'Fields of the entity' }),
     Details: page.getByText('Standard fields'),
     Workflow: page.getByRole('button', { name: 'Reset positions' }),
     Audit: page.getByRole('cell', { name: 'CREATE' }),
     'Data Lineage': page.getByRole('button', { name: 'Compare' }),
   };
   for (const [tab, shown] of Object.entries(content)) {
-    await page.getByRole('tab', { name: tab }).click();
+    await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(shown).toBeVisible();
   }
 });
 
 test('the JSON editor marks what is not JSON and clears the mark when it is JSON again', async ({ page, order }) => {
   await openOrder(page, order);
+  await openDetails(page);
   const editor = page.locator('.monaco-editor').first();
   const line = editor.locator('.view-line').filter({ hasText: '"quantity"' });
   const errors = editor.locator('.squiggly-error');

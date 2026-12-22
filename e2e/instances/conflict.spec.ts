@@ -1,8 +1,9 @@
 import { test, expect, workflow } from '../fixtures/testModel';
-import { openOrder } from './open';
+import { openDetails, openOrder } from './open';
 
 test('a save is refused when somebody else saved first', async ({ page, cyoda, order }) => {
   await openOrder(page, order);
+  await openDetails(page);
   await expect(page.getByRole('button', { name: 'loopback' })).toBeEnabled();
 
   // Somebody else saves while the page is open.
@@ -25,6 +26,7 @@ test('a long number keeps its digits through a loopback', async ({ page, cyoda, 
 
   await page.goto(`/instances?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
   await page.getByRole('row', { name: new RegExp(id) }).getByRole('button', { name: 'Open' }).click();
+  await openDetails(page);
   await page.getByRole('button', { name: 'loopback' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Fire' }).click();
   await expect(page.getByText('Loopback fired')).toBeVisible();

@@ -164,10 +164,11 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     [message],
   );
 
+  // A row chosen by pointer is a new place in the history; moving the active row by key only replaces it.
   const onSelect = useCallback(
-    (id: string) => {
+    (id: string, how: 'pointer' | 'keyboard') => {
       setSelected(id);
-      setView({ field: id });
+      setView({ field: id }, how === 'keyboard' ? 'replace' : 'push');
     },
     [setView],
   );
@@ -192,7 +193,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     if (tree) {
       const id = found.here[next];
       setOpen((now) => withAll(now, ancestorIds(id)));
-      setSelected(id);
+      onSelect(id, 'keyboard');
     }
   };
 

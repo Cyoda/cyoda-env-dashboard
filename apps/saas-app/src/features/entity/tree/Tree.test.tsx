@@ -193,6 +193,20 @@ describe('Tree', () => {
     expect(onOpenAlone).toHaveBeenCalledWith(expect.objectContaining({ id: '$.o' }));
   });
 
+  it('tells whether a row was chosen by pointer or moved to by keyboard', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(<Harness data='{"a":1,"b":2,"c":3}' onSelect={onSelect} />);
+    await user.click(within(item('$.a')!).getByTestId('value'));
+    expect(onSelect).toHaveBeenLastCalledWith('$.a', 'pointer');
+    await user.keyboard('{ArrowDown}');
+    expect(onSelect).toHaveBeenLastCalledWith('$.a', 'keyboard');
+    await user.keyboard('{End}');
+    expect(onSelect).toHaveBeenLastCalledWith('$.c', 'keyboard');
+    await user.keyboard('{Home}');
+    expect(onSelect).toHaveBeenLastCalledWith('$.a', 'keyboard');
+  });
+
   it('marks the searched text in names and values, keeping the text the same', () => {
     render(<Harness data='{"legJfk":"to JFK","n":12,"o":{"jfk":1}}' query="jfk" />);
     const marks = (id: string) => [...item(id)!.querySelectorAll('mark')].map((m) => m.textContent);

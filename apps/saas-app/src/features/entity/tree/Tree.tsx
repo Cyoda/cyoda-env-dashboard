@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import { theme } from 'antd';
+import { useValueColours } from '../../../components/themeMode';
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import type { Row } from '../lib/rows';
 import { isEachElement, nameWidth, ROW_HEIGHT } from './layout';
@@ -14,7 +15,8 @@ export interface TreeProps {
   selected?: string;
   /** How the other version of a comparison is named, e.g. 'version 5'. */
   otherVersion?: string;
-  onSelect(id: string): void;
+  /** `pointer` when a row was chosen by click, `keyboard` when the active row moved by key. */
+  onSelect(id: string, how: 'pointer' | 'keyboard'): void;
   onToggle(id: string): void;
   onCopy(row: Row, what: 'value' | 'path'): void;
   onOpenAlone(row: Row): void;
@@ -109,7 +111,7 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
 
   const select = (index: number) => {
     const row = rows[index];
-    if (row) onSelect(row.id);
+    if (row) onSelect(row.id, 'keyboard');
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -159,7 +161,7 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
     }
   }
   const goTo = (id: string) => {
-    onSelect(id);
+    onSelect(id, 'pointer');
     scrollRef.current?.focus({ preventScroll: true });
   };
 
@@ -254,7 +256,7 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
 /** The theme's colours for the tree, as CSS variables, readable in light and dark. */
 function useTreeColours(): Record<string, string> {
   const { token } = theme.useToken();
-  const dark = isDark(token.colorBgContainer);
+  const values = useValueColours();
   return {
     '--entity-tree-bg': `var(--refine-bg-elevated, ${token.colorBgContainer})`,
     '--entity-tree-text': token.colorText,
@@ -269,20 +271,12 @@ function useTreeColours(): Record<string, string> {
     // Success is the brand teal here, as the selection is: green tells an addition apart.
     '--entity-tree-added': token.green1,
     '--entity-tree-removed': token.colorErrorBg,
-    // The 7th shade is dark enough on light backgrounds, the 9th light enough on dark ones.
-    '--entity-tree-number': dark ? token.blue9 : token.blue7,
-    '--entity-tree-boolean': dark ? token.purple9 : token.purple7,
+    '--entity-tree-number': values.number,
+    '--entity-tree-boolean': values.boolean,
     '--entity-tree-mono': token.fontFamilyCode,
     '--entity-tree-font': token.fontFamily,
     // The 3rd shade is light in the light theme and dark in the dark one: the text keeps its colour.
     '--entity-tree-mark': token.yellow3,
     '--entity-tree-mark-line': token.colorWarningBorder,
   };
-}
-
-function isDark(colour: string): boolean {
-  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(colour);
-  if (!hex) return false;
-  const [r, g, b] = hex.slice(1).map((h) => parseInt(h, 16));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
 }

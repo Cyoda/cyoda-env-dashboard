@@ -61,7 +61,7 @@ export const RowView = memo(function RowView({
       aria-setsize={row.siblings}
       className={classes.join(' ')}
       style={{ transform: `translateY(${top}px)` }}
-      onClick={() => onSelect(row.id)}
+      onClick={() => onSelect(row.id, 'pointer')}
     >
       <span
         className="entity-tree__name"

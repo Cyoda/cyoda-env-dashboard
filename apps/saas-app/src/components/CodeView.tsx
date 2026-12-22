@@ -8,6 +8,7 @@ import { SearchCursor } from '@codemirror/search';
 import { setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { defaultKeymap } from '@codemirror/commands';
 import { tags } from '@lezer/highlight';
+import { useDarkTheme, useValueColours } from './themeMode';
 
 export interface CodeViewProps {
   text: string;
@@ -158,8 +159,9 @@ function modeOf(readOnly: boolean, label: string): Extension {
 /** The theme of the editor and of the JSON, from the antd tokens, light or dark. */
 function useColours(): Extension {
   const { token } = theme.useToken();
+  const dark = useDarkTheme();
+  const values = useValueColours();
   return useMemo(() => {
-    const dark = isDark(token.colorBgContainer);
     const background = `var(--refine-bg-elevated, ${token.colorBgContainer})`;
     const look = EditorView.theme(
       {
@@ -187,19 +189,11 @@ function useColours(): Extension {
     const syntax = HighlightStyle.define([
       { tag: tags.propertyName, color: token.colorText, fontWeight: '600' },
       { tag: tags.string, color: token.colorText },
-      // As in the tree: the 7th shade on light backgrounds, the 9th on dark ones.
-      { tag: tags.number, color: dark ? token.blue9 : token.blue7 },
-      { tag: tags.bool, color: dark ? token.purple9 : token.purple7 },
+      { tag: tags.number, color: values.number },
+      { tag: tags.bool, color: values.boolean },
       { tag: tags.null, color: token.colorTextSecondary, fontWeight: '600' },
       { tag: [tags.brace, tags.squareBracket, tags.separator, tags.punctuation], color: token.colorTextSecondary },
     ]);
     return [look, syntaxHighlighting(syntax)];
-  }, [token]);
-}
-
-function isDark(colour: string): boolean {
-  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(colour);
-  if (!hex) return false;
-  const [r, g, b] = hex.slice(1).map((h) => parseInt(h, 16));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
+  }, [token, dark, values.number, values.boolean]);
 }

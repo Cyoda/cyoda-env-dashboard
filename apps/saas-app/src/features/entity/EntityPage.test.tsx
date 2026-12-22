@@ -54,6 +54,7 @@ function Spy() {
   seen.back = () => navigate(-1);
   return null;
 }
+const field = () => new URLSearchParams(seen.location!.search).get('field');
 const href = () => `${seen.location!.pathname}${seen.location!.search}${seen.location!.hash}`;
 
 function renderPage(url = BASE, props: { modelRef?: ModelRef; embedded?: boolean } = { modelRef: REF }) {
@@ -191,19 +192,51 @@ describe('EntityPage', () => {
     expect(decodeURIComponent(href())).not.toContain('via JFK');
   });
 
-  it('pushes a chosen field, and searching does not touch the address', async () => {
+  it('pushes a field chosen by pointer; Back returns to the one before', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(within(item('$.amount')!).getByTestId('value'));
+    await user.click(within(item('$.note')!).getByTestId('value'));
+    expect(field()).toBe('$.note');
+    seen.back!();
+    await waitFor(() => expect(field()).toBe('$.amount'));
+    expect(item('$.amount')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('replaces the field when the keyboard moves the active row: Back skips the moves', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(within(item('$.amount')!).getByTestId('value'));
+    expect(screen.getByRole('tree')).toHaveFocus();
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+    expect(field()).toBe('$.note');
+    // One step back is the entry before the click, not $.legs, the row before the last move.
+    seen.back!();
+    await waitFor(() => expect(field()).toBeNull());
+  });
+
+  it('searching leaves the address alone; stepping through matches replaces the field', async () => {
     const user = userEvent.setup();
     renderPage();
     await loaded();
     const before = seen.location!.key;
     await user.type(search(), 'jfk');
-    await user.keyboard('{Enter}');
     await user.click(screen.getByRole('button', { name: 'Expand all' }));
+    await user.click(screen.getByRole('button', { name: 'Collapse all' }));
     expect(seen.location!.key).toBe(before);
+    await user.click(search());
+    await user.keyboard('{Enter}{Enter}');
+    expect(field()).toBe('$.legs[1].from');
     await user.click(within(item('$.amount')!).getByTestId('value'));
-    expect(new URLSearchParams(seen.location!.search).get('field')).toBe('$.amount');
+    expect(field()).toBe('$.amount');
     seen.back!();
-    await waitFor(() => expect(new URLSearchParams(seen.location!.search).get('field')).toBeNull());
+    await waitFor(() => expect(field()).toBe('$.legs[1].from'));
+    // The steps replaced the first entry: there is nothing further back.
+    seen.back!();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(field()).toBe('$.legs[1].from');
   });
 });
 
