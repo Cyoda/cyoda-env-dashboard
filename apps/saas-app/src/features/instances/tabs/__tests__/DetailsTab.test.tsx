@@ -6,6 +6,13 @@ import { App } from 'antd';
 import { DetailsTab } from '../DetailsTab';
 import { getWorkflowGateway } from '../../../../api/workflows';
 import { getInstancesGateway } from '../../gateway';
+import { keepsNumbers, parseKeepingNumbers } from '../../../../api/exactJson';
+import userEvent from '@testing-library/user-event';
+
+vi.mock('../../../../api/exactJson', async () => {
+  const actual = await vi.importActual<any>('../../../../api/exactJson');
+  return { ...actual, keepsNumbers: vi.fn(() => true) };
+});
 
 vi.mock('../../../../api/workflows', async () => {
   const actual = await vi.importActual<any>('../../../../api/workflows');
@@ -17,8 +24,11 @@ vi.mock('../../gateway', async () => {
 });
 
 vi.mock('@monaco-editor/react', () => ({
-  default: ({ defaultValue }: { defaultValue?: string }) => (
-    <div data-testid="json-editor">{defaultValue}</div>
+  default: ({ defaultValue, onChange, options }: { defaultValue?: string; onChange?: (t: string) => void; options?: { readOnly?: boolean } }) => (
+    <div data-testid="json-editor" data-readonly={String(options?.readOnly)}>
+      {defaultValue}
+      <button onClick={() => onChange?.((defaultValue ?? '').replace('"a"', '"b"'))}>edit-name</button>
+    </div>
   ),
 }));
 
@@ -34,7 +44,10 @@ function renderIt(props: { entityId: string; modelRef: any; workflowName: string
 }
 
 describe('DetailsTab', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(keepsNumbers).mockReturnValue(true);
+  });
 
   it('renders standard fields from the loaded entity meta', async () => {
     vi.mocked(getInstancesGateway).mockReturnValue({
@@ -55,5 +68,39 @@ describe('DetailsTab', () => {
     expect(screen.getByText(/2026-04-01/)).toBeInTheDocument();
     expect(screen.getByText(/color/)).toBeInTheDocument();
     expect(screen.getByText(/red/)).toBeInTheDocument();
+  });
+
+  const bigEntity = '{"big":12345678901234567890,"name":"a"}';
+  const workflow = {
+    version: '1.0', name: 'wf', initialState: 'NEW',
+    states: { NEW: { transitions: [] } },
+  };
+
+  it('sends a long number unchanged after another field was edited', async () => {
+    const fireLoopback = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(getInstancesGateway).mockReturnValue({
+      load: vi.fn().mockResolvedValue({ data: parseKeepingNumbers(bigEntity), meta: { id: 'eid', state: 'NEW' } }),
+      fireLoopback,
+    } as any);
+    vi.mocked(getWorkflowGateway).mockReturnValue({ loadWorkflow: vi.fn().mockResolvedValue(workflow) } as any);
+    renderIt({ entityId: 'eid', modelRef: { entityName: 'C', modelVersion: 1 }, workflowName: 'wf' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'edit-name' }));
+    await user.click(await screen.findByRole('button', { name: 'loopback' }));
+    await user.click(await screen.findByRole('button', { name: 'Fire' }));
+    await waitFor(() => expect(fireLoopback).toHaveBeenCalled());
+    expect(JSON.stringify(fireLoopback.mock.calls[0][1])).toBe('{"big":12345678901234567890,"name":"b"}');
+  });
+
+  it('offers no editing or transition when the browser cannot keep numbers', async () => {
+    vi.mocked(keepsNumbers).mockReturnValue(false);
+    vi.mocked(getInstancesGateway).mockReturnValue({
+      load: vi.fn().mockResolvedValue({ data: { name: 'a' }, meta: { id: 'eid', state: 'NEW' } }),
+    } as any);
+    vi.mocked(getWorkflowGateway).mockReturnValue({ loadWorkflow: vi.fn().mockResolvedValue(workflow) } as any);
+    renderIt({ entityId: 'eid', modelRef: { entityName: 'C', modelVersion: 1 }, workflowName: 'wf' });
+    expect(await screen.findByText(/cannot keep long numbers exact/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'loopback' })).toBeNull();
+    expect(screen.getByTestId('json-editor')).toHaveAttribute('data-readonly', 'true');
   });
 });

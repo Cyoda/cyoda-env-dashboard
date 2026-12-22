@@ -66,7 +66,7 @@ export async function writeChecked(checked: Checked): Promise<void> {
   } catch (err) {
     throw new Error(`The workflows could not be read again before writing: ${problemText(err)}. Nothing was written.`);
   }
-  // Numbers keep their text both times (exactJson.ts), so equal text means unchanged.
+  // Numbers keep their text both times (api/exactJson.ts), so equal text means unchanged.
   if (JSON.stringify(now) !== JSON.stringify(checked.stored)) throw new WorkflowsChangedError();
   try {
     await importWorkflows(checked.modelRef, checked.plan.write);

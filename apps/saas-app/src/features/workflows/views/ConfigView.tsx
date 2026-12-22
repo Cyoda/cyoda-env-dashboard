@@ -1,6 +1,6 @@
 /**
  * ConfigView — read-only pretty-printed JSON of a workflow. Numbers kept as
- * their text (exactJson.ts) are written as they were read.
+ * their text (api/exactJson.ts) are written as they were read.
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-workflow-editor-layout-pivot.md §3.8
  */

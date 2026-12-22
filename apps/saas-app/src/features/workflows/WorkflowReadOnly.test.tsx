@@ -7,7 +7,7 @@ import { App } from 'antd';
 import userEvent from '@testing-library/user-event';
 import { WorkflowReadOnly } from './WorkflowReadOnly';
 import { getWorkflowGateway } from '../../api/workflows';
-import { parseKeepingNumbers } from '../../api/workflows/exactJson';
+import { parseKeepingNumbers } from '../../api/exactJson';
 import { WorkflowNotFoundError } from '../../api/workflows/errors';
 
 vi.mock('../../api/workflows', async () => {

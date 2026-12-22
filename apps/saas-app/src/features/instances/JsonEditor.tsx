@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
+import { parseExact } from '../../api/exactJson';
 import type * as json from 'monaco-editor/languages/features/json/register';
 
 export interface JsonEditorProps {
@@ -52,7 +53,7 @@ export const JsonEditor: React.FC<JsonEditorProps> = ({ value, onChange, height 
     let parsed: unknown | undefined;
     let valid = true;
     try {
-      parsed = JSON.parse(t);
+      parsed = parseExact(t);
     } catch {
       valid = false;
     }

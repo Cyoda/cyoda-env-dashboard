@@ -4,6 +4,7 @@
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.3
  */
 import { axios, extractCyodaEntityData, extractCyodaEntityMeta, type CyodaEntityEnvelope } from '../../../api';
+import { exactResponse } from '../../../api/exactJson';
 import { TooManyEntityIdsError } from './errors';
 import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
 import type {
@@ -99,7 +100,11 @@ export class HttpInstancesGateway implements InstancesGateway {
     const lparams: Record<string, unknown> = {};
     if (opts.pointInTime !== undefined) lparams.pointInTime = opts.pointInTime;
     if (opts.transactionId !== undefined) lparams.transactionId = opts.transactionId;
-    const response = await axios.get<CyodaEntityEnvelope>(url, Object.keys(lparams).length > 0 ? { params: lparams } : undefined);
+    // Numbers as cyoda-go wrote them (see api/exactJson.ts).
+    const response = await axios.get<CyodaEntityEnvelope>(url, {
+      ...exactResponse,
+      ...(Object.keys(lparams).length > 0 ? { params: lparams } : {}),
+    });
     return {
       data: extractCyodaEntityData(response.data),
       meta: extractCyodaEntityMeta(response.data),

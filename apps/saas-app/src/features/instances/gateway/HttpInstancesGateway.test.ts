@@ -16,6 +16,9 @@ vi.mock('../../../api', async () => {
   };
 });
 
+/** Entity reads go through the transformResponse that keeps numbers. */
+const keepingNumbers = expect.objectContaining({ transformResponse: expect.any(Function) });
+
 const ref = { entityName: 'Customer', modelVersion: 1 };
 
 describe('HttpInstancesGateway.list', () => {
@@ -126,7 +129,7 @@ describe('HttpInstancesGateway.load', () => {
     });
     const gw = new HttpInstancesGateway();
     const result = await gw.load('eid');
-    expect(axios.get).toHaveBeenCalledWith('/entity/eid', undefined);
+    expect(axios.get).toHaveBeenCalledWith('/entity/eid', keepingNumbers);
     expect(result.data).toEqual({ name: 'Acme' });
     expect(result.meta).toEqual({ id: 'eid', state: 'ACTIVE', creationDate: '2026-04-01T00:00:00Z' });
   });
@@ -137,15 +140,24 @@ describe('HttpInstancesGateway.load', () => {
     await gw.load('eid', { pointInTime: '2026-04-01T00:00:00Z', transactionId: 'tx1' });
     expect(axios.get).toHaveBeenCalledWith(
       '/entity/eid',
-      expect.objectContaining({ params: { pointInTime: '2026-04-01T00:00:00Z', transactionId: 'tx1' } }),
+      expect.objectContaining({ transformResponse: expect.any(Function), params: { pointInTime: '2026-04-01T00:00:00Z', transactionId: 'tx1' } }),
     );
+  });
+
+  it('load keeps every digit', async () => {
+    const text = '{"type":"ENTITY","data":{"big":12345678901234567890,"price":532.50},"meta":{}}';
+    (axios.get as any).mockImplementationOnce(async (_url: string, config?: { transformResponse?: (t: string) => unknown }) => ({
+      data: config?.transformResponse ? config.transformResponse(text) : JSON.parse(text),
+    }));
+    const gw = new HttpInstancesGateway();
+    expect(JSON.stringify((await gw.load('eid')).data)).toBe('{"big":12345678901234567890,"price":532.50}');
   });
 
   it('URL-encodes entityId', async () => {
     (axios.get as any).mockResolvedValueOnce({ data: { type: 'ENTITY', data: {}, meta: {} } });
     const gw = new HttpInstancesGateway();
     await gw.load('a/b');
-    expect(axios.get).toHaveBeenCalledWith('/entity/a%2Fb', undefined);
+    expect(axios.get).toHaveBeenCalledWith('/entity/a%2Fb', keepingNumbers);
   });
 });
 
