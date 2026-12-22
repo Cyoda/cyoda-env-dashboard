@@ -3,7 +3,7 @@ import { Button, Checkbox, Col, DatePicker, Row, Space, Timeline, Typography } f
 import dayjs, { type Dayjs } from 'dayjs';
 import { useQuery } from '@tanstack/react-query';
 import { DiffEditor, type DiffOnMount } from '@monaco-editor/react';
-import { getInstancesGateway } from '../gateway';
+import { getInstancesGateway } from '../../../api/instances';
 
 const { Title, Text } = Typography;
 

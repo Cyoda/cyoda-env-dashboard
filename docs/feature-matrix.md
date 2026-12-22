@@ -33,6 +33,7 @@ call on to cyoda-go only if it is on its allow-list,
 | --- | --- |
 | `GET /model/` | The model picker |
 | `GET /model/{name}/{version}/workflow/export` | Listing and opening workflows |
+| `GET /model/export/SIMPLE_VIEW/{name}/{version}` | The types of a model, for the entity viewer |
 | `POST /model/{name}/{version}/workflow/import` | Every workflow action |
 | `POST /entity/stats/{name}/{version}/query` | The check before a workflow action |
 | `GET /entity/{name}/{version}` | The list of entities |
@@ -41,7 +42,7 @@ call on to cyoda-go only if it is on its allow-list,
 | `PUT /entity/JSON/{id}`, `PUT /entity/JSON/{id}/{transition}` | Changing an entity, firing a transition |
 
 Any other call answers 404 without reaching cyoda-go, among them deleting an
-entity and exporting a model. A new screen that needs another call has to add it
+entity and exporting a model in any other format. A new screen that needs another call has to add it
 to the allow-list.
 
 The web build takes no settings. The page learns the environment's name and the

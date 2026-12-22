@@ -3,10 +3,10 @@
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.3
  */
-import { axios, extractCyodaEntityData, extractCyodaEntityMeta, type CyodaEntityEnvelope } from '../../../api';
-import { exactResponse } from '../../../api/exactJson';
+import { axios, extractCyodaEntityData, extractCyodaEntityMeta, type CyodaEntityEnvelope } from '..';
+import { exactResponse } from '../exactJson';
 import { TooManyEntityIdsError } from './errors';
-import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
+import type { ModelRef } from '../workflows/workflowDocTypes';
 import type {
   AuditEvent,
   AuditEventsPage,

@@ -3,7 +3,7 @@
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.2
  */
-import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
+import type { ModelRef } from '../workflows/workflowDocTypes';
 
 export interface EntitySummary {
   entityId: string;

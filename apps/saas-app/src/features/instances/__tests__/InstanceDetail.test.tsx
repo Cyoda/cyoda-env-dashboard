@@ -6,14 +6,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { InstanceDetail } from '../InstanceDetail';
 import { getWorkflowGateway } from '../../../api/workflows';
-import { getInstancesGateway } from '../gateway';
+import { getInstancesGateway } from '../../../api/instances';
 
 vi.mock('../../../api/workflows', async () => {
   const actual = await vi.importActual<any>('../../../api/workflows');
   return { ...actual, getWorkflowGateway: vi.fn() };
 });
-vi.mock('../gateway', async () => {
-  const actual = await vi.importActual<typeof import('../gateway')>('../gateway');
+vi.mock('../../../api/instances', async () => {
+  const actual = await vi.importActual<typeof import('../../../api/instances')>('../../../api/instances');
   return { ...actual, getInstancesGateway: vi.fn() };
 });
 

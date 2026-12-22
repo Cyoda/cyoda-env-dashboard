@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { axios } from '../../../api';
+import { axios } from '..';
 import { HttpInstancesGateway } from './HttpInstancesGateway';
 import { TooManyEntityIdsError } from './errors';
 
-vi.mock('../../../api', async () => {
-  const actual = await vi.importActual<any>('../../../api');
+vi.mock('..', async () => {
+  const actual = await vi.importActual<any>('..');
   return {
     ...actual,
     axios: {

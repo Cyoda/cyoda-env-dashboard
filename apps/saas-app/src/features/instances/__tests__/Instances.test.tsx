@@ -6,10 +6,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { Instances } from '../Instances';
-import { getInstancesGateway } from '../gateway';
+import { getInstancesGateway } from '../../../api/instances';
 
-vi.mock('../gateway', async () => {
-  const actual = await vi.importActual<any>('../gateway');
+vi.mock('../../../api/instances', async () => {
+  const actual = await vi.importActual<any>('../../../api/instances');
   return { ...actual, getInstancesGateway: vi.fn() };
 });
 

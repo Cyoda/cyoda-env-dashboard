@@ -11,7 +11,7 @@ import React from 'react';
 import { App, Button, Space, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getWorkflowGateway, type ModelRef } from '../../api/workflows';
-import { getInstancesGateway } from './gateway';
+import { getInstancesGateway } from '../../api/instances';
 import { queryKeys } from '../../api/queries';
 import { isStale, problemOf } from '../../api/cyodaProblem';
 

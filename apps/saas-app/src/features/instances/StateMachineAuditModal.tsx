@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, Button, Modal, Select, Space, Table, Tag, Typography } from 'antd';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { getInstancesGateway, type AuditEvent } from './gateway';
+import { getInstancesGateway, type AuditEvent } from '../../api/instances';
 
 const { Text } = Typography;
 

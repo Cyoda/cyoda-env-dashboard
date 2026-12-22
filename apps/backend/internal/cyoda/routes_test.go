@@ -27,6 +27,7 @@ func TestAllowed(t *testing.T) {
 		{"POST", "/search/direct/Order/1", "/search/direct/{name}/{version}", params{"name": "Order", "version": "1"}, false},
 		{"POST", "/entity/stats/Order/1/query", "/entity/stats/{name}/{version}/query", params{"name": "Order", "version": "1"}, false},
 		{"POST", "/entity/stats/Purchase%20Order/12/query", "/entity/stats/{name}/{version}/query", params{"name": "Purchase Order", "version": "12"}, false},
+		{"GET", "/model/export/SIMPLE_VIEW/Order/1", "/model/export/SIMPLE_VIEW/{name}/{version}", params{"name": "Order", "version": "1"}, false},
 		{"GET", "/audit/entity/" + anID, "/audit/entity/{id}", params{"id": anID}, false},
 	} {
 		m, ok := Allowed(c.method, c.path)
@@ -45,8 +46,9 @@ func TestRefused(t *testing.T) {
 		"DELETE /entity/Order/1", "DELETE /model/Order/1", "GET /entity/stats", "POST /entity/JSON/Order/1",
 		"GET /clients", "POST /clients", "GET /oauth/keys/trusted", "GET /admin/x",
 		"GET /platform-api/entity/fetch/transitions",
-		// No screen of the dashboard deletes an entity or reads a model's export.
-		"DELETE /entity/" + anID, "GET /model/export/SIMPLE_VIEW/Order/1",
+		// No screen of the dashboard deletes an entity. Only the SIMPLE_VIEW export of a model is read.
+		"DELETE /entity/" + anID, "GET /model/export/JSON_SCHEMA/Order/1", "GET /model/export/simple_view/Order/1",
+		"POST /model/export/SIMPLE_VIEW/Order/1",
 		"PATCH /entity/" + anID, "HEAD /entity/" + anID, "HEAD /model/", "PATCH /entity/JSON/" + anID, "get /model/",
 		"GET /entity/not-a-uuid", "GET /entity/Order/1x", "GET /model", "GET /model//1/workflow/export", "GET /entity/Order/1/",
 		"GET ", "GET /", "GET model/", "GET //model/", "GET /model//", "GET /%6dodel/", "GET /MODEL/",
