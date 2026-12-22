@@ -2,7 +2,7 @@
  * A workflow file chosen for import, and what it changes against the stored
  * workflow of the same name.
  */
-import { ExactNumber, parseKeepingNumbers } from '../../../api/workflows/exactJson';
+import { ExactNumber, parseKeepingNumbers } from '../../../api/exactJson';
 import type { ProcessorDefinition, TransitionDefinition, WorkflowDoc } from '../../../api/workflows';
 
 /** The dashboard's limit on a request body. */
@@ -22,7 +22,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 
 /**
  * The one workflow in a file: a workflow, or an export or import body holding
- * one. Numbers keep their text (exactJson.ts). cyoda-go checks the rest.
+ * one. Numbers keep their text (api/exactJson.ts). cyoda-go checks the rest.
  */
 export async function readWorkflowFile(file: Blob): Promise<WorkflowDoc> {
   if (file.size > MAX_FILE_BYTES) throw new Error('The file is larger than 10 MiB.');

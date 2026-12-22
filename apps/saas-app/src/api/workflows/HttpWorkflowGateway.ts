@@ -13,7 +13,7 @@
 
 import { axios } from '../index';
 import { WorkflowNotFoundError } from './errors';
-import { parseKeepingNumbers } from './exactJson';
+import { exactResponse } from '../exactJson';
 import type { WorkflowGateway } from './WorkflowGateway';
 import type {
   ModelRef,
@@ -61,8 +61,8 @@ const quietly = { muteErrors: true } as unknown as Parameters<typeof axios.get>[
 async function exportedWorkflows(modelRef: ModelRef, options: { checked?: boolean } = {}): Promise<WorkflowDoc[]> {
   const response = await axios.get<WorkflowExportResponse>(exportUrl(modelRef), {
     ...(options.checked ? quietly : {}),
-    // Numbers as cyoda-go wrote them (see exactJson.ts).
-    transformResponse: (text: unknown) => (typeof text === 'string' ? parseKeepingNumbers(text) : text),
+    // Numbers as cyoda-go wrote them (see api/exactJson.ts).
+    ...exactResponse,
   });
   if (options.checked && !Array.isArray(response.data?.workflows)) {
     throw new Error(

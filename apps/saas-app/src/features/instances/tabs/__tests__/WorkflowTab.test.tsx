@@ -1,5 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -63,5 +64,18 @@ describe('WorkflowTab', () => {
     expect(captured.props.transitions).toHaveLength(1);
     expect(captured.props.transitions[0].startStateName).toBe('draft');
     expect(captured.props.currentState).toBe('draft');
+  });
+
+  it('passes the loaded version as If-Match', async () => {
+    const fireLoopback = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(getWorkflowGateway).mockReturnValue({ loadWorkflow: vi.fn().mockResolvedValue(sampleDoc) } as any);
+    vi.mocked(getInstancesGateway).mockReturnValue({
+      load: vi.fn().mockResolvedValue({ data: { a: 1 }, meta: { state: 'draft', transactionId: 'tx-9' } }),
+      fireLoopback,
+    } as any);
+    renderIt();
+    await userEvent.click(await screen.findByRole('button', { name: 'loopback' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Fire' }));
+    await waitFor(() => expect(fireLoopback).toHaveBeenCalledWith('eid', { a: 1 }, 'tx-9'));
   });
 });

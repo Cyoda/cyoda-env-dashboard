@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Space, Typography } from 'antd';
+import { Alert, Space, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { GraphicalStateMachine } from '../../graph/GraphicalStateMachine';
 import { getWorkflowGateway, type ModelRef } from '../../../api/workflows';
@@ -8,7 +8,9 @@ import { queryKeys } from '../../../api/queries';
 import { workflowDocToGraphShape } from '../../graph/workflowDocToGraphShape';
 import { loadPositions, savePositions } from '../../graph/positionsStorage';
 import type { PositionsMap } from '../../graph/types';
+import { keepsNumbers } from '../../../api/exactJson';
 import { TransitionList } from '../TransitionList';
+import { CANNOT_KEEP_NUMBERS } from './DetailsTab';
 
 const { Title } = Typography;
 
@@ -39,13 +41,18 @@ export const WorkflowTab: React.FC<WorkflowTabProps> = ({ entityId, modelRef, wo
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
       <Title level={4}>Workflow</Title>
-      <TransitionList
-        entityId={entityId}
-        modelRef={modelRef}
-        workflowName={workflowName}
-        entityBody={meta.data?.data}
-        currentState={meta.data?.meta?.state ?? ''}
-      />
+      {keepsNumbers() ? (
+        <TransitionList
+          entityId={entityId}
+          modelRef={modelRef}
+          workflowName={workflowName}
+          entityBody={meta.data?.data}
+          currentState={meta.data?.meta?.state ?? ''}
+          ifMatch={meta.data?.meta?.transactionId}
+        />
+      ) : (
+        <Alert type="warning" message={CANNOT_KEEP_NUMBERS} showIcon />
+      )}
       <GraphicalStateMachine
         workflowId={`${modelRef.entityName}/${modelRef.modelVersion}/${workflowName}`}
         transitions={shape.transitions}

@@ -4,6 +4,7 @@
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.3
  */
 import { axios, extractCyodaEntityData, extractCyodaEntityMeta, type CyodaEntityEnvelope } from '../../../api';
+import { exactResponse } from '../../../api/exactJson';
 import { TooManyEntityIdsError } from './errors';
 import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
 import type {
@@ -27,6 +28,11 @@ function readEntityLines(body: unknown): CyodaEntityEnvelope[] {
     return body.split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line));
   }
   return body ? [body as CyodaEntityEnvelope] : [];
+}
+
+/** A save that only goes through on the version that was loaded; the caller shows a failure. */
+function saving(ifMatch: string): Parameters<typeof axios.put>[2] {
+  return { headers: { 'If-Match': ifMatch }, muteErrors: true } as unknown as Parameters<typeof axios.put>[2];
 }
 
 export class HttpInstancesGateway implements InstancesGateway {
@@ -99,7 +105,11 @@ export class HttpInstancesGateway implements InstancesGateway {
     const lparams: Record<string, unknown> = {};
     if (opts.pointInTime !== undefined) lparams.pointInTime = opts.pointInTime;
     if (opts.transactionId !== undefined) lparams.transactionId = opts.transactionId;
-    const response = await axios.get<CyodaEntityEnvelope>(url, Object.keys(lparams).length > 0 ? { params: lparams } : undefined);
+    // Numbers as cyoda-go wrote them (see api/exactJson.ts).
+    const response = await axios.get<CyodaEntityEnvelope>(url, {
+      ...exactResponse,
+      ...(Object.keys(lparams).length > 0 ? { params: lparams } : {}),
+    });
     return {
       data: extractCyodaEntityData(response.data),
       meta: extractCyodaEntityMeta(response.data),
@@ -135,13 +145,13 @@ export class HttpInstancesGateway implements InstancesGateway {
       nextCursor: response.data?.pagination?.nextCursor,
     };
   }
-  async fireTransition(entityId: string, transition: string, body: unknown): Promise<void> {
+  async fireTransition(entityId: string, transition: string, body: unknown, ifMatch: string): Promise<void> {
     const url = `/entity/JSON/${encodeURIComponent(entityId)}/${encodeURIComponent(transition)}`;
-    await axios.put(url, body);
+    await axios.put(url, body, saving(ifMatch));
   }
-  async fireLoopback(entityId: string, body: unknown): Promise<void> {
+  async fireLoopback(entityId: string, body: unknown, ifMatch: string): Promise<void> {
     const url = `/entity/JSON/${encodeURIComponent(entityId)}`;
-    await axios.put(url, body);
+    await axios.put(url, body, saving(ifMatch));
   }
   async delete(entityId: string): Promise<void> {
     await axios.delete(`/entity/${encodeURIComponent(entityId)}`);
