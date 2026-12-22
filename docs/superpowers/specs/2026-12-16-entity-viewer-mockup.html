@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Entity viewer mockup</title>
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#F3F5F7,#1A2332);--panel:light-dark(#fff,#1E2A3A);--up:light-dark(#EEF1F4,#2A394D);--line:light-dark(#D9DEE5,#34455B);--edge:light-dark(#7B8796,#7F92AB);
+--ink:light-dark(#111827,#F5F7FA);--sub:light-dark(#4B5563,#B3BFCE);--acc:#00D4AA;--acct:light-dark(#00715B,#2BE3BE);--sel:light-dark(#D8F5EE,#1D4A4C);
+--num:light-dark(#1D4ED8,#8DBBFF);--bool:light-dark(#7C2FC4,#D0AEFF);
+--chg:light-dark(#FFF1CC,#4A3D1C);--add:light-dark(#DDF5E1,#1F4434);--del:light-dark(#FDE3E1,#4C2A30);--bad:light-dark(#B42318,#FF9C92);
+--mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr)}
+button,input,select,textarea{font:inherit;color:inherit}
+button,select{cursor:pointer}
+.b,select,.f{background:var(--panel);border:1px solid var(--line);border-radius:7px;min-height:34px;padding:0 12px}
+.b:hover,select:hover{border-color:var(--acct)}
+.b[disabled]{opacity:.45;cursor:not-allowed}
+.b.on{background:var(--sel);border-color:var(--acct);font-weight:600}
+.b.go{background:var(--acc);border-color:var(--acc);color:#04261f;font-weight:600}
+.ln{background:none;border:0;color:var(--acct);padding:4px 2px;text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--acct);outline-offset:1px}
+code,.m{font-family:var(--mono);font-size:13px}
+.sub{color:var(--sub)}
+.seg,.r.seg{display:inline-flex;gap:0;flex-wrap:nowrap}.seg .b{border-radius:0;margin-left:-1px}.seg .b:first-child{border-radius:7px 0 0 7px;margin:0}.seg .b:last-child{border-radius:0 7px 7px 0}
+#mock{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:6px 16px;background:#FFC53D;color:#241a00;font-size:13px}
+#mock .b{background:#fff8;border-color:#0004;min-height:28px;color:inherit}#mock .b.on{background:#241a00;color:#fff}
+#app{display:grid;grid-template-columns:168px minmax(0,1fr)}
+nav{background:var(--panel);border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;gap:4px}
+nav b{font-size:18px;padding:0 10px 14px}nav button{background:none;border:0;border-radius:7px;text-align:left;padding:9px 10px;color:var(--sub)}
+nav .on{background:var(--sel);color:var(--ink);font-weight:600}nav span{flex:1}
+main{display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto;overflow:hidden}
+#top{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:12px 18px 8px}
+h1{font-size:22px;line-height:1.1;margin:0}
+.tag{border-radius:6px;padding:3px 9px;font-weight:600;font-size:13px;background:var(--up);border:1px solid var(--line)}
+.r{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#note{margin:0 18px 8px;padding:8px 12px;border-radius:7px;background:var(--chg);display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+#note:empty{display:none}
+#time{padding:0 18px 8px;border-bottom:1px solid var(--line)}
+.tl{display:flex;overflow-x:auto;padding:4px 0 2px}
+.tl button{flex:1 0 104px;background:none;border:0;padding:0 4px 4px;text-align:center;font-size:13px;line-height:1.3;border-radius:7px}
+.tl i{display:block;height:24px;position:relative}
+.tl i::before{content:"";position:absolute;left:-4px;right:-4px;top:11px;height:2px;background:var(--line)}
+.tl button:first-child i::before{left:50%}.tl button:last-child i::before{right:50%}
+.tl i::after,.vl i{content:"";position:absolute;left:50%;top:5px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--panel);border:2px solid var(--sub)}
+.tl .h i::after,.vl .h i{background:var(--acc);border-color:var(--acct)}
+.tl .on,.vl .on{background:var(--sel)}.tl .on b{text-decoration:underline;text-decoration-color:var(--acct);text-decoration-thickness:2px;text-underline-offset:4px}
+.tl b,.tl small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}small{font-size:13px;color:var(--sub)}
+.tb{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px}
+#work{display:grid;grid-template-columns:minmax(0,1fr) clamp(270px,25vw,330px);overflow:hidden}
+#work.v{grid-template-columns:clamp(176px,16vw,236px) minmax(0,1fr) clamp(236px,21.5vw,310px)}#work.ns{grid-template-columns:minmax(0,1fr)}#work.v.ns{grid-template-columns:clamp(176px,16vw,236px) minmax(0,1fr)}.ns #side{display:none}
+#vers{display:none;border-right:1px solid var(--line);overflow:hidden;grid-template-rows:auto minmax(0,1fr);background:var(--panel)}.v #vers{display:grid}
+#vers>div:first-child{padding:10px}#vers .f{width:100%}
+.vl{overflow-y:auto;padding:0 8px 12px}.vl h3{margin:10px 6px 4px;font-size:13px;color:var(--sub);font-weight:600}
+.vl button{display:block;width:100%;position:relative;background:none;border:0;border-radius:7px;text-align:left;padding:5px 8px 5px 30px;font-size:13px}.vl button:hover{background:var(--up)}
+.vl i{left:14px;top:8px}.vl button::before{content:"";position:absolute;left:13px;top:0;bottom:0;width:2px;background:var(--line)}
+#mid{display:grid;grid-template-rows:auto auto auto minmax(0,1fr);overflow:hidden}
+#tg{flex:1 0 auto;max-width:100%}#cmp{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:0 18px 9px;font-size:13px}#cmp:empty{display:none}#cmp select{min-height:30px;max-width:300px;flex:1 1 120px}#mid{container-type:inline-size}@container (max-width:640px){#tg{gap:6px}#tg .b{padding:0 5px}#tg .r{gap:6px}}#cmp .b{min-height:30px}#cmp .g{display:inline-flex;flex-wrap:wrap;gap:6px 8px;align-items:center}#cmp .g+.g{border-left:1px solid var(--line);padding-left:12px}
+#bar{display:flex;flex-wrap:wrap;gap:8px;padding:10px 18px;align-items:center}
+.s{display:flex;align-items:center;flex:1 1 250px;max-width:440px;background:var(--panel);border:1px solid var(--edge);border-radius:7px;padding-right:4px}
+.s:focus-within{border-color:var(--acct)}.s input{flex:1;background:none;border:0;min-height:34px;padding:0 10px;outline:0}.s .ic{min-width:28px}
+.ic{background:none;border:0;border-radius:5px;min-height:26px;padding:0 6px;color:var(--sub)}.ic:hover{background:var(--up);color:var(--ink)}
+#crumb{padding:0 18px 8px;display:flex;flex-wrap:wrap;gap:0 2px;align-items:center;font-size:13px}#crumb button{background:none;border:0;font:13px var(--mono);padding:3px 4px;border-radius:4px;color:var(--acct)}#crumb button:hover{background:var(--up)}
+#box{position:relative;background:var(--panel);border-top:1px solid var(--line);display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden;container-type:inline-size}
+.row,.hd{--tw:214px;display:grid;grid-template-columns:34px var(--nc,minmax(min(var(--nm,0px),50cqw),5fr)) minmax(0,6fr) var(--tw);align-items:center;padding-right:12px}
+@container (max-width:720px){.row,.hd{--tw:128px}}
+.rz{position:absolute;right:2px;top:0;bottom:0;width:13px;cursor:col-resize;touch-action:none}.rz::after{content:"";position:absolute;left:6px;top:6px;bottom:6px;width:2px;background:var(--line)}.rz:hover::after{background:var(--acct)}.hd>span{position:relative;line-height:29px}
+.hd{font-size:13px;color:var(--sub);border-bottom:1px solid var(--line);height:30px}
+#tree{overflow:auto;outline-offset:-3px}
+.row{height:30px;font:13px var(--mono);position:relative;cursor:default;background:var(--rb,var(--panel))}
+.row:hover{--rb:var(--up)}.row.sel{--rb:var(--sel)!important}
+.row.add{--rb:var(--add)}.row.del{--rb:var(--del)}.row.chg{--rb:var(--chg)}.row.sel.add>:nth-child(3){background:var(--add)}.row.sel.del>:nth-child(3){background:var(--del)}.row.sel.chg>:nth-child(3){background:var(--chg)}
+.row>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row input[type=checkbox]{width:16px;height:16px;margin:0 9px;accent-color:var(--acct);opacity:.7}.row:hover input,.row.sel input,.row input:checked,.row input:focus-visible{opacity:1!important}
+.n{height:30px;line-height:30px;padding-left:calc(var(--d)*18px + var(--x,0px));background:repeating-linear-gradient(90deg,transparent 0 8px,var(--line) 8px 9px,transparent 9px 18px) 0/calc(var(--d)*18px) 100% no-repeat}
+.n button{background:none;border:0;width:18px;padding:0;color:var(--sub);font-size:12px}.n button:empty{visibility:hidden}
+.n b{font-weight:600}.ix{color:var(--sub)}
+.str{color:var(--ink)}.num{color:var(--num)}.bool{color:var(--bool)}.null{color:var(--sub);font-weight:600}.unset{color:var(--sub);font-style:italic;font-family:Inter,sans-serif}.pre{color:var(--sub)}
+.row.un b{font-weight:400;color:var(--sub)}
+.old{color:var(--sub);margin-left:10px}.old s{opacity:.9}
+.ty{font-size:13px;color:var(--sub)}
+.act{position:absolute;right:calc(var(--tw) + 14px);top:2px;display:none;background:var(--rb,var(--panel));padding-left:8px}.row:hover .act{display:block}.act .ic{border:1px solid var(--line);font:13px Inter,sans-serif;background:var(--panel);margin-left:4px;min-height:25px}
+mark{background:#FFD34D;color:#1b1500;border-radius:2px}mark.cur{outline:2px solid var(--acct)}
+#stick{position:absolute;left:0;right:0;top:30px;z-index:2}.pl{display:flex;align-items:center;gap:0 2px;height:30px;padding:0 14px 0 34px;background:var(--up);border-bottom:1px solid var(--line);font:13px var(--mono);white-space:nowrap;overflow:hidden}.pl button{background:none;border:0;border-radius:4px;padding:3px 5px;font-weight:600;overflow:hidden;text-overflow:ellipsis}.pl button:hover{background:var(--sel)}.pl span{color:var(--sub)}
+.row input.e,.row select.e{height:25px;min-height:25px;padding:0 6px;border:1px solid var(--edge);border-radius:5px;background:var(--bg);font:13px var(--mono);width:100%}.row .ew{display:flex;gap:6px;overflow:visible}.row .ew select{width:auto;max-width:130px;flex:none}.row .e.bad{border-color:var(--bad);background:var(--del)}.row .e:focus-visible{outline-offset:-2px}.ew{align-items:center}.ew .old{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;margin:0}.ew>input{flex:1 0 110px}.ew>.ic{flex:none;text-decoration:underline}.why{color:var(--bad);font:13px Inter,sans-serif}
+#json{overflow:auto;margin:0;padding:12px 18px;font:13px/1.6 var(--mono);white-space:pre;grid-row:1/3;counter-reset:l}#json span.l::before{counter-increment:l;content:counter(l);display:inline-block;width:3.2em;margin-right:1.2em;text-align:right;color:var(--sub)}#json .l.cur{display:inline-block;min-width:100%;background:var(--sel)}
+textarea#json{width:100%;height:100%;border:0;background:var(--panel);resize:none}#jerr{position:absolute;left:0;right:0;bottom:0;background:var(--del);color:var(--ink);border-top:1px solid var(--bad);padding:9px 18px;font-size:13px}#jerr:empty{display:none}
+#side{border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;padding:14px 16px 24px}
+#side h2{display:flex;align-items:center;justify-content:space-between;font-size:14px;margin:0 0 4px}#side h3{font-size:14px;margin:18px 0 6px}#side .path{font:600 14px/1.5 var(--mono);overflow-wrap:anywhere;margin:0 0 8px}
+.val{font:13px/1.5 var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 10px;overflow:auto;max-height:190px;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 8px}.val.bx{white-space:pre;overflow-wrap:normal}.keys{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;font-size:13px;margin:6px 0}.keys kbd{font:13px var(--mono);border:1px solid var(--line);border-radius:4px;padding:0 6px;background:var(--up);justify-self:start}
+.ch{display:inline-block;font:13px var(--mono);border:1px solid var(--line);background:var(--up);border-radius:5px;padding:2px 8px;margin:0 5px 5px 0}
+.li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 10px;width:100%;background:none;border:0;border-top:1px solid var(--line);text-align:left;padding:7px 4px;font-size:13px}.li:hover{background:var(--up)}.li.on{background:var(--sel)}.li code{overflow-wrap:anywhere}.li small{grid-column:2}
+#tray{border-top:1px solid var(--line);background:var(--panel);padding:10px 18px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}#tray:empty{display:none}
+.pk{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--up);border-radius:7px;padding:2px 4px 2px 10px;max-width:100%}.pk code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:330px}.pk select{min-height:27px;padding:0 4px;font-size:13px}
+#res{grid-row:1/-1;overflow:auto;padding:18px}#res table{border-collapse:collapse;width:100%;background:var(--panel);margin-top:14px;font-size:13px}#res th,#res td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}.scroll{overflow-x:auto}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);width:min(680px,94vw);padding:20px 22px}dialog::backdrop{background:#0009}dialog h2{margin:0 0 10px;font-size:19px}
+.df{border-top:1px solid var(--line);padding:8px 0}.df code{overflow-wrap:anywhere}.warn{color:var(--bad)}.fv{margin:4px 0;max-height:150px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 9px;font:13px/1.5 var(--mono)}.dt{font-weight:600;font-size:13px}.mw{border:1px solid var(--bad);border-radius:8px;background:var(--del);padding:10px 14px;margin:12px 0}.mw p{margin:4px 0 8px}.mw input{accent-color:var(--acct);width:16px;height:16px;vertical-align:-3px;margin:0 6px 0 0}
+#menu{position:fixed;z-index:9;background:var(--panel);border:1px solid var(--line);border-radius:9px;box-shadow:0 10px 30px #0005;padding:5px;display:none}#menu button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:8px 14px}#menu button:hover{background:var(--up)}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:8px;padding:9px 16px;opacity:0;pointer-events:none;transition:opacity .15s;z-index:10;max-width:90vw}#toast.on{opacity:1}
+@media(max-width:1000px){html,body{height:auto}body{display:block}#app{grid-template-columns:minmax(0,1fr)}nav{display:none}main{display:block;overflow:visible}#work,#work.v{display:block}.vl{max-height:260px}#vers{border:0;border-bottom:1px solid var(--line)}#tree,#json{height:480px}#side{border:0;border-top:1px solid var(--line)}#tray{position:sticky;bottom:0;z-index:4}#top,#time,#bar,#crumb{padding-left:14px;padding-right:14px}}
+@media(max-width:640px){.row,.hd{--tw:0px!important;grid-template-columns:34px minmax(0,1fr) minmax(0,1fr)}.vl{max-height:170px}.ty,.hd :last-child{display:none}.s{max-width:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#top{grid-row:1}#note{grid-row:2}#time{grid-row:3}#work{grid-row:4}#tray{grid-row:5}#bar{grid-row:1}#cmp{grid-row:2}#crumb{grid-row:3}#box{grid-row:4}#crumb:empty{display:none}.row>span:nth-child(3){padding-right:14px}.row>span:first-child{display:flex}
+::placeholder{color:var(--sub);opacity:1}::selection{background:var(--acc);color:#04261f}code{overflow-wrap:anywhere}
+.lg{display:inline-flex;flex-wrap:wrap;gap:4px 14px;align-items:center;color:var(--sub)}.lg span{display:inline-flex;align-items:center;gap:6px}.lg i{width:12px;height:12px;border-radius:50%;border:2px solid var(--sub);background:var(--panel);flex:none}.lg .f{padding:0;min-height:0;background:var(--acc);border-color:var(--acct)}.lg .q{border-style:dashed}.lg code{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl .q i::after,.vl .q i{border-style:dashed;background:var(--bg)}.tl .end{flex:1 0 104px;text-align:center;font-size:13px;line-height:1.3;padding:0 4px 4px}.tl .end i::before{right:50%}.tl .end i::after,.vl .end i{border-color:var(--bad);background:var(--bad);border-radius:3px}.tl:has(.end) button:last-of-type i::before{right:-4px}.vl .end{position:relative;padding:5px 8px 5px 30px;font-size:13px}.vl .end i{content:""}
+.tag.gone{background:var(--del);border-color:var(--bad)}
+</style>
+</head>
+<body>
+<div id="mock"><b>Mockup with made-up data.</b><span>Show an entity with</span><span class="seg" id="scn"></span></div>
+<div id="app">
+<nav><b>Cyoda</b><button data-x="Workflow is not part of this mockup">Workflow</button><button class="on" id="navi">Instances</button><span></span><button id="theme">Light or dark</button></nav>
+<main id="main">
+  <div id="top"></div><div id="note"></div><div id="time"></div>
+  <div id="work">
+    <div id="vers"><div><input class="f" id="vf" placeholder="Filter versions" title="By person, transition or state" aria-label="Filter versions"></div><div class="vl" id="vl"></div></div>
+    <div id="mid"><div id="bar">
+      <label class="s"><input id="q" placeholder="Search names and values  ( / )" aria-label="Search names and values"><span class="sub" id="qn"></span><button class="ic" id="qp" aria-label="Previous match" title="Previous match (Shift Enter)">↑</button><button class="ic" id="qx" aria-label="Next match" title="Next match (Enter)">↓</button></label>
+      <span id="tg" class="tb"></span></div>
+      <div id="cmp"></div><div id="crumb"></div>
+      <div id="box"></div></div>
+    <aside id="side" aria-label="Selected field"></aside>
+  </div>
+  <div id="tray"></div>
+</main></div>
+<div id="menu"></div><dialog id="dlg" aria-labelledby="dh"></dialog><div id="toast" role="status"></div>
+<script>
+{
+const $=s=>document.getElementById(s),html=(id,h)=>{const e=$(id);if(e._h!==h){e._h=h;e.innerHTML=h}},esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* numbers keep the text cyoda-go sent */
+class Num{constructor(t){this.t=t}}
+const N=t=>new Num(t),num=t=>String(Number(t))===t?Number(t):N(t);
+const kind=v=>v===undefined?'unset':v===null?'null':Array.isArray(v)?'arr':v instanceof Num||typeof v==='number'?'num':typeof v==='object'?'obj':typeof v==='boolean'?'bool':'str';
+const box=v=>{const k=kind(v);return k==='obj'||k==='arr'};
+const lit=v=>v===undefined?'':v instanceof Num?v.t:JSON.stringify(v);
+const ser=(v,i='')=>{const k=kind(v),j=i+'  ';if(k==='arr')return v.length?'[\n'+v.map(x=>j+ser(x,j)).join(',\n')+'\n'+i+']':'[]';if(k==='obj'){const e=Object.entries(v);return e.length?'{\n'+e.map(([a,x])=>j+JSON.stringify(a)+': '+ser(x,j)).join(',\n')+'\n'+i+'}':'{}'}return lit(v)};
+const clone=v=>kind(v)==='arr'?v.map(clone):kind(v)==='obj'?Object.fromEntries(Object.entries(v).map(([a,b])=>[a,clone(b)])):v;
+const parse=t=>JSON.parse(t,(k,v,c)=>typeof v==='number'&&c?.source?num(c.source):v);
+/* the model, as GET /model/export/SIMPLE_VIEW gives it */
+const T=(...types)=>({types}),O=(obj,...types)=>({types,obj}),A=(arr,...types)=>({types,arr}),S_='STRING',Z='ZONED_DATE_TIME',D='DOUBLE',I='INTEGER';
+const place=O({port:T(S_),terminal:T(S_),berth:T(S_,I)});
+const MODEL=O({reference:T(S_),ledgerId:T('BIG_INTEGER'),priority:T(I,S_),insured:T('BOOLEAN'),eta:T(Z),position:O({lat:T(D),lon:T(D)}),
+customer:O({name:T(S_),accountNo:T(I,S_),vatId:T(S_),contact:O({email:T(S_),phone:T(S_),address:O({street:T(S_),city:T(S_),country:T(S_),geo:O({lat:T(D),lon:T(D)})})})}),
+legs:A(O({mode:T(S_),carrier:O({name:T(S_),scac:T(S_)}),from:place,to:place,departs:T(Z),delayReason:T(S_),stops:A(O({place:T(S_),events:A(O({code:T(S_),at:T(Z),note:T(S_)}))}))})),
+packages:A(O({label:T(S_),weightKg:T(D),seal:T(S_,I),items:A(O({sku:T(S_),quantity:T(I),unitPrice:T(D),attributes:O({size:T(I,S_,'BOOLEAN'),fragile:T('BOOLEAN'),batch:O({lot:T(S_),expires:T('LOCAL_DATE')})})}))})),
+customs:O({declaredValue:T(D,S_),currency:T(S_),broker:O({name:T(S_),licence:T(S_)}),documents:A(O({kind:T(S_),number:T(S_,'LONG'),issued:T('LOCAL_DATE')}))}),
+instructions:O({text:T(S_),language:T(S_)},S_),tags:A(T(S_)),remarks:T()});
+const UNIQ={'$.reference':'by-reference'};
+const first={reference:'SHP-20418',ledgerId:N('12345678901234567890'),priority:2,insured:true,eta:'2026-12-18T06:00:00Z',position:{lat:51.95,lon:4.14},
+customer:{name:'Nordwind Coffee',accountNo:40117,contact:{email:'imports@nordwind.example',address:{street:'Hafenstrasse 12',city:'Hamburg',country:'DE',geo:{lat:53.5461,lon:9.9661}}}},
+legs:[{mode:'SEA',carrier:{name:'Meridian Lines',scac:'MRDL'},from:{port:'Rotterdam',terminal:'Delta 3'},to:{port:'Hamburg',terminal:'Altenwerder',berth:4},departs:'2026-12-09T21:30:00Z',stops:[{place:'Rotterdam',events:[{code:'GATE_IN',at:'2026-12-08T08:12:00Z'}]}]},
+{mode:'ROAD',carrier:{name:'Elbe Cargo'},from:{port:'Hamburg',terminal:'Altenwerder'},to:{port:'Lübeck'},departs:'2026-12-19T05:00:00Z',stops:[]}],
+packages:[{label:'PAL-1',weightKg:N('412.50'),items:[{sku:'COF-ETH-60',quantity:6,unitPrice:N('318.00'),attributes:{size:60,fragile:false,batch:{lot:'E-2291',expires:'2027-11-30'}}},{sku:'COF-COL-30',quantity:8,unitPrice:N('171.25'),attributes:{size:'30 kg',fragile:false}}]},{label:'PAL-2',weightKg:N('96.20'),seal:'R-77810',items:[{sku:'GLS-JAR-01',quantity:240,unitPrice:N('1.15'),attributes:{size:'M',fragile:true}}]}],
+customs:{declaredValue:N('3554.00'),currency:'EUR',documents:[{kind:'INVOICE',number:'INV-8841',issued:'2026-12-01'}]},instructions:'Keep dry',tags:['coffee','eu'],remarks:null};
+const NEXT={PLANNED:{Book:'BOOKED',Cancel:'CANCELLED'},BOOKED:{Depart:'IN_TRANSIT',Cancel:'CANCELLED'},IN_TRANSIT:{Arrive:'ARRIVED',Hold:'ON_HOLD'},ON_HOLD:{Release:'IN_TRANSIT'},ARRIVED:{Deliver:'DELIVERED'}};
+const build=(many)=>{const vs=[];let d=first,st='PLANNED';const put=(at,who,tr,ns,f)=>{d=clone(d);f?.(d);st=ns||st;vs.push({at:new Date(at),who,tr,state:st,data:d})};
+put('2026-12-02T09:14:00','ada','Created');put('2026-12-03T11:02:00','ada','Saved',0,d=>{d.packages[0].items[0].quantity=8;d.packages[0].weightKg=N('532.50');d.customs.declaredValue=N('4190.00')});
+put('2026-12-04T15:40:00','bob','Book','BOOKED',d=>{d.priority='high';d.legs[0].to.berth='4B'});
+put('2026-12-09T22:05:00','tracking','Depart','IN_TRANSIT',d=>{d.legs[0].stops[0].events.push({code:'DEPARTED',at:'2026-12-09T22:01:00Z',note:'Left 31 minutes late'});d.position={lat:51.99,lon:3.98}});
+if(many)for(let i=0;i<56;i++)put(+new Date('2026-12-10T01:00:00')+i*7.2e6,'tracking','Saved',0,d=>{d.position={lat:+(52.1+i*.03).toFixed(2),lon:+(3.9+i*.08).toFixed(2)};if(i%9===4)d.eta=`2026-12-18T${String(6+i%12).padStart(2,0)}:30:00Z`;if(i===20)d.insured=false});
+put('2026-12-14T16:20:00','bob','Saved',0,d=>{d.eta='2026-12-19T14:00:00Z';d.legs[0].delayReason='Storm off Cuxhaven';d.instructions={text:'Keep dry, deliver to dock 2',language:'en'}});
+put('2026-12-15T08:31:00','ada','Saved',0,d=>{d.packages[1].items[0].quantity=236;d.customs.declaredValue=N('4185.40');d.customs.documents.push({kind:'T1',number:26004418820,issued:'2026-12-15'});d.tags=['coffee','eu','priority'];delete d.packages[1].seal});
+put('2026-12-15T10:47:00','tracking','Arrive','ARRIVED',d=>{d.position={lat:53.53,lon:9.93};d.legs[0].stops.push({place:'Hamburg',events:[{code:'ARRIVED',at:'2026-12-15T10:44:00Z'}]})});return vs};
+const SC=[['7 versions',()=>build(0)],[`63 versions`,()=>build(1)],['a deletion',()=>{const v=build(0);v.gone={at:new Date('2026-12-15T12:05:00'),who:'bob'};return v}]];
+let V,S;
+const start=i=>{V=SC[i][1]();S={sc:i,vi:V.length-1,base:'prev',all:false,changes:false,onlyM:false,onlyC:false,ci:-1,exp:false,side:true,sibs:false,bad:new Map(),ty:new Map(),jt:null,view:'tree',q:'',hit:0,open:new Set(['$.customer','$.legs','$.legs[0]','$.packages','$.packages[0]','$.packages[0].items']),shut:new Set(),sel:'$',root:'$',picks:new Map(),st:false,tl:'auto',vf:'',deep:false,draft:null,page:'entity',pg:0}};
+/* paths */
+const P=s=>'$'+s.map(x=>typeof x==='number'||x==='*'?`[${x}]`:'.'+x).join('');
+const U=id=>[...id.matchAll(/\.([\w-]+)|\[(\d+|\*)\]/g)].map(m=>m[1]??(m[2]==='*'?'*':+m[2]));
+const get=(v,s)=>s.reduce((a,k)=>a==null||typeof a!=='object'?undefined:a[k],v);
+const mod=s=>s.reduce((n,k)=>!n?n:n.arr&&(typeof k==='number'||k==='*'||/^-\d+$/.test(k))?n.arr:n.obj?.[k],MODEL);
+/* a removed list element gets the key "-1": its old position, without clashing with today's element 1 */
+const real=id=>id.replace(/\.-(\d+)(?=[.[]|$)/g,'[$1]'),under=(id,a)=>id!==a&&id.startsWith(a)&&/[.[]/.test(id[a.length]);
+const set=(v,s,x)=>{let a=v;s.slice(0,-1).forEach((k,i)=>{if(!box(a[k]))a[k]=typeof s[i+1]==='number'?[]:{};a=a[k]});a[s.at(-1)]=x};
+const tys=n=>{if(!n)return['not in the model'];const r=[...n.types];if(n.obj)r.push('OBJECT');if(n.arr){const e=tys(n.arr);r.push('ARRAY of '+(e.length>1?`(${e.join(' | ')})`:e[0]))}return r.length?r:['not known yet']};
+const up=id=>{const s=U(id),r=[];for(let i=1;i<s.length;i++)r.push(P(s.slice(0,i)));return r};
+const cur=()=>S.draft??V[S.vi].data,last=()=>V.length-1;
+const baseNo=()=>S.draft?last():S.changes?(S.base==='prev'||S.base===S.vi?S.vi-1:S.base):-1,baseData=()=>V[baseNo()]?.data;
+const TZ=new Intl.DateTimeFormat('en-GB',{timeZoneName:'short'}).formatToParts(new Date('2026-12-15')).find(x=>x.type==='timeZoneName').value,utc=d=>d.toISOString().slice(0,16).replace('T',' ')+' UTC';
+const when=d=>d.toLocaleString('en-GB',{day:'numeric',month:'short',...(d.getFullYear()===new Date().getFullYear()?{}:{year:'numeric'}),hour:'2-digit',minute:'2-digit'}),day=d=>d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
+/* which list elements belong together, so that inserting one reads as one change */
+const align=(b,v)=>{const B=b.map(x=>ser(x)),A=v.map(x=>ser(x)),n=A.length,m=B.length,out=[];let p=0,e=0;while(p<n&&p<m&&A[p]===B[p])p++;while(e<n-p&&e<m-p&&A[n-1-e]===B[m-1-e])e++;for(let i=0;i<p;i++)out.push([i,i]);
+ const x=n-p-e,y=m-p-e;if(x*y>1e6)for(let i=0;i<Math.max(x,y);i++)out.push([i<x?p+i:null,i<y?p+i:null]);else{const T=Array.from({length:x+1},()=>new Uint16Array(y+1));for(let i=x-1;i>=0;i--)for(let j=y-1;j>=0;j--)T[i][j]=A[p+i]===B[p+j]?T[i+1][j+1]+1:Math.max(T[i+1][j],T[i][j+1]);
+ let i=0,j=0,ga=[],gb=[];const flush=()=>{const k=Math.min(ga.length,gb.length);ga.forEach((z,q)=>out.push([z,q<k?gb[q]:null]));gb.slice(k).forEach(z=>out.push([null,z]));ga=[];gb=[]};while(i<x||j<y){if(i<x&&j<y&&A[p+i]===B[p+j]){flush();out.push([p+i++,p+j++])}else if(j>=y||i<x&&T[i+1][j]>=T[i][j+1])ga.push(p+i++);else gb.push(p+j++)}flush()}
+ for(let i=e;i>0;i--)out.push([n-i,m-i]);return out};
+const diffs=(b,v,s=[])=>{if(ser(b)===ser(v))return[];if(v===undefined)return[{s,b,k:'del'}];if(b===undefined)return[{s,v,k:'add'}];const kb=kind(b),kv=kind(v);
+ if(kb==='obj'&&kv==='obj')return[...new Set([...Object.keys(b),...Object.keys(v)])].flatMap(k=>diffs(b[k],v[k],[...s,k]));
+ if(kb==='arr'&&kv==='arr')return align(b,v).flatMap(([i,j])=>i===null?[{s:[...s,'-'+j],b:b[j],k:'del'}]:diffs(j===null?undefined:b[j],v[i],[...s,i]));return[{s,b,v,k:'chg'}]};
+/* rows of the tree: entity, plus the model's unset fields, plus what the compared version had */
+const rows=(all,base,isOpen,rootId='$')=>{const out=[];const go=(s,v,b,d,hide)=>{const n=mod(s),id=P(s),cmp=base!==undefined;
+ let diff=null;if(cmp){if(v===undefined&&b!==undefined)diff='del';else if(b===undefined&&v!==undefined)diff='add';else if(v!==undefined&&ser(v)!==ser(b))diff=box(v)&&kind(v)===kind(b)?'in':'chg'}
+ const src=v!==undefined?v:diff==='del'?b:undefined,shape=src!==undefined?(box(src)?kind(src):'leaf'):n?.obj?'obj':n?.arr?'arr':'leaf';
+ const r={id,s,v,b,d,n,diff,src,shape,key:s.at(-1),un:v===undefined&&diff!=='del'};if(!hide)out.push(r);
+ if(shape!=='leaf'&&(hide||isOpen(id))){let ks;if(shape==='arr'&&cmp&&kind(v)==='arr'&&kind(b)==='arr'&&(v.length||b.length)){const ps=align(b,v);r.kids=ps.length;for(const[i,j]of ps)i===null?go([...s,'-'+j],undefined,b[j],hide?d:d+1):go([...s,i],v[i],j===null?undefined:b[j],hide?d:d+1);return}
+ if(shape==='arr'){const len=Math.max(src?.length||0,kind(b)==='arr'&&cmp?b.length:0);ks=[...Array(len).keys()];if(!len&&all&&n?.arr)ks=['*']}
+ else{const o=Object.keys(n?.obj||{});ks=[...new Set([...Object.keys(src||{}),...(cmp&&kind(b)==='obj'?Object.keys(b):[]),...(all?o:[])])].sort((x,y)=>(o.indexOf(x)+1||99)-(o.indexOf(y)+1||99))}
+ r.kids=ks.length;for(const k of ks)go([...s,k],box(v)?v[k]:undefined,box(b)?b[k]:undefined,hide?d:d+1)}};
+ const rs=U(rootId);go(rs,get(cur(),rs),get(base,rs),0,true);return out};
+const lc=s=>s.toLowerCase(),isPath=q=>/[.[\]]|^\$/.test(q);
+const pathHit=(id,q)=>{const p=lc(real(id));return[p,p.replace(/\[\d+\]/g,'')].some(x=>{const i=x.lastIndexOf(q);return i>=0&&i+q.length>Math.max(x.lastIndexOf('.'),x.lastIndexOf('['))})};
+const hitRow=r=>{const q=lc(S.q.trim());return typeof r.key==='string'&&!/^-\d+$/.test(r.key)&&lc(r.key).includes(q)||r.shape==='leaf'&&r.v!==undefined&&lc(lit(r.v)).includes(q)||isPath(q)&&pathHit(r.id,q)};
+let R=[],H=[],CH=[],JL=[],more=0,outside=0;
+const compute=()=>{const b=baseData(),full=rows(true,b,()=>true,S.root),q=S.q.trim(),inR=id=>S.root==='$'||id===S.root||under(id,S.root);const hits=q?full.filter(hitRow):[];H=hits.filter(r=>!r.un||S.all).map(r=>r.id);more=hits.length-H.length;
+ outside=q&&S.root!=='$'?rows(S.all,b,()=>true,'$').filter(r=>!inR(r.id)&&hitRow(r)).length:0;CH=b===undefined?[]:diffs(b,cur()).map(d=>P(d.s)).filter(inR);
+ const auto=new Set([...H,...CH].flatMap(up)),want=[];if(S.onlyM&&q)want.push(new Set(H));if(S.onlyC&&b!==undefined)want.push(new Set(full.filter(r=>r.diff&&r.diff!=='in').map(r=>r.id)));
+ R=rows(S.all,b,id=>!S.shut.has(id)&&(S.open.has(id)||auto.has(id)),S.root);if(want.length){const keep=new Set([...want[0]].filter(id=>want.every(w=>w.has(id)))),anc=new Set([...keep].flatMap(up));R=R.filter(r=>keep.has(r.id)||anc.has(r.id))}
+ if(S.view==='tree'&&S.hit>=H.length)S.hit=0};
+const hl=(t,id)=>{const q=S.q.trim();if(!q)return esc(t);const i=lc(t).indexOf(lc(q));return i<0?esc(t):esc(t.slice(0,i))+`<mark${id&&H[S.hit]===id?' class=cur':''}>`+esc(t.slice(i,i+q.length))+'</mark>'+esc(t.slice(i+q.length))};
+const prev=v=>kind(v)==='arr'?`[${v.length}]`+(v.length&&!box(v[0])?' '+v.slice(0,4).map(lit).join(', '):''):'{ '+Object.entries(v).slice(0,4).map(([k,x])=>k+': '+(box(x)?(Array.isArray(x)?`[${x.length}]`:'{…}'):lit(x))).join(', ')+' }';
+const show=r=>{if(r.shape!=='leaf'){if(r.un)return'<span class="unset">not set</span>';return`<span class="pre">${esc(r.shape==='arr'?prev(r.src):R.some(x=>x.d===r.d+1&&x.id.startsWith(r.id+'.'))?`{${Object.keys(r.src).length}}`:prev(r.src))}</span>`}
+ const v=r.src;return v===undefined?'<span class="unset">not set</span>':`<span class="${kind(v)}">${hl(lit(v),r.id)}</span>`};
+const DT=t=>/DATE|TIME|STRING|CHAR|UUID|YEAR/.test(t),NT=t=>/INT|LONG|DOUBLE|DECIMAL/.test(t);
+const WHOLE=/^-?\d+$/,fits=(t,v)=>{const k=kind(v);if(k==='null')return true;if(k==='bool')return t==='BOOLEAN';if(k==='num'){if(/DOUBLE|DECIMAL/.test(t))return true;const x=lit(v);if(!NT(t)||!WHOLE.test(x))return false;const b=BigInt(x),m=t==='INTEGER'?31n:t==='LONG'?63n:127n;return b>=-(1n<<m)&&b<1n<<m}
+ if(k!=='str')return false;const ok=!isNaN(new Date(v));return t===S_||t==='LOCAL_DATE'&&/^\d{4}-\d\d-\d\d$/.test(v)&&ok&&new Date(v).toISOString().startsWith(v)||t===Z&&/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(v)&&ok};
+const NEED={LOCAL_DATE:'a date like 2026-12-19',[Z]:'a time like 2026-12-19T14:00:00Z',DOUBLE:'a number'},need=t=>'Needs '+(NEED[t]||'a whole number'),wrong=t=>({LOCAL_DATE:'Not a valid date',[Z]:'Not a valid time',DOUBLE:'Not a number'})[t]||'Not a whole number';
+const asT=(v,ts)=>ts.find(t=>v!=null&&fits(t,v))||ts[0];
+const etypes=n=>n?[...n.types,...(n.types.length&&n.obj?['OBJECT']:[]),...(n.types.length&&n.arr?['ARRAY']:[])]:[S_];
+const editor=r=>{const ts=etypes(r.n),v=r.v,bad=S.bad.get(r.id),t=S.ty.get(r.id)||(box(v)?(kind(v)==='arr'?'ARRAY':'OBJECT'):asT(v,ts)),i=esc(r.id),raw=bad?bad.raw:v==null?'':kind(v)==='str'?v:lit(v);
+ const was=r.diff==='chg'||r.diff==='add'?`<span class="old">${r.diff==='add'?'was not set':`was <s>${esc(box(r.b)?prev(r.b):lit(r.b))}</s>`}</span>`:'',undo=(was||bad)&&typeof r.key==='string'||r.diff==='chg'?`<button class="ic" data-undo="${i}">Undo</button>`:'';
+ return`<span class="ew">${ts.length>1?`<select class="e" data-et="${i}" aria-label="Type to save ${i} as">${ts.map(x=>`<option${x===t?' selected':''}>${x}</option>`).join('')}</select>`:''}${t==='OBJECT'||t==='ARRAY'?`<span class="pre">${esc(prev(v))}</span>`:t==='BOOLEAN'?`<select class="e" data-ev="${i}" aria-label="${i}">${[['true','true'],['false','false'],['null','null'],['','not set']].map(([x,y])=>`<option value="${x}"${(v===undefined?'':lit(v))===x?' selected':''}>${y}</option>`).join('')}</select>`:`<input class="e ${bad?'bad':''}" ${bad?'aria-invalid="true"':''} data-ev="${i}" aria-label="${i}" value="${esc(raw)}" placeholder="${v===null?'null':'not set'}">`}${was}${undo}</span>`};
+const rowH=r=>{const op=R.some(x=>x.d===r.d+1&&under(x.id,r.id)),n=r.n,gone=/^-\d+$/.test(r.key),ed=S.draft&&r.diff!=='del'&&r.key!=='*'&&(r.shape==='leaf'?!n||n.types.length:n?.types.length&&!r.un),st=0,vb=baseNo()+1,bad=S.bad.get(r.id),isP=S.q.trim()&&isPath(S.q.trim())&&H.includes(r.id),nin=!op&&r.diff==='in'?CH.filter(c=>under(c,r.id)).length:0,full=r.src===undefined?'':box(r.src)?'':lit(r.src).slice(0,600);
+ return`<div class="row ${r.diff&&r.diff!=='in'?r.diff:''} ${r.un?'un':''} ${S.sel===r.id&&!st?'sel':''}" role="treeitem" aria-level="${r.d+1}" ${r.shape!=='leaf'?`aria-expanded="${op}"`:''} aria-selected="${S.sel===r.id}" id="${st?'s':'r'}${esc(r.id)}" data-id="${esc(r.id)}">
+ <span>${r.shape==='leaf'&&!S.draft&&r.v!==undefined&&!U(r.id).includes('*')?`<input type="checkbox" tabindex="-1" data-pick="${r.id}" ${S.picks.has(r.id)?'checked':''} aria-label="Use ${r.id} to find entities">`:''}</span>
+ <span class="n" style="--d:${Math.min(r.d,6)};--x:${Math.max(0,r.d-6)*8}px" title="${esc(real(r.id))}"><button tabindex="-1" aria-hidden="true">${r.shape!=='leaf'?(op?'▾':'▸'):''}</button>${typeof r.key==='number'||gone?`<span class="ix">${gone?r.key.slice(1):r.key}</span>`:r.key==='*'?'<span class="unset">each element</span>':`<b>${isP?`<mark${H[S.hit]===r.id?' class=cur':''}>${esc(r.key)}</mark>`:hl(r.key,r.id)}</b>`}</span>
+ <span ${ed?'':`title="${esc(full)}"`}>${ed?editor(r):show(r)}${nin?`<span class="old">${nin} ${nin===1?'change':'changes'} inside</span>`:''}${ed?'':r.diff==='chg'?`<span class="old">${S.draft?'was':`version ${vb}:`} ${esc(box(r.b)?prev(r.b):lit(r.b))}</span>`:r.diff==='add'?`<span class="old">${S.draft?'added':`not in version ${vb}`}</span>`:r.diff==='del'?`<span class="old">${S.draft?'removed':`only in version ${vb}`}</span>${S.draft&&!gone?`<button class="ic" data-undo="${esc(r.id)}">Undo</button>`:''}`:''}</span>
+ ${bad?`<span class="why" role="alert" title="${esc(bad.msg)}">${esc(bad.short)}</span>`:`<span class="ty" title="${esc(tys(n).join(' | '))}">${esc(tys(n).join(' | '))}</span>`}
+ ${S.draft||r.v===undefined?'':`<span class="act"><button class="ic" tabindex="-1" data-cv="${esc(r.id)}">Copy</button><button class="ic" tabindex="-1" data-cp="${esc(r.id)}">Path</button>${r.shape!=='leaf'?`<button class="ic" tabindex="-1" data-root="${esc(r.id)}">Open alone</button>`:''}</span>`}</div>`};
+/* history of one field */
+const limit=()=>S.deep?0:Math.max(0,V.length-50);
+const hist=id=>{const s=U(real(id)),r=[];for(let i=limit();i<V.length;i++){const v=get(V[i].data,s),p=i?get(V[i-1].data,s):undefined;if((!i&&v!==undefined)||i&&ser(v)!==ser(p))r.push(i)}return r.reverse()};
+const short=v=>v===undefined?'<span class="unset">not set</span>':`<code class="${kind(v)}">${esc(box(v)?prev(v).slice(0,90):lit(v))}</code>`;
+const vname=i=>`Version ${i+1}`;
+const rTop=()=>{const v=V[S.vi],old=S.vi<last(),tr=Object.keys(NEXT[v.state]||{}),g=V.gone;
+ html('top',`<h1>Shipment.1</h1><code>142c0030-f8e9-11f1-b7b0-ae468cd3ed17</code><button class="ic" data-cid>Copy id</button><span class="tag">${v.state}</span>${g?'<span class="tag gone">DELETED</span>':''}
+ <span class="r">${S.draft?`<b>Editing the latest version</b><button class="b" id="cancel">Cancel</button><button class="b go" id="review">Review changes</button>`:`<button class="b" id="wf">Workflow</button><button class="b" id="tr" ${old||V.gone||!tr.length?'disabled':''}>Transitions ▾</button><button class="b" id="edit" ${old||V.gone?'disabled':''}>Edit</button>`}</span>`);if(S.draft)$('review').textContent=S.bad.size?`Fix ${S.bad.size} ${S.bad.size===1?'value':'values'} first`:'Review changes';
+ html('note',S.draft?'':g?`<span>This entity was <b>deleted</b> on ${when(g.at)} by ${g.who}. ${old?`You see version ${S.vi+1} of ${V.length}.`:'This is its last version.'} It can be read, not changed.</span>${old?`<button class="ln" data-v="${last()}">Go to the last version</button>`:''}`:old?`<span>This is <b>version ${S.vi+1} of ${V.length}</b>, from ${when(v.at)}. Edit and Transitions work on the latest version.</span><button class="ln" data-v="${last()}">Go to the latest</button>`:'')};
+const rTime=()=>{const any0=S.sel==='$',hs=new Set(any0?[]:hist(S.sel)),lo=any0?0:limit(),g=V.gone,n=V.length+(g?1:0),w=$('time').clientWidth-36,list=S.tl==='list'||S.tl==='auto'&&n*104>w,name=real(S.sel).split('.').at(-1),cls=i=>`${i===S.vi?'on':''} ${hs.has(i)?'h':i<lo?'q':''}`;
+ $('work').classList.toggle('v',list);$('work').classList.toggle('ns',!S.side);
+ html('time',`<div class="tb"><button class="b" data-v="${S.vi-1}" data-st="p" ${S.vi?'':'disabled'} aria-label="Previous version" title="Previous version ( [ )">‹</button><b>Version ${S.vi+1} of ${V.length}</b><button class="b" data-v="${S.vi+1}" data-st="n" ${S.vi<last()?'':'disabled'} aria-label="Next version" title="Next version ( ] )">›</button><span class="sub" title="${utc(V[S.vi].at)}">${V[S.vi].tr} by ${V[S.vi].who}, ${when(V[S.vi].at)} ${TZ}</span><button class="ln" data-x="Opens today's State Machine Audit window for this version">Workflow events</button><span class="r"><span class="lg">${any0?'Select a field to mark the versions that changed it':`<span><i class="f"></i><code>${esc(name)}</code> changed</span><span><i></i>not changed</span>${lo?`<span><i class="q"></i>not compared yet <button class="ln" data-deep>Compare the rest</button></span>`:''}`}</span><span class="seg"><button class="b ${list?'':'on'}" data-tl="line">Line</button><button class="b ${list?'on':''}" data-tl="list">List</button></span></span></div>`+
+  (list?'':`<div class="tl">${V.map((v,i)=>`<button data-v="${i}" class="${cls(i)}" title="Version ${i+1}, ${utc(v.at)}, ${v.who}"><i></i><b>${i+1} ${v.tr}</b><small>${v.state}</small><small>${when(v.at)}</small></button>`).join('')}${g?`<span class="end"><i></i><b>Deleted</b><small>by ${g.who}</small><small>${when(g.at)}</small></span>`:''}</div>`));
+ $('time').querySelector('.tl .on')?.scrollIntoView({block:'nearest',inline:'nearest'});
+ if(list){let d=g&&!S.vf?day(g.at):'';const f=lc(S.vf),top=$('vl').scrollTop;$('vl').innerHTML=(g&&!S.vf?`<h3>${d}</h3><div class="end"><i></i><b>Deleted</b><br><span class="sub">${g.at.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})} · ${g.who}</span></div>`:'')+(V.map((v,i)=>[v,i]).reverse().filter(([v])=>!f||lc(v.who+' '+v.tr+' '+v.state).includes(f)).map(([v,i])=>{const x=day(v.at);return(x!==d?`<h3>${d=x}</h3>`:'')+`<button data-v="${i}" class="${cls(i)}" title="${utc(v.at)}"><i></i><b>${i+1} ${v.tr}</b> <span class="sub">${v.state}</span><br><span class="sub">${v.at.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})} · ${v.who}</span></button>`}).join('')||'<p class="sub">No version matches.</p>');$('vl').scrollTop=top}};
+const plural=(n,a)=>`${n} ${a}${n===1?'':a.endsWith('ch')?'es':'s'}`;
+const rBar=()=>{const c=S.changes&&!S.draft,q=S.q.trim(),tree=S.view==='tree',jd=!tree&&S.draft,bn=baseNo();$('qn').textContent=q&&tree?`${H.length?S.hit+1:0}/${H.length}`:'';$('q').disabled=$('qp').disabled=$('qx').disabled=!!jd;$('q').title=jd?'Search works in the tree while you edit':'';
+ html('tg',(tree?`<button class="b ${S.all?'on':''}" id="all" aria-pressed="${S.all}" title="Also show the fields the model has and this entity does not">Show unset fields</button>${S.draft?'':`<button class="b ${c?'on':''}" id="chg" aria-pressed="${c}">Compare</button>`}<button class="b" id="exp">${S.exp?'Collapse all':'Expand all'}</button>`:'')+`<span class="r"><button class="b" data-cv="${esc(S.root)}">Copy JSON</button><span class="seg"><button class="b ${tree?'on':''}" data-view="tree">Tree</button><button class="b ${tree?'':'on'}" data-view="json">JSON</button></span>${S.side?'':'<button class="b" id="sd">Show details</button>'}</span>`);
+ const only=(id,on,t)=>`<button class="b ${on?'on':''}" id="${id}" aria-pressed="${on}">${t}</button>`,nav=CH.length?`<span><button class="ic" id="cp" aria-label="Previous change">↑</button><button class="ic" id="cx" aria-label="Next change">↓</button></span>`+only('onlyC',S.onlyC,'Only changes'):'';
+ html('cmp',!tree?'':(c?`<span class="g"><label for="base">Compare with</label><select id="base"><option value="prev">${S.vi?`the one before, version ${S.vi}`:'the one before'}</option>${V.map((v,i)=>i===S.vi?'':`<option value="${i}" ${S.base===i?'selected':''}>version ${i+1}, ${v.tr}, ${when(v.at)}, ${v.who}</option>`).reverse().join('')}</select>${bn<0?'<span class="sub">Version 1 is the first, there is nothing before it.</span>':`<b>${plural(CH.length,'change')}</b>${nav}`}</span>`:S.draft?`<span class="g"><b>${CH.length?plural(CH.length,'change'):'No changes yet'}</b>${nav}</span>`:'')+(q?`<span class="g"><b>${plural(H.length,'match')}</b>${H.length?only('onlyM',S.onlyM,'Only matches'):''}${more?`<button class="ln" id="more">${more} more in unset fields</button>`:''}${outside?`<button class="ln" data-root="$">${outside} more outside this part</button>`:''}</span>`:''));
+ const s=U(S.root);html('crumb',S.root==='$'?'':`<span class="sub">Showing only</span><button data-root="$">$</button>`+s.map((k,i)=>`<span class="sub">›</span><button data-root="${P(s.slice(0,i+1))}">${esc(k)}</button>`).join('')+`<button data-root="$" style="margin-left:10px">Show everything</button>`)};
+const color=l=>{const m=l.match(/^(\s*)("(?:[^"\\]|\\.)*": )?(.*?)(,?)$/);const c=/^"/.test(m[3])?'str':/^-?\d/.test(m[3])?'num':/^(true|false)/.test(m[3])?'bool':m[3].startsWith('null')?'null':'';return m[1]+(m[2]?`<b>${hl(m[2])}</b>`:'')+(c?`<span class="${c}">${hl(m[3])}</span>`:esc(m[3]))+m[4]};
+let seen='';
+const rBox=()=>{const t=$('tree'),top=t?.scrollTop||0,jt=$('json')?.scrollTop||0,k=S.view+!!S.draft;
+ if(S.view==='json'){if(S.draft){if(seen!==k){$('box').innerHTML='<textarea id="json" spellcheck="false" aria-label="Entity as JSON" aria-describedby="jerr"></textarea><div id="jerr" role="alert"></div>';$('json').value=S.jt??ser(cur());$('json').oninput=e=>{S.jt=e.target.value;$('jerr').textContent=''}}}
+  else{$('box').innerHTML=`<pre id="json" tabindex="0" aria-label="Entity as JSON">${ser(get(cur(),U(S.root))).split('\n').map(l=>`<span class="l">${color(l)}</span>`).join('\n')}</pre>`;if(seen===k)$('json').scrollTop=jt;JL=[...$('json').querySelectorAll('.l')].filter(x=>x.querySelector('mark'));if(S.hit>=JL.length)S.hit=0;if(S.q.trim())$('qn').textContent=`${JL.length?S.hit+1:0}/${JL.length}`;const c=JL[S.hit];if(c){c.classList.add('cur');c.querySelector('mark').classList.add('cur');const y=c.offsetTop-$('json').offsetTop,j=$('json');if(y<j.scrollTop||y>j.scrollTop+j.clientHeight-40)j.scrollTop=y-j.clientHeight/3}}seen=k;return}
+ if(seen!==k||!t){$('box').innerHTML='<div class="hd"><span></span><span>Name<i class="rz" title="Drag to change the width, double-click to reset"></i></span><span>Value</span><span>Types</span></div><div id="tree" role="tree" tabindex="0" aria-label="Fields of the entity"></div><div id="stick"></div>';$('tree').onscroll=rStick;seen=k}
+ $('box').style.setProperty('--nm',Math.max(0,...R.map(r=>Math.min(r.d,6)*18+Math.max(0,r.d-6)*8))+150+'px');$('tree').innerHTML=R.map(rowH).join('')||`<p class="sub" style="padding:10px 18px">${S.onlyM||S.q&&!S.onlyC?'Nothing matches.':baseNo()<0?'Nothing to compare with.':'No changes.'}</p>`;$('tree').scrollTop=top;
+ $('tree').setAttribute('aria-activedescendant','r'+S.sel);rStick()};
+const rStick=()=>{const t=$('tree'),r=t.scrollTop>4&&R[Math.floor((t.scrollTop+30)/30)],ps=r?up(r.id).filter(u=>S.root==='$'||u===S.root||under(u,S.root)):[];
+ html('stick',ps.length?`<div class="pl" title="${esc(real(ps.at(-1)))}">${ps.map(u=>`<button tabindex="-1" data-go="${esc(u)}">${esc(String(U(real(u)).at(-1)))}</button>`).join('<span>›</span>')}</div>`:'')};
+const rSide=()=>{const id=S.sel;if(id==='$'){const nf=rows(false,undefined,()=>true).filter(r=>r.shape==='leaf').length,na=rows(true,undefined,()=>true).filter(r=>r.shape==='leaf'&&r.un).length;
+ return html('side',`<h2>Whole entity<button class="ic" id="sh">Hide</button></h2><p>${nf} values set. The model has ${na} more fields that are not set here.</p><div class="tb"><button class="b" data-cv="$">Copy JSON</button></div><h3>Unique keys</h3><p><code>by-reference</code>: <code>reference</code></p><h3>Select a field</h3><p class="sub">You then see the types it may have, its past values, and which versions changed it.</p><h3>Keys</h3><div class="keys"><kbd>/</kbd><span>search names, values and paths</span><kbd>[ ]</kbd><span>previous and next version</span><kbd>↑ ↓</kbd><span>move, <code>→ ←</code> open and close</span><kbd>Space</kbd><span>tick a field to find entities</span><kbd>Esc</kbd><span>back to the whole entity</span></div>`)}
+ const r0=R.find(r=>r.id===id),rid=real(id),goneEl=rid!==id,s=U(rid),v=goneEl?undefined:get(cur(),s),n=mod(s),t=tys(n),h=id.includes('*')?[]:hist(id),ai=s.findLastIndex(x=>typeof x==='number'),bad=S.bad.get(id);let sib='';
+ if(ai>=0&&!box(v)&&!goneEl){const a=get(cur(),s.slice(0,ai)),show=S.sibs?a.map((_,i)=>i):[...new Set([...a.slice(0,5).keys(),s[ai]])];if(a?.length>1)sib=`<h3>In every element of ${esc(String(s[ai-1]))}</h3>`+show.map(i=>{const q=[...s];q[ai]=i;return`<button class="li ${i===s[ai]?'on':''}" data-sel="${P(q)}"><span class="sub">${i}</span>${short(get(cur(),q))}</button>`}).join('')+(show.length<a.length?`<button class="ln" id="sibs">Show all ${a.length}</button>`:'')}
+ const lo=limit();
+ html('side',`<h2>Field<span><button class="ic" data-sel="$">Whole entity</button><button class="ic" id="sh">Hide</button></span></h2><p class="path">${esc(rid)}</p><div class="val ${box(v)?'bx':''}">${v===undefined?`<span class="unset">${goneEl?`only in version ${baseNo()+1}`:S.draft?'not set':'not set in this version'}</span>`:`<span class="${box(v)?'':kind(v)}">${esc(box(v)?ser(v):lit(v))}</span>`}</div>${bad?`<p class="warn">${esc(bad.msg)}. The field still holds its earlier value.</p>`:''}
+ <div class="tb"><button class="b" data-cv="${esc(id)}" ${v===undefined?'disabled':''}>${box(v)?'Copy JSON':'Copy value'}</button><button class="b" data-cp="${esc(rid)}">Copy path</button>${S.draft&&typeof s.at(-1)==='string'&&!id.includes('*')?`${v!==null&&!box(v)?`<button class="b" data-null="${esc(id)}">Set to null</button>`:''}${v!==undefined?`<button class="b" data-rm="${esc(id)}">Remove field</button>`:''}`:''}${box(v)?(S.root===id?'':`<button class="b" data-root="${esc(id)}">Open alone</button>`):S.draft||v===undefined?'':`<button class="b ${S.picks.has(id)?'on':''}" data-pb="${esc(id)}">Find entities with this value</button>`}</div>${S.draft&&kind(v)==='arr'?'<p class="sub">To add or remove elements, edit the JSON.</p>':''}
+ <h3>${t.length>1?'Types this field may have':'Type of this field'}</h3>${t.map(x=>`<span class="ch">${esc(x)}</span>`).join('')}${n&&!n.types.length&&!n.obj&&!n.arr?'<p class="sub">The model has only seen <code>null</code> here. A first value needs a change of the model.</p>':''}${UNIQ[id]?`<p class="sub">Part of the unique key <code>${UNIQ[id]}</code>. No two entities may have the same value.</p>`:''}
+ ${id.includes('*')?'':`<h3>${box(v)?'Versions that changed something inside':'History of this field'}</h3>${h.map(i=>`<button class="li ${i===S.vi?'on':''}" data-v="${i}"><span class="sub">${i+1}</span>${box(get(V[i].data,s))?`<span>${esc(V[i].tr)} <span class="sub">(${V[i].state})</span></span>`:short(get(V[i].data,s))}<small title="${utc(V[i].at)}">${when(V[i].at)}, ${V[i].who}${box(get(V[i].data,s))?'':', '+V[i].tr}</small></button>`).join('')||'<p class="sub">No change in the versions compared.</p>'}<p class="sub">${lo?`Compared the newest 50 of ${V.length} versions. <button class="ln" data-deep>Compare the rest</button>`:`Compared all ${V.length} versions.`}</p>`}${sib}`)};
+/* entities to search, so that the counts in the mockup are real counts */
+let POP;const pop=()=>{if(POP)return POP;let x=7;const rnd=n=>(x=(x*48271)%2147483647)%n,pick=a=>a[rnd(a.length)];POP=[{id:'142c0030-f8e9-11f1-b7b0-ae468cd3ed17',state:V[last()].state,d:V[last()].data,at:V[last()].at}];
+ for(let i=0;i<2400;i++){const d=clone(V[last()].data);d.reference='SHP-'+(18000+i);d.ledgerId=N('123456789012345'+(10000+i));d.priority=pick([1,2,2,3,'high','high']);d.insured=rnd(4)>0;d.customer.name=pick(['Nordwind Coffee','Nordwind Coffee','Alder Tools','Fjord Textiles','Kestrel Parts']);d.customer.accountNo=pick([40117,40117,'A-311',52080]);d.legs[0].mode=pick(['SEA','SEA','AIR','RAIL']);d.legs[0].carrier.name=pick(['Meridian Lines','Baltic Freight']);if(rnd(3))delete d.legs[0].delayReason;if(rnd(2))d.legs.pop();d.customs.currency=pick(['EUR','EUR','USD']);d.packages[0].items[0].quantity=pick([6,8,10]);d.packages[1].items[0].quantity=pick([236,240,100]);d.eta=pick([d.eta,'2026-12-20T09:00:00Z']);if(rnd(2))d.instructions='Keep dry';if(rnd(5)===0)d.remarks='Call first';
+ POP.push({id:`${(0x20000000+x).toString(16).slice(0,8).padStart(8,'3')}-f8e9-11f1-b7b0-ae468cd3ed17`,state:pick(['PLANNED','BOOKED','IN_TRANSIT','ARRIVED','DELIVERED']),d,at:new Date(+new Date('2026-12-15T11:00')-i*1.7e6)})}return POP};
+const any=(v,s)=>!s.length?[v]:s[0]==='*'?(Array.isArray(v)?v.flatMap(x=>any(x,s.slice(1))):[]):any(v!=null&&typeof v==='object'?v[s[0]]:undefined,s.slice(1));
+const segs=(id,p)=>U(id).map(k=>p.any&&typeof k==='number'?'*':k),nm=v=>kind(v)==='str'?v:lit(v);
+const found=()=>pop().filter(e=>(!S.st||e.state===S.st)&&[...S.picks].every(([id,p])=>{const a=any(e.d,segs(id,p));return p.v==null?a.some(x=>x==null):a.some(x=>x!=null&&nm(x)===nm(p.v))}));
+const ptext=(id,p)=>`${P(segs(id,p)).slice(2)} ${p.v==null?'is null or not set':'= '+lit(p.v)}`;
+const chips=()=>[...S.picks].map(([id,p])=>`<span class="pk"><code title="${esc(ptext(id,p))}">${esc(ptext(id,p))}</code>${ser(p.v)===ser(get(cur(),U(id)))?'':`<span class="sub">from version ${p.at+1}</span>`}${/\[\d/.test(id)?`<select data-any="${esc(id)}" aria-label="Where in the list"><option value="1" ${p.any?'selected':''}>in any element</option><option value="" ${p.any?'':'selected'}>at this position</option></select>`:''}<button class="ic" data-drop="${esc(id)}" aria-label="Remove ${esc(ptext(id,p))}">✕</button></span>`).join('')+(S.st?`<span class="pk"><code>state = ${S.st}</code><button class="ic" data-drop="state" aria-label="Remove state">✕</button></span>`:'');
+const loose=()=>{const c={};for(const[id,p]of S.picks)if(p.any){const a=id.match(/^(.*?)\[\d+\]/)?.[1];if(a)c[a]=(c[a]||0)+1}return Object.keys(c).filter(k=>c[k]>1)};
+const rTray=()=>{if(!S.picks.size&&!S.st||S.page!=='entity'||S.draft){$('tray').innerHTML='';return}const n=found().length,l=loose();
+ $('tray').innerHTML=chips()+(S.st?'':`<button class="ln" id="addst">and state = ${V[S.vi].state}</button>`)+`<span class="r"><b>${n.toLocaleString('en-GB')} ${n===1?'entity matches':'entities match'}</b><button class="ln" id="clr">Clear</button><button class="b go" id="showres">Show them</button></span>`+(l.length?`<span class="sub" style="flex-basis:100%">The values in <code>${esc(l[0].slice(2))}</code> may be in different elements.</span>`:'')};
+const rRes=()=>{const a=found(),z=20,pages=Math.ceil(a.length/z)||1;S.pg=Math.min(S.pg,pages-1);const pk=[...S.picks];
+ $('res').innerHTML=`<button class="ln" id="back">Back to the entity</button><h1 style="margin:8px 0 12px">Instances</h1><div class="tb"><b>Shipment.1</b>${chips()||'<span class="sub">no filter</span>'}</div><p><b>${a.length.toLocaleString('en-GB')} ${a.length===1?'entity matches':'entities match'}</b></p><div class="scroll"><table><thead><tr><th>Entity id</th><th>State</th><th>Updated</th>${pk.map(([id,p])=>`<th>${esc(P(segs(id,p)).slice(2))}</th>`).join('')}</tr></thead><tbody>${a.slice(S.pg*z,S.pg*z+z).map(e=>`<tr><td><button class="ln m" data-open="${e.id}">${e.id}</button></td><td>${e.state}</td><td>${when(e.at)}</td>${pk.map(([id,p])=>`<td><code>${esc([...new Set(any(e.d,segs(id,p)).map(x=>x===undefined?'not set':lit(x)))].join(', '))}</code></td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="tb"><button class="b" id="pp" ${S.pg?'':'disabled'}>Previous</button>Page ${S.pg+1} of ${pages}<button class="b" id="pn" ${S.pg<pages-1?'':'disabled'}>Next</button></p>`};
+const fkey=e=>{if(!e||e===document.body)return'';if(e.id)return'#'+CSS.escape(e.id);const c=e.closest('#top,#note,#time,#vl,#side,#tree,#tray,#crumb,#cmp,#tg,#res')?.id,d=Object.entries(e.dataset).map(([k,v])=>`[data-${k}="${CSS.escape(v)}"]`);return c?d.length?`#${c} ${d.at(-1)}`:'#tree':''};
+const render=()=>{const fk=fkey(document.activeElement);draw();if(fk&&(document.activeElement===document.body||!document.activeElement)){const e=document.querySelector(fk);(e&&!e.disabled?e:$('tree')||$('back'))?.focus({preventScroll:true})}};
+const draw=()=>{$('scn').innerHTML=SC.map((x,i)=>`<button class="b ${i===S.sc?'on':''}" data-sc="${i}">${x[0]}</button>`).join('');
+ let r=$('res');for(const i of['top','note','time','work'])$(i).style.display=S.page==='res'?'none':'';
+ if(S.page==='res'){if(!r){r=document.createElement('div');r.id='res';$('main').append(r)}$('tray').innerHTML='';rRes();return}r?.remove();
+ compute();rTop();rTime();rBar();rBox();rSide();rTray()};
+const toast=t=>{$('toast').textContent=t;$('toast').classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.remove('on'),1900)};
+const copy=async(t,w)=>{try{await navigator.clipboard.writeText(t);toast('Copied '+w)}catch{const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();toast(ok?'Copied '+w:'The browser did not allow copying')}};
+const scrollTo=id=>{const i=R.findIndex(r=>r.id===id),t=$('tree');if(t&&i>=0){const y=i*30;if(y<t.scrollTop+32||y>t.scrollTop+t.clientHeight-60)t.scrollTop=Math.max(0,y-t.clientHeight/3)}};
+const reveal=id=>{for(const u of up(id)){S.open.add(u);S.shut.delete(u)}S.sel=id;S.sibs=false;render();scrollTo(id)};
+const firstChange=()=>{const t=$('tree');if(!t||!CH.length)return;if(!CH.some(id=>{const y=R.findIndex(r=>r.id===id)*30;return y>=t.scrollTop&&y<t.scrollTop+t.clientHeight-30}))scrollTo(CH[0])};
+const stepC=d=>{if(!CH.length)return;S.ci=S.ci<0?(d>0?0:CH.length-1):(S.ci+d+CH.length)%CH.length;reveal(CH[S.ci])};
+const toggle=id=>{if(R.some(r=>under(r.id,id))){S.open.delete(id);S.shut.add(id)}else{S.open.add(id);S.shut.delete(id)}render()};
+const tick=id=>{S.picks.has(id)?S.picks.delete(id):S.picks.set(id,{v:get(cur(),U(id)),any:true,at:S.vi});render()};
+const goV=i=>{if(S.draft)return toast('Finish or cancel the edit first');S.vi=+i;S.ci=-1;if(S.base===S.vi)S.base='prev';render();if(S.changes)firstChange()};
+const step=d=>{if(S.view==='json'){if(JL.length){S.hit=(S.hit+d+JL.length)%JL.length;render()}return}if(!H.length)return;S.hit=(S.hit+d+H.length)%H.length;reveal(H[S.hit])};
+/* editing */
+const errAt=t=>{let i=0;const w=()=>{while(/\s/.test(t[i]||''))i++},x=r=>{w();r.lastIndex=i;if(!r.test(t))throw 0;i=r.lastIndex},s=/"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*"/y;const many=(end,one)=>{i++;w();if(t[i]===end){i++;return}for(;;){one();w();if(t[i]===','){i++;continue}if(t[i]===end){i++;return}throw 0}};
+ const val=()=>{w();const c=t[i];c==='{'?many('}',()=>{x(s);x(/:/y);val()}):c==='['?many(']',val):c==='"'?x(s):x(/-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y)};try{val();w();return i<t.length?i:-1}catch{w();return Math.min(i,t.length)}};
+const takeJson=()=>{if(S.view!=='json'||!S.draft)return true;const t=$('json').value,i=errAt(t);let v;if(i<0)v=parse(t);if(i<0&&kind(v)==='obj'){S.draft=v;S.jt=null;S.bad.clear();S.ty.clear();return true}
+ const b=t.slice(0,Math.max(i,0)).split('\n');$('jerr').textContent=i<0?'An entity must be one JSON object, in { }.':i>=t.length?`Line ${b.length}: the JSON ends too early. A closing bracket or a value is missing.`:`Line ${b.length}, column ${b.at(-1).length+1}: unexpected ${/\s/.test(t[i])?"space":t[i]} here. Check for a missing comma, quote or bracket just before it.`;$('json').focus();if(i>=0){$('json').setSelectionRange(i,i+1);$('json').scrollTop=Math.max(0,b.length*20.8-120)}return false};
+const setB=(id,raw,t)=>S.bad.set(id,{raw,msg:need(t),short:wrong(t)}),clr=id=>{S.bad.delete(id)},drop=id=>{const s=U(id),p=get(S.draft,s.slice(0,-1));if(p)delete p[s.at(-1)];clr(id);S.ty.delete(id)};
+const commit=(id,raw,type)=>{const o=get(S.draft,U(id)),ts=etypes(mod(U(id))),t=type||S.ty.get(id)||asT(o,ts);S.sel=id;if(type)S.ty.set(id,type);
+ if(t==='OBJECT'||t==='ARRAY'){if(!box(o))set(S.draft,U(id),t==='OBJECT'?{}:[]);clr(id)}
+ else if(t==='BOOLEAN'){clr(id);raw===''?drop(id):set(S.draft,U(id),raw==='null'?null:raw==='true')}
+ else if(raw===''&&o==null&&!type)clr(id);
+ else{const x=raw.trim(),v=NT(t)?(/^-?(?:0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(x)?num(x):undefined):raw;if(v===undefined||!fits(t,v))setB(id,raw,t);else{clr(id);set(S.draft,U(id),v)}}render()};
+const undo=id=>{const r=R.find(x=>x.id===id);clr(id);S.ty.delete(id);if(r?.diff==='add')drop(id);else if(r?.diff==='chg'||r?.diff==='del')set(S.draft,U(id),clone(r.b));render()};
+/* stands in for POST /model/validate: what does not fit the model */
+const misfits=(n,v,s)=>{const k=kind(v);if(!n)return[[s,'This field is not in the model.']];if(k==='null')return[];if(k==='obj'&&n.obj)return Object.entries(v).flatMap(([a,x])=>misfits(n.obj[a],x,[...s,a]));if(k==='arr'&&n.arr)return v.flatMap((x,i)=>misfits(n.arr,x,[...s,i]));if(!box(v)&&n.types.some(t=>fits(t,v)))return[];return[[s,n.types.length||n.obj||n.arr?`This field may hold ${tys(n).join(' or ')}.`:'The model has no type for this field yet.']]};
+const full=v=>v===undefined?'<span class="unset">not set</span>':box(v)?`<pre class="fv">${esc(ser(v))}</pre>`:`<code class="${kind(v)}">${esc(lit(v))}</code>`;
+const review=()=>{if(S.bad.size){const id=[...S.bad.keys()][0];reveal(id);$('tree').querySelector(`[data-ev="${CSS.escape(id)}"]`)?.focus();return}if(!takeJson())return;render();const d=diffs(V[last()].data,S.draft);if(!d.length)return toast('Nothing has changed');const st=V[last()].state,mf=d.flatMap(x=>x.k==='del'?[]:misfits(mod(x.s),x.v,x.s)),word={add:'Added',del:'Removed',chg:'Changed'};
+ $('dlg').innerHTML=`<h2 id="dh">${plural(d.length,'change')} to save</h2><div style="max-height:46vh;overflow:auto" tabindex="0" aria-label="Changes">${d.map(x=>{const id=real(P(x.s)),u=UNIQ[id],bad=mf.filter(([m])=>P(m)===P(x.s)||under(P(m),P(x.s)));return`<div class="df"><span class="dt">${word[x.k]}</span> <code><b>${esc(id)}</b></code><br>${x.k==='chg'?(box(x.b)||box(x.v)?`${full(x.b)}now ${full(x.v)}`:`${full(x.b)} → ${full(x.v)}`):full(x.k==='del'?x.b:x.v)}${u?`<br><span class="warn">Part of the unique key ${u}. The save fails if another entity has this value.</span>`:''}${bad.map(([m,t])=>`<br><span class="warn">${P(m)===P(x.s)?'':`<code>${esc(P(m))}</code> `}${t}</span>`).join('')}</div>`}).join('')}</div>${mf.length?`<div class="mw"><b>This data does not fit the model of Shipment.1.</b><p>Either cyoda-go refuses the save, or it changes the model for every Shipment.1, if the model allows that. The model change stays even if the save itself fails.</p><label><input type="checkbox" id="mok"> Save anyway, and let it change the model</label></div>`:`<p>The data fits the model.</p>`}<p><label for="how">How to save</label><br><select id="how" style="margin-top:5px"><option value="">Keep the state ${st}</option>${Object.entries(NEXT[st]||{}).map(([t,n])=>`<option value="${t}">${t}, to ${n}</option>`).join('')}</select></p><p class="sub">If someone saved this entity after you opened it, nothing is overwritten. You are told, and your changes stay here.</p><div class="r"><button class="b" id="dno">Back to editing</button><button class="b go" id="dsave" ${mf.length?'disabled':''}>Save</button></div>`;$('dlg').showModal()};
+const endEdit=()=>{S.draft=null;S.jt=null;S.bad.clear();S.ty.clear();S.onlyC=false;S.ci=-1;seen=''};
+const save=(t)=>{const st=V[last()].state;V.push({at:new Date(),who:'ada',tr:t||'Saved',state:t?NEXT[st][t]:st,data:S.draft??clone(V[last()].data)});endEdit();S.vi=last();S.changes=true;S.base='prev';POP=null;$('dlg').close();render();firstChange();toast(`Saved as version ${V.length}`)};
+const ask=t=>{const st=V[last()].state;$('dlg').innerHTML=`<h2 id="dh">Fire ${t}?</h2><p>The state goes from ${st} to ${NEXT[st][t]}. The data stays as it is, unless the workflow changes it.</p><div class="r"><button class="b" id="dno">Keep as ${st}</button><button class="b go" id="dfire" data-t="${t}">Fire ${t}</button></div>`;$('dlg').showModal()};
+const cancel=()=>{const jc=S.view==='json'&&S.jt!=null&&S.jt!==ser(S.draft),n=diffs(V[last()].data,S.draft).length+S.bad.size+(jc?1:0);if(!n){endEdit();return render()}$('dlg').innerHTML=`<h2 id="dh">${jc?'Discard your changes?':`Discard ${plural(n,'change')}?`}</h2><p>Nothing has been saved yet.</p><div class="r"><button class="b" id="dno">Keep editing</button><button class="b go" id="dtrash">Discard</button></div>`;$('dlg').showModal()};
+document.addEventListener('click',e=>{const b=e.target.closest('button,[data-id],input[data-pick]');if(!e.target.closest('#menu')&&b?.id!=='tr')$('menu').style.display='none';if(!b)return;const d=b.dataset,id=b.id;if(d.undo)return undo(d.undo);if(d.null){set(S.draft,U(d.null),null);clr(d.null);S.ty.delete(d.null);return render()}if(d.rm){drop(d.rm);return render()}if(d.go)return reveal(d.go);if(d.deep!==undefined){S.deep=true;return render()}
+ if(d.x)return toast(d.x);if(d.sc!==undefined){seen='';$('q').value='';$('vf').value='';start(+d.sc);POP=null;return render()}
+ if(d.v!==undefined)return goV(d.v);if(d.tl){S.tl=d.tl;return render()}
+ if(d.pick)return tick(d.pick);if(d.pb)return tick(d.pb);if(d.drop){d.drop==='state'?S.st=false:S.picks.delete(d.drop);return render()}
+ if(d.cv){const v=get(cur(),U(d.cv));return copy(kind(v)==='str'?v:ser(v),d.cv)}if(d.cp)return copy(d.cp,'the path '+d.cp);if(d.cid!==undefined)return copy('142c0030-f8e9-11f1-b7b0-ae468cd3ed17','the id');
+ if(d.root){S.root=d.root;if(d.root!=='$')S.open.add(d.root);S.sel=d.root==='$'?S.sel:d.root;return render()}if(d.sel){if(d.sel==='$'){S.sel='$';return render()}return reveal(d.sel)}
+ if(d.view){if(!takeJson())return;S.view=d.view;S.hit=0;seen='';return render()}
+ if(d.open){if(d.open===pop()[0].id){S.page='entity';return render()}return toast('Only the sample shipment opens in this mockup')}
+ if(d.t)return id==='dfire'?save(d.t):ask(d.t);
+ switch(id){case'all':S.all=!S.all;break;case'chg':S.changes=!S.changes;S.ci=-1;if(!S.changes)S.onlyC=false;S.shut.clear();render();if(S.changes)firstChange();return;case'onlyC':S.onlyC=!S.onlyC;break;case'onlyM':S.onlyM=!S.onlyM;break;case'cx':return stepC(1);case'cp':return stepC(-1);case'sh':S.side=false;break;case'sd':S.side=true;break;case'sibs':S.sibs=true;break;case'more':S.all=true;break;
+ case'exp':{const a=rows(true,baseData(),()=>true).filter(r=>r.shape!=='leaf').map(r=>r.id);S.exp=!S.exp;S.open=new Set(S.exp?a:[]);S.shut=new Set(S.exp?[]:a);break}
+ case'qx':return step(1);case'qp':return step(-1);case'deep':S.deep=true;break;case'addst':S.st=V[S.vi].state;break;case'clr':S.picks.clear();S.st=false;break;case'showres':S.page='res';S.pg=0;break;case'navi':S.page='res';S.pg=0;break;case'back':S.page='entity';seen='';break;case'pn':S.pg++;break;case'pp':S.pg--;break;
+ case'wf':return toast('The Workflow screen stays as it is today');
+ case'theme':{const h=document.documentElement,dark=h.dataset.theme?h.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;h.dataset.theme=dark?'light':'dark';return}
+ case'tr':{const m=$('menu'),q=b.getBoundingClientRect();if(m.style.display==='block'){m.style.display='none';return}m.setAttribute('role','menu');m.innerHTML=Object.entries(NEXT[V[last()].state]||{}).map(([t,n])=>`<button role="menuitem" data-t="${t}">${t} <span class="sub">to ${n}</span></button>`).join('');m.style.cssText='display:block;white-space:nowrap;top:0;left:0';m.style.top=q.bottom+4+'px';m.style.left=Math.max(8,Math.min(q.left,innerWidth-m.offsetWidth-12))+'px';m.querySelector('button')?.focus();return}
+ case'edit':S.draft=clone(V[last()].data);S.changes=false;S.onlyC=false;S.ci=-1;seen='';break;case'cancel':return cancel();case'dtrash':endEdit();$('dlg').close();return render();case'review':return review();case'dno':return $('dlg').close();case'dsave':return save($('how').value);
+ default:{const row=e.target.closest('.row');if(!row)return;const rid=row.dataset.id;if(e.target.closest('.e'))return;if(S.sel!==rid)S.sibs=false;S.sel=rid;if(e.target.closest('.n')&&R.find(r=>r.id===rid)?.shape!=='leaf')return toggle(rid);return render()}}
+ render()});
+document.addEventListener('change',e=>{const d=e.target.dataset;if(d.ev!==undefined)commit(d.ev,e.target.value);else if(d.et){const i=$('tree').querySelector(`[data-ev="${CSS.escape(d.et)}"]`),b=e.target.value==='BOOLEAN';commit(d.et,b?(i?.value==='true'?'true':'false'):i?.value??'',e.target.value)}else if(d.any!==undefined){S.picks.get(d.any).any=!!e.target.value;render()}else if(e.target.id==='mok'){$('dsave').disabled=!e.target.checked}else if(e.target.id==='base'){S.base=e.target.value==='prev'?'prev':+e.target.value;S.ci=-1;S.shut.clear();render();firstChange()}});
+document.addEventListener('focusin',e=>{const id=e.target.dataset?.ev||e.target.dataset?.et;if(!id||S.sel===id||!S.draft)return;S.sel=id;S.sibs=false;$('tree').querySelector('.row.sel')?.classList.remove('sel');e.target.closest('.row').classList.add('sel');rTime();rSide()});
+document.addEventListener('keydown',e=>{const m=$('menu');if(m.style.display==='block'){const b=[...m.children],i=b.indexOf(document.activeElement);if(e.key==='Escape'||e.key==='Tab'){m.style.display='none';$('tr')?.focus();e.preventDefault()}if(e.key==='ArrowDown'||e.key==='ArrowUp'){b[(i+(e.key==='ArrowDown'?1:-1)+b.length)%b.length].focus();e.preventDefault()}e.stopImmediatePropagation();return}
+ if(e.key==='Tab'&&e.target.matches?.('#tree .e')){const l=[...$('tree').querySelectorAll('.e')],x=l[l.indexOf(e.target)+(e.shiftKey?-1:1)];if(!x)return;e.preventDefault();const k=fkey(x);e.target.blur();const y=document.querySelector(k);if(y){y.focus({preventScroll:true});y.select?.();scrollTo(y.dataset.ev||y.dataset.et)}}});
+document.addEventListener('pointerdown',e=>{if(!e.target.matches('.rz'))return;e.preventDefault();const b=$('box').getBoundingClientRect(),mv=x=>$('box').style.setProperty('--nc',Math.round(Math.min(b.width-260,Math.max(120,x.clientX-b.left-34)))+'px'),end=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',end)};addEventListener('pointermove',mv);addEventListener('pointerup',end)});
+document.addEventListener('dblclick',e=>{if(e.target.matches('.rz'))$('box').style.removeProperty('--nc')});
+$('q').oninput=e=>{S.q=e.target.value;S.hit=0;S.shut.clear();if(!S.q)S.onlyM=false;render();if(H.length&&S.view==='tree')scrollTo(H[0])};
+$('q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();step(e.shiftKey?-1:1);$('q').focus()}if(e.key==='Escape'){$('q').value=S.q='';S.onlyM=false;render()}};
+$('vf').oninput=e=>{S.vf=e.target.value;rTime()};
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&e.target.type!=='checkbox')return;if($('dlg').open||S.page==='res'||e.metaKey||e.ctrlKey||e.altKey)return;
+ if(e.key==='/'){e.preventDefault();return $('q').focus()}if(e.key==='['&&S.vi)return goV(S.vi-1);if(e.key===']'&&S.vi<last())return goV(S.vi+1);
+ if(e.target.id!=='tree')return;const i=R.findIndex(r=>r.id===S.sel),r=R[i],go=x=>{if(R[x]){S.sel=R[x].id;render();const t=$('tree'),y=x*30;if(y<t.scrollTop+32)t.scrollTop=Math.max(0,y-32);if(y>t.scrollTop+t.clientHeight-40)t.scrollTop=y-t.clientHeight+60}};
+ const opn=R[i+1]&&r&&R[i+1].d>r.d;const f={ArrowDown:()=>go(i+1),ArrowUp:()=>go(i-1),Home:()=>go(0),End:()=>go(R.length-1),ArrowRight:()=>r&&r.shape!=='leaf'&&(opn?go(i+1):toggle(r.id)),ArrowLeft:()=>r&&(opn?toggle(r.id):go(R.findIndex(x=>x.id===up(r.id).at(-1)))),Enter:()=>r&&r.shape!=='leaf'&&toggle(r.id),Escape:()=>{S.sel='$';render()},' ':()=>r?.shape==='leaf'&&r.v!==undefined&&!S.draft&&!r.id.includes('*')&&tick(r.id)}[e.key];if(f){e.preventDefault();f()}});
+let w=0;const ro=new ResizeObserver(()=>{const n=$('time').clientWidth;if(n&&Math.abs(n-w)>3){w=n;if(S.page==='entity')rTime()}});
+start(0);render();ro.observe($('time'));
+}
+</script>
+</body>
+</html>
