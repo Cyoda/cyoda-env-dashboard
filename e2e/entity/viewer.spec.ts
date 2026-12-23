@@ -225,6 +225,7 @@ test('an unknown entity says so plainly and leads back to Instances', async ({ p
   await expect(page.getByText('There is no entity with this id, or you may not see it.')).toBeVisible();
   // The other tabs are still there.
   await page.getByRole('tab', { name: 'Workflow' }).click();
+  await expect(page.getByRole('tab', { name: 'Workflow' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: 'Data', exact: true }).click();
   await page.getByRole('tabpanel').getByRole('link', { name: 'Back to Instances' }).click();
   await expect(page).toHaveURL(`/instances?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
@@ -267,6 +268,17 @@ test('works by keyboard alone', async ({ page, cyoda, model }) => {
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('$.customer.address');
   await expect(copyPath).toBeFocused();
+
+  // Open alone is in the side panel too; the path leads back.
+  await tabTo(page, panel(page).getByRole('button', { name: 'Open alone' }));
+  await page.keyboard.press('Enter');
+  const shown = page.getByRole('navigation', { name: 'Part shown' });
+  await expect(shown).toContainText('address');
+  await expect(row(page, '$.customer.name')).toHaveCount(0);
+  await tabTo(page, shown.getByRole('button', { name: '$' }), true);
+  await page.keyboard.press('Enter');
+  await expect(shown).toHaveCount(0);
+  await expect(fields).toBeFocused();
 
   // Escape lets go of the field.
   await page.keyboard.press('Escape');
@@ -347,7 +359,7 @@ async function expectNoSideways(page: Page): Promise<void> {
   }
 }
 
-test('at 1100 px the data keeps 480 px beside the list and the side panel, and nothing scrolls sideways', async ({ page, cyoda, model }) => {
+test('at 1100 px the data keeps 480 px and its types beside the list and the side panel, and nothing scrolls sideways', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
   await cyoda.updateEntity(id, withNote('second'));
   await page.setViewportSize({ width: 1100, height: 800 });
@@ -359,6 +371,8 @@ test('at 1100 px the data keeps 480 px beside the list and the side panel, and n
   await expect(page.getByRole('button', { name: 'Menu', exact: true })).toHaveCount(0);
   await expect(page.locator('.saas-left-side-menu')).toBeVisible();
   expect((await page.locator('.entity-page__data').boundingBox())!.width).toBeGreaterThanOrEqual(480);
+  await expect(row(page, '$.note').getByTestId('types')).toBeVisible();
+  await expect(row(page, '$.note').getByTestId('types')).toHaveText('STRING');
   await expectNoSideways(page);
 });
 
