@@ -54,17 +54,7 @@ const LONG_MIN = -(2n ** 63n);
 const LONG_MAX = 2n ** 63n - 1n;
 const BIG_MIN = -(2n ** 127n);
 const BIG_MAX = 2n ** 127n - 1n;
-// BIG_DECIMAL takes |value| <= 2^127 / 10^18, that is |value| * 10^18 <= 2^127.
-const BIG_DECIMAL_LIMIT = 2n ** 127n;
-const DOUBLE_MAX_DIGITS = 17976931348623157n; // 1.7976931348623157e308, as 17 digits
-
-function inDoubleRange(d: Decimal): boolean {
-  if (d.digits === 0n) return true;
-  const top = d.length + d.exponent - 1; // power of ten of the first digit
-  if (top > 308) return false;
-  if (top < 308) return true;
-  return d.digits * pow10(17 - d.length) <= DOUBLE_MAX_DIGITS;
-}
+// BIG_DECIMAL takes -2^127 / 10^18 up to (2^127 - 1) / 10^18, as cyoda-go does: value * 10^18 within these limits.
 
 const NUMBER_TYPES: Record<string, { test: (d: Decimal) => boolean; problem: string }> = {
   INTEGER: {
@@ -81,12 +71,12 @@ const NUMBER_TYPES: Record<string, { test: (d: Decimal) => boolean; problem: str
   },
   UNBOUND_INTEGER: { test: isWhole, problem: 'UNBOUND_INTEGER takes whole numbers of any size.' },
   DOUBLE: {
-    test: (d) => d.length <= 15 && (d.exponent >= 0 || -d.exponent <= 292) && inDoubleRange(d),
-    problem: 'DOUBLE takes numbers of at most 15 significant digits, up to 1.7976931348623157e308.',
+    test: (d) => d.length <= 15 && (d.exponent >= 0 || -d.exponent <= 292) && (d.digits === 0n || d.length + d.exponent - 1 <= 292),
+    problem: 'DOUBLE takes numbers of at most 15 significant digits, up to 9.99999999999999e292.',
   },
   BIG_DECIMAL: {
-    test: (d) => withinMagnitude(d, 18, BIG_DECIMAL_LIMIT),
-    problem: 'BIG_DECIMAL takes numbers up to 170141183460469231731.687303715884105728 in size.',
+    test: (d) => withinMagnitude(d, 18, d.negative ? 2n ** 127n : 2n ** 127n - 1n),
+    problem: 'BIG_DECIMAL takes numbers from -170141183460469231731.687303715884105728 to 170141183460469231731.687303715884105727.',
   },
   UNBOUND_DECIMAL: { test: () => true, problem: 'UNBOUND_DECIMAL takes any number.' },
 };

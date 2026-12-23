@@ -48,17 +48,21 @@ describe('checkInput numbers', () => {
     expect(problem('1.5', 'UNBOUND_INTEGER')).toBe('UNBOUND_INTEGER takes whole numbers of any size.');
   });
   it('DOUBLE', () => {
-    for (const t of ['1.5', '1000', '123456789012345', '1e3', '-0.25', '1e308', '1e-292']) expect(fits(t, 'DOUBLE'), t).toBe(true);
-    for (const t of ['9007199254740993', '1e-400', '1e309', '1.7976931348623157e308', '1234567890123456', '1e-293']) {
+    for (const t of ['1.5', '1000', '123456789012345', '1e3', '-0.25', '9.99999999999999e292', '1e292', '1e-292']) expect(fits(t, 'DOUBLE'), t).toBe(true);
+    for (const t of ['9007199254740993', '1e-400', '1e309', '1e293', '1e308', '-1e293', '1.7976931348623157e308', '1234567890123456', '1e-293']) {
       expect(fits(t, 'DOUBLE'), t).toBe(false);
     }
-    expect(fits('1.79769313486231e308', 'DOUBLE')).toBe(true);
+    expect(fits('1.79769313486231e308', 'DOUBLE')).toBe(false);
     expect(fits('1.8e308', 'DOUBLE')).toBe(false);
-    expect(problem('abc', 'DOUBLE')).toBe('DOUBLE takes numbers of at most 15 significant digits, up to 1.7976931348623157e308.');
+    expect(problem('abc', 'DOUBLE')).toBe('DOUBLE takes numbers of at most 15 significant digits, up to 9.99999999999999e292.');
   });
   it('BIG_DECIMAL', () => {
-    expect(fits('170141183460469231731.687303715884105728', 'BIG_DECIMAL')).toBe(true);
-    expect(fits('170141183460469231731.687303715884105729', 'BIG_DECIMAL')).toBe(false);
+    expect(fits('170141183460469231731.687303715884105727', 'BIG_DECIMAL')).toBe(true);
+    expect(fits('170141183460469231731.687303715884105728', 'BIG_DECIMAL')).toBe(false);
+    expect(fits('-170141183460469231731.687303715884105729', 'BIG_DECIMAL')).toBe(false);
+    expect(problem('1e30', 'BIG_DECIMAL')).toBe(
+      'BIG_DECIMAL takes numbers from -170141183460469231731.687303715884105728 to 170141183460469231731.687303715884105727.',
+    );
     expect(fits('-170141183460469231731.687303715884105728', 'BIG_DECIMAL')).toBe(true);
     expect(fits('170141183460469231732', 'BIG_DECIMAL')).toBe(false);
     expect(fits('1e30', 'BIG_DECIMAL')).toBe(false);
