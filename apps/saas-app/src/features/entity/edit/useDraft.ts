@@ -1,0 +1,230 @@
+import { useCallback, useMemo, useState } from 'react';
+import { changesOf, compare, type Change, type DiffNode } from '../lib/compare';
+import { kindOf, showValue, type Json } from '../lib/json';
+import { emptyOf, removeAt, setAt } from '../lib/draft';
+import { choices, type Model } from '../lib/model';
+import { getAt, isInside, type Path } from '../lib/path';
+import type { Row } from '../lib/rows';
+import { checkInput, typeOf } from '../lib/typeCheck';
+
+/** What the tree and the side panel change through. Each call takes the row as last drawn. */
+export interface TreeEditor {
+  inputOf(row: Row): { text: string; type: string; problem?: string };
+  setText(row: Row, text: string): void;
+  setType(row: Row, type: string): void;
+  setNull(row: Row): void;
+  remove(row: Row): void;
+  undo(row: Row): void;
+}
+
+export interface Draft {
+  editing: boolean;
+  start(): void;
+  discard(): void;
+  /** The draft while editing, else the loaded data. */
+  data: Json;
+  changes: Change[];
+  /** The problem of each input that was not taken over, by row id. */
+  problems: ReadonlyMap<string, string>;
+  tree: TreeEditor;
+  /** From the JSON editor, or a rebase. Drops every input not taken over. */
+  replace(data: Json): void;
+  /** The version the edit started from; it stays while a newer one arrives. */
+  loaded: Json | undefined;
+  /** `compare(loaded, data)` while editing. */
+  diff?: DiffNode;
+}
+
+/** What was typed in one row, kept as typed. */
+interface Input {
+  path: Path;
+  text: string;
+  type: string;
+  problem?: string;
+}
+
+interface State {
+  base: Json;
+  draft: Json;
+  inputs: ReadonlyMap<string, Input>;
+}
+
+const NO_INPUTS: ReadonlyMap<string, Input> = new Map();
+const NO_PROBLEMS: ReadonlyMap<string, string> = new Map();
+const NO_CHANGES: Change[] = [];
+
+const isContainer = (type: string) => type === 'OBJECT' || type === 'ARRAY';
+
+/** The inputs without those at or below a path. */
+function dropAt(inputs: ReadonlyMap<string, Input>, path: Path): ReadonlyMap<string, Input> {
+  let out: Map<string, Input> | undefined;
+  for (const [id, input] of inputs) {
+    if (input.path.length >= path.length && isInside(input.path, path)) {
+      out ??= new Map(inputs);
+      out.delete(id);
+    }
+  }
+  return out ?? inputs;
+}
+
+function withInput(inputs: ReadonlyMap<string, Input>, id: string, input: Input): ReadonlyMap<string, Input> {
+  const out = new Map(inputs);
+  out.set(id, input);
+  return out;
+}
+
+/** The input of a row nothing was typed in: its value as text, and the type the value has. */
+function inputIn(state: State | undefined, row: Row): { text: string; type: string; problem?: string } {
+  const typed = state?.inputs.get(row.id);
+  if (typed) return typed.problem === undefined ? { text: typed.text, type: typed.type } : { text: typed.text, type: typed.type, problem: typed.problem };
+  const value = row.value;
+  const declared = row.node ? choices(row.node) : [];
+  const kind = value === undefined ? undefined : kindOf(value);
+  let type = value !== undefined && row.node ? typeOf(value, row.node) : undefined;
+  if (type === undefined) {
+    if (kind === 'object') type = 'OBJECT';
+    else if (kind === 'list') type = 'ARRAY';
+    else type = declared.find((t) => t !== 'NULL') ?? declared[0] ?? 'STRING';
+  }
+  let text = '';
+  if (kind === 'string') text = value as string;
+  else if (kind === 'number' || kind === 'boolean') text = showValue(value!);
+  return { text, type };
+}
+
+/** Removes the objects above a path that the edit made and that are empty now. */
+function prune(base: Json, draft: Json, path: Path): Json {
+  let out = draft;
+  for (let up = path.length - 1; up > 0; up--) {
+    const parent = path.slice(0, up);
+    if (typeof parent[parent.length - 1] !== 'string' || getAt(base, parent) !== undefined) break;
+    const now = getAt(out, parent);
+    if (kindOf(now as Json) !== 'object' || Object.keys(now as object).length > 0) break;
+    out = removeAt(out, parent);
+  }
+  return out;
+}
+
+const lastIsField = (path: Path) => path.length > 0 && typeof path[path.length - 1] === 'string';
+const forEveryElement = (row: Row) => row.path.includes('*');
+
+/** What can be done with a row while editing. */
+export function editsOf(row: Row, editor: TreeEditor): { value: boolean; setNull: boolean; remove: boolean; undo: boolean } {
+  if (row.change === 'removed') {
+    // A removed list element comes back in the JSON editor only.
+    return { value: false, setNull: false, remove: false, undo: lastIsField(row.path) };
+  }
+  if (forEveryElement(row)) return { value: false, setNull: false, remove: false, undo: false };
+  const kinds = row.node ? choices(row.node) : [];
+  const simple = row.shape === 'leaf';
+  const field = lastIsField(row.path);
+  const problem = editor.inputOf(row).problem !== undefined;
+  return {
+    value: kinds.length > 1 || (simple && kinds.length === 1),
+    setNull: simple && field && row.value !== null,
+    remove: field && row.set,
+    undo: problem || row.change === 'changed' || (row.change === 'added' && field),
+  };
+}
+
+/**
+ * The draft of an edit of the loaded data. Typed text is checked against the
+ * type chosen for its row: a valid value goes into the data at once, an
+ * invalid one stays in its row with its problem, and the data keeps the last
+ * valid value. Editing starts only with a model.
+ */
+export function useDraft(loaded: Json | undefined, model: Model | undefined): Draft {
+  const [state, setState] = useState<State>();
+
+  const start = useCallback(() => {
+    if (loaded === undefined || model === undefined) return;
+    setState({ base: loaded, draft: loaded, inputs: NO_INPUTS });
+  }, [loaded, model]);
+  const discard = useCallback(() => setState(undefined), []);
+  const replace = useCallback(
+    (data: Json) => setState((s) => (s ? { base: s.base, draft: data, inputs: NO_INPUTS } : s)),
+    [],
+  );
+
+  const edit = useCallback((change: (s: State) => State) => setState((s) => (s ? change(s) : s)), []);
+
+  const actions = useMemo(
+    () => ({
+      setText(row: Row, text: string) {
+        edit((s) => {
+          const { type } = inputIn(s, row);
+          if (isContainer(type) || type === 'NULL') return s;
+          const checked = checkInput(text, type);
+          const problem = 'problem' in checked ? checked.problem : undefined;
+          const inputs = withInput(s.inputs, row.id, { path: row.path, text, type, problem });
+          return 'value' in checked ? { ...s, draft: setAt(s.draft, row.path, checked.value), inputs } : { ...s, inputs };
+        });
+      },
+      setType(row: Row, type: string) {
+        edit((s) => {
+          if (isContainer(type)) return { ...s, draft: setAt(s.draft, row.path, emptyOf(type)), inputs: dropAt(s.inputs, row.path) };
+          if (type === 'NULL') return { ...s, draft: setAt(s.draft, row.path, null), inputs: dropAt(s.inputs, row.path) };
+          const now = inputIn(s, row);
+          const text = isContainer(now.type) ? '' : now.text;
+          const checked = checkInput(text, type);
+          const problem = 'problem' in checked ? checked.problem : undefined;
+          const inputs = withInput(dropAt(s.inputs, row.path), row.id, { path: row.path, text, type, problem });
+          return 'value' in checked ? { ...s, draft: setAt(s.draft, row.path, checked.value), inputs } : { ...s, inputs };
+        });
+      },
+      setNull(row: Row) {
+        edit((s) => ({ ...s, draft: setAt(s.draft, row.path, null), inputs: dropAt(s.inputs, row.path) }));
+      },
+      remove(row: Row) {
+        edit((s) => ({
+          ...s,
+          draft: prune(s.base, removeAt(s.draft, row.path), row.path),
+          inputs: dropAt(s.inputs, row.path),
+        }));
+      },
+      undo(row: Row) {
+        edit((s) => {
+          const inputs = dropAt(s.inputs, row.path);
+          let draft = s.draft;
+          if (row.change === 'changed') {
+            const before = row.other !== undefined ? row.other : getAt(s.base, row.path);
+            if (before !== undefined) draft = setAt(draft, row.path, before);
+          } else if (row.change === 'added' && lastIsField(row.path)) {
+            draft = prune(s.base, removeAt(draft, row.path), row.path);
+          } else if (row.change === 'removed' && lastIsField(row.path) && row.value !== undefined) {
+            draft = setAt(draft, row.path, row.value);
+          }
+          return { ...s, draft, inputs };
+        });
+      },
+    }),
+    [edit],
+  );
+
+  const tree = useMemo<TreeEditor>(() => ({ ...actions, inputOf: (row: Row) => inputIn(state, row) }), [actions, state]);
+
+  const base = state?.base;
+  const draft = state?.draft;
+  const diff = useMemo(() => (base !== undefined && draft !== undefined ? compare(base, draft) : undefined), [base, draft]);
+  const changes = useMemo(() => (diff ? changesOf(diff) : NO_CHANGES), [diff]);
+  const inputs = state?.inputs;
+  const problems = useMemo(() => {
+    if (!inputs || inputs.size === 0) return NO_PROBLEMS;
+    const out = new Map<string, string>();
+    for (const [id, input] of inputs) if (input.problem !== undefined) out.set(id, input.problem);
+    return out.size === 0 ? NO_PROBLEMS : out;
+  }, [inputs]);
+
+  return {
+    editing: state !== undefined,
+    start,
+    discard,
+    data: state ? state.draft : (loaded ?? null),
+    changes,
+    problems,
+    tree,
+    replace,
+    loaded: state ? state.base : loaded,
+    diff,
+  };
+}

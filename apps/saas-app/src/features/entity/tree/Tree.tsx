@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import { theme } from 'antd';
-import { useValueColours } from '../../../components/themeMode';
+import { useDarkTheme, useValueColours } from '../../../components/themeMode';
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
+import { editsOf, type TreeEditor } from '../edit/useDraft';
 import { ancestorIds, type Row } from '../lib/rows';
 import { isEachElement, nameWidth, ROW_HEIGHT } from './layout';
 import { RowView } from './Row';
+import { EDIT_CONTROLS } from './ValueEditor';
 import './tree.css';
 
 export interface TreeProps {
@@ -22,6 +24,10 @@ export interface TreeProps {
   onOpenAlone(row: Row): void;
   /** Search text: marked in names and values. */
   query?: string;
+  /** While editing: the values have inputs, and Tab goes from one to the next. */
+  editor?: TreeEditor;
+  /** Selects the row and puts the focus in its input, or on the tree when it has none. A new object asks again. */
+  focusRequest?: { id: string };
 }
 
 const NARROWEST = 120;
@@ -33,10 +39,13 @@ const STEP = 24;
  * The fields of an entity as a tree with three columns: name, value, types.
  * Focus stays on the tree, one Tab stop; the arrow keys move the active row,
  * which `aria-activedescendant` names. Only the rows in view are drawn.
+ * While editing, the inputs in the rows are Tab stops too, in the order of the rows.
  */
-export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, onCopy, onOpenAlone, query }: TreeProps) {
+export function Tree(props: TreeProps) {
+  const { rows, typed, selected, otherVersion, onSelect, onToggle, onCopy, onOpenAlone, query, editor, focusRequest } = props;
   const scrollRef = useRef<HTMLDivElement>(null);
   const domPrefix = useId();
+  const domId = (index: number) => `${domPrefix}-row-${index}`;
   const style = useTreeColours();
 
   const indexOf = useMemo(() => new Map(rows.map((row, i) => [row.id, i])), [rows]);
@@ -75,6 +84,32 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
   useEffect(() => {
     if (current >= 0) virtualizer.scrollToIndex(current, { align: 'auto' });
   }, [current, virtualizer]);
+
+  // The row whose input is to get the focus once it is drawn.
+  const pendingFocus = useRef<string>();
+  const [, askFocus] = useState(0);
+  const focusRow = useCallback(
+    (id: string) => {
+      pendingFocus.current = id;
+      // The selected row is always drawn: the next render has it.
+      onSelect(id, 'keyboard');
+      askFocus((n) => n + 1);
+    },
+    [onSelect],
+  );
+  useEffect(() => {
+    if (focusRequest) focusRow(focusRequest.id);
+  }, [focusRequest]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new request asks
+  useEffect(() => {
+    const id = pendingFocus.current;
+    if (id === undefined) return;
+    const index = indexOf.get(id);
+    const element = index === undefined ? null : document.getElementById(domId(index));
+    // Not drawn yet: the scroll that draws it renders again.
+    if (index !== undefined && !element) return;
+    pendingFocus.current = undefined;
+    (element?.querySelector<HTMLElement>(EDIT_CONTROLS) ?? scrollRef.current)?.focus();
+  });
 
   // The name column: computed from the depth until changed by drag, click or keys.
   const [dragged, setDragged] = useState<number>();
@@ -123,7 +158,30 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
     const row = rows[index];
     if (row) onSelect(row.id, 'keyboard');
   };
+  // Tab goes from input to input in the order of the rows, also to a row not drawn yet.
+  const onEditorTab = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    const element = target.closest<HTMLElement>('[role="treeitem"]');
+    if (!editor || !element || !target.closest('.entity-tree__editor')) return;
+    const controls = [...element.querySelectorAll<HTMLElement>(EDIT_CONTROLS)];
+    const at = controls.indexOf(target);
+    if (at < 0 || (event.shiftKey ? at > 0 : at < controls.length - 1)) return;
+    const from = indexOf.get(element.dataset.id ?? '');
+    if (from === undefined) return;
+    const direction = event.shiftKey ? -1 : 1;
+    for (let i = from + direction; i >= 0 && i < rows.length; i += direction) {
+      if (!editsOf(rows[i], editor).value) continue;
+      event.preventDefault();
+      focusRow(rows[i].id);
+      return;
+    }
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      onEditorTab(event);
+      return;
+    }
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
     const row = current >= 0 ? rows[current] : undefined;
     const container = row !== undefined && row.shape !== 'leaf' && !row.empty;
@@ -175,7 +233,6 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
     scrollRef.current?.focus({ preventScroll: true });
   };
 
-  const domId = (index: number) => `${domPrefix}-row-${index}`;
   const label = otherVersion ?? 'the other version';
 
   return (
@@ -254,6 +311,7 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
                   onToggle={onToggle}
                   onCopy={onCopy}
                   onOpenAlone={onOpenAlone}
+                  editor={editor}
                 />
               );
             })}
@@ -268,6 +326,7 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
 function useTreeColours(): Record<string, string> {
   const { token } = theme.useToken();
   const values = useValueColours();
+  const dark = useDarkTheme();
   return {
     '--entity-tree-bg': `var(--refine-bg-elevated, ${token.colorBgContainer})`,
     '--entity-tree-text': token.colorText,
@@ -289,5 +348,7 @@ function useTreeColours(): Record<string, string> {
     // The 3rd shade is light in the light theme and dark in the dark one: the text keeps its colour.
     '--entity-tree-mark': token.yellow3,
     '--entity-tree-mark-line': token.colorWarningBorder,
+    // As the value colours: the 7th shade on light rows, the 9th on dark ones.
+    '--entity-tree-problem': dark ? token.red9 : token.red7,
   };
 }

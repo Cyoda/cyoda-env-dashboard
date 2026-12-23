@@ -320,6 +320,36 @@
   }
 }
 
+/* While editing: the value's editor fills the value column; the focus ring keeps 2 px of room. */
+.entity-tree__editor {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 2px;
+}
+
+.entity-tree__editor .entity-tree__input {
+  flex: 1 1 auto;
+  min-width: 6ch;
+  font: 13px var(--entity-tree-mono);
+}
+
+.entity-tree__editor .entity-tree__type {
+  flex: none;
+}
+
+.entity-tree__value .entity-tree__undo {
+  flex: none;
+  height: 22px;
+  padding: 0 4px;
+}
+
+.entity-tree__problem {
+  color: var(--entity-tree-problem);
+}
+
 /* Search matches in names and values. */
 .entity-tree mark {
   padding: 0;

@@ -1,11 +1,13 @@
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { App, Button, theme, Typography, type InputRef } from 'antd';
 import { Link } from 'react-router-dom';
+import { keepsNumbers } from '../../api/exactJson';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
+import { editsOf, useDraft } from './edit/useDraft';
 import { compare } from './lib/compare';
 import { formatJson, kindOf, type Json } from './lib/json';
 import { inDialog, inHiddenTab, inTextField } from './lib/keys';
-import { formatPath, getAt, parsePath, type Path } from './lib/path';
+import { formatPath, getAt, isInside, parsePath, type Path } from './lib/path';
 import { ancestorIds, changedRows, copyText, hasFieldHistory, visibleRows, type Row } from './lib/rows';
 import { findInEntity, parentsOf, type Found } from './lib/search';
 import { markOf, type Mark } from './lib/versions';
@@ -13,7 +15,7 @@ import { SidePanel } from './side/SidePanel';
 import { Timeline, type TimelineLayout } from './timeline/Timeline';
 import { Tree } from './tree/Tree';
 import { CompareWith } from './CompareWith';
-import { Header } from './Header';
+import { EditActions, Header, type EditActionsProps } from './Header';
 import { Notice } from './Notice';
 import { PathBack, SearchLine, Toolbar } from './Toolbar';
 import { isNotFound, statusOf, useEntity, useVersion, useVersionData } from './useEntity';
@@ -23,6 +25,11 @@ import './EntityPage.css';
 const CodeView = lazy(() => import('../../components/CodeView').then((m) => ({ default: m.CodeView })));
 
 const NO_MODEL = 'The model of this entity could not be loaded, so the fields it does not have are unknown.';
+const EDIT_DELETED = 'A deleted entity cannot be changed.';
+const EDIT_EARLIER = 'Editing works on the latest version.';
+const EDIT_NUMBERS = 'This browser cannot keep every digit of a number, so editing is off.';
+const EDIT_NO_MODEL = 'Without the model, values cannot be checked, so editing is off.';
+const FINISH_FIRST = 'Finish or cancel the edit first.';
 const NONE: ReadonlySet<string> = new Set();
 const NOTHING: Found = { here: [], outside: 0, unset: 0 };
 
@@ -58,7 +65,7 @@ function instancesLink(ref: ModelRef | undefined): string {
  * version, the field, the view and the part open alone; never a value.
  */
 export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const { token } = theme.useToken();
   const [view, setView] = useViewState();
   const entity = useEntity(entityId, modelRef);
@@ -81,10 +88,29 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   const envelope = wanted ?? (loadingVersion ? held : undefined);
   const shownTx = envelope?.meta?.transactionId;
   const earlier = shownTx !== undefined && latestTx !== undefined && shownTx !== latestTx;
-  const data = useMemo<Json | undefined>(() => (envelope ? ((envelope.data ?? {}) as Json) : undefined), [envelope]);
+  const viewed = useMemo<Json | undefined>(() => (envelope ? ((envelope.data ?? {}) as Json) : undefined), [envelope]);
 
   const model = entity.model.data;
   const modelFailed = entity.model.isError || (latest.isSuccess && entity.ref === undefined);
+
+  // Editing works on the latest version; the draft keeps the one it started from.
+  const latestData = useMemo<Json | undefined>(
+    () => (latest.data ? ((latest.data.data ?? {}) as Json) : undefined),
+    [latest.data],
+  );
+  const draft = useDraft(latestData, model);
+  const editing = draft.editing;
+  // What the page shows: the draft while editing.
+  const data = editing ? draft.data : viewed;
+  let editOff: EditActionsProps['editOff'];
+  if (deleted !== undefined) editOff = { reason: EDIT_DELETED };
+  else if (earlier || loadingVersion) editOff = { reason: EDIT_EARLIER };
+  else if (!keepsNumbers()) editOff = { reason: EDIT_NUMBERS };
+  else if (model === undefined) editOff = modelFailed ? { reason: EDIT_NO_MODEL } : {};
+  else if (latestData === undefined) editOff = {};
+  const [reviewing, setReviewing] = useState(false);
+  // The row whose input gets the focus.
+  const [focusRequest, setFocusRequest] = useState<{ id: string }>();
   const [unsetWanted, setUnsetWanted] = useState(false);
   const showUnset = unsetWanted && model !== undefined;
 
@@ -120,7 +146,8 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     if (view.compareWith === undefined || !listKnown) return;
     if (withVersion === undefined || view.compareWith === shownTx) setView({ compareWith: undefined }, 'replace');
   }, [view.compareWith, listKnown, withVersion, shownTx, setView]);
-  const comparing = withVersion !== undefined && shownTx !== undefined && withVersion.transactionId !== shownTx;
+  // An edit is compared with the version it started from, not with another.
+  const comparing = !editing && withVersion !== undefined && shownTx !== undefined && withVersion.transactionId !== shownTx;
   const otherTx = comparing ? withVersion.transactionId : undefined;
   const otherQuery = useVersion(entityId, otherTx !== latestTx ? otherTx : undefined);
   const otherEnvelope = otherTx === undefined ? undefined : otherTx === latestTx ? latest.data : otherQuery.data;
@@ -200,7 +227,8 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     return [undefined, undefined];
   }, [matchesOnly, changesOnly]);
   const shownOpen = useMemo(() => (openFor ? withAll(open, parentsOf(openFor)) : open), [openFor, open]);
-  const treeDiff = tree ? diff : undefined;
+  const shownDiff = editing ? draft.diff : diff;
+  const treeDiff = tree ? shownDiff : undefined;
   const rows = useMemo(
     () =>
       data === undefined ? [] : visibleRows({ data, model, root, open: shownOpen, showUnset, only: onlyIds, diff: treeDiff }),
@@ -211,9 +239,9 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   // tells whether the field in the address exists.
   const places = useMemo(() => {
     if (view.field === undefined || data === undefined) return undefined;
-    const all = visibleRows({ data, model, root: [], open: NONE, openAll: true, showUnset: true, diff });
+    const all = visibleRows({ data, model, root: [], open: NONE, openAll: true, showUnset: true, diff: shownDiff });
     return new Map(all.map((r) => [r.id, r]));
-  }, [view.field, data, model, diff]);
+  }, [view.field, data, model, shownDiff]);
   // A row only the other version has exists once the comparison is there.
   const compareSettling =
     view.compareWith !== undefined && diff === undefined && compareState !== 'failed' && !entity.versionsFailed;
@@ -336,9 +364,16 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     [onSelect, setView],
   );
   // Choosing a version is a new place in the history; the latest one has no version in the address.
+  // While editing the draft stays: no other version is shown.
   const onOpenVersion = useCallback(
-    (transactionId: string) => setView({ version: transactionId === latestTx ? undefined : transactionId }),
-    [setView, latestTx],
+    (transactionId: string) => {
+      if (editing) {
+        void message.info(FINISH_FIRST);
+        return;
+      }
+      setView({ version: transactionId === latestTx ? undefined : transactionId });
+    },
+    [setView, latestTx, editing, message],
   );
   const onCopy = useCallback((row: Row, what: 'value' | 'path') => void copy(copyText(row, what)), [copy]);
   const onOpenAlone = useCallback((row: Row) => setView({ alone: formatPath(row.path) }), [setView]);
@@ -425,6 +460,64 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     if (path.length === 0) setFocusTo('data');
   };
 
+  const startEditing = () => {
+    if (editOff !== undefined) return;
+    draft.start();
+    setOnlyChanges(false);
+    if (view.compareWith !== undefined) setView({ compareWith: undefined }, 'replace');
+    // The focus goes to the input of the selected row, else to the first input.
+    const target =
+      rows.find((r) => r.id === selected && editsOf(r, draft.tree).value) ?? rows.find((r) => editsOf(r, draft.tree).value);
+    if (tree && target) setFocusRequest({ id: target.id });
+    else setFocusTo('data');
+  };
+  const endEditing = () => {
+    draft.discard();
+    setReviewing(false);
+    setFocusTo('data');
+  };
+  const cancelEditing = () => {
+    const lost = new Set(draft.changes.map((c) => formatPath(c.path)));
+    for (const id of draft.problems.keys()) lost.add(id);
+    if (lost.size === 0) {
+      endEditing();
+      return;
+    }
+    modal.confirm({
+      title: `Discard ${lost.size} ${lost.size === 1 ? 'change' : 'changes'}?`,
+      content: 'Nothing has been saved yet.',
+      okText: 'Discard',
+      cancelText: 'Keep editing',
+      onOk: endEditing,
+    });
+  };
+  // With problems, Review leads to the first one in the order of the rows; else it opens the review.
+  const review = () => {
+    if (draft.problems.size === 0) {
+      if (draft.changes.length > 0) setReviewing(true);
+      return;
+    }
+    if (data === undefined) return;
+    const all = visibleRows({ data, model, root: [], open: NONE, openAll: true, showUnset: true });
+    const first = all.find((r) => draft.problems.has(r.id));
+    if (!first) return;
+    if (!first.set) setUnsetWanted(true);
+    setOnly(false);
+    if (!isInside(first.path, root)) setView({ alone: undefined });
+    if (!tree) setView({ view: 'tree' }, 'replace');
+    setOpen((now) => withAll(now, ancestorIds(first.id)));
+    setFocusRequest({ id: first.id });
+  };
+  const editActions: EditActionsProps = {
+    editing,
+    editOff,
+    problems: draft.problems.size,
+    changes: draft.changes.length,
+    onEdit: startEditing,
+    onCancel: cancelEditing,
+    onReview: review,
+  };
+
   const jsonText = useMemo(() => (!tree && part !== undefined ? formatJson(part) : ''), [tree, part]);
 
   let body: React.ReactNode;
@@ -440,6 +533,8 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         onToggle={onToggle}
         onCopy={onCopy}
         onOpenAlone={onOpenAlone}
+        editor={editing ? draft.tree : undefined}
+        focusRequest={focusRequest}
       />
     ) : (
       <Suspense fallback={<Typography.Text className="entity-page__wait">Loading…</Typography.Text>}>
@@ -484,14 +579,23 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   } as CSSProperties;
 
   return (
-    <div className="entity-page" style={colours}>
-      {!embedded && (
+    // `data-reviewing` until the review is there (it comes with saving).
+    <div className="entity-page" style={colours} data-reviewing={reviewing || undefined}>
+      {embedded ? (
+        // The screen around has the model and the id: here only the header's actions.
+        <div className="entity-page__header">
+          <span className="entity-page__end">
+            <EditActions {...editActions} />
+          </span>
+        </div>
+      ) : (
         <Header
           entityId={entityId}
           modelRef={entity.ref}
           state={envelope?.meta?.state}
           deleted={deleted !== undefined}
           onCopyId={() => void copy(entityId)}
+          edit={editActions}
         />
       )}
       <Notice
@@ -541,8 +645,8 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         unsetReason={model === undefined && modelFailed ? NO_MODEL : undefined}
         onShowUnset={() => setUnsetWanted((on) => !on)}
         comparing={comparing}
-        compareOff={!comparing && defaultOther === undefined}
-        compareReason={comparing ? undefined : compareReason}
+        compareOff={editing || (!comparing && defaultOther === undefined)}
+        compareReason={editing ? FINISH_FIRST : comparing ? undefined : compareReason}
         onCompare={toggleCompare}
         onExpandAll={expandAll}
         onCollapseAll={() => setOpen(NONE)}
@@ -596,6 +700,8 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
             onOpenAlone={onOpenAlone}
             shown={panelShown}
             onShown={setPanelShown}
+            editor={editing ? draft.tree : undefined}
+            onEdited={(row) => setFocusRequest({ id: row.id })}
           />
         )}
       </div>

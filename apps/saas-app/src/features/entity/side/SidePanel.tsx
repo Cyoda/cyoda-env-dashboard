@@ -1,6 +1,7 @@
 import { useId, useMemo, useState, type CSSProperties } from 'react';
 import { Button, theme, Typography } from 'antd';
 import { useValueColours } from '../../../components/themeMode';
+import { editsOf, type TreeEditor } from '../edit/useDraft';
 import { formatJson, kindOf, showValue, type Json } from '../lib/json';
 import { typesLabel, uniqueKeysOf, type Model } from '../lib/model';
 import { formatPath, getAt, type Path } from '../lib/path';
@@ -28,6 +29,10 @@ export interface SidePanelProps {
   /** Whether the panel is shown; the page keeps it, so it holds while versions change. */
   shown: boolean;
   onShown(shown: boolean): void;
+  /** While editing: the row's actions on the draft. */
+  editor?: TreeEditor;
+  /** After one of them. */
+  onEdited?(row: Row): void;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -144,7 +149,8 @@ function Siblings({ row, at, data, onSelect }: { row: Row; at: number; data: Jso
 
 /** The whole entity, or the selected field with its history. Can be hidden. */
 export function SidePanel(props: SidePanelProps) {
-  const { row, data, model, versions, history, otherVersion, onSelect, onOpenVersion, onCopy, onOpenAlone, shown, onShown } = props;
+  const { row, data, model, versions, history, otherVersion, onSelect, onOpenVersion, onCopy, onOpenAlone, shown, onShown, editor, onEdited } =
+    props;
   const { token } = theme.useToken();
   const values = useValueColours();
   const bodyId = useId();
@@ -216,13 +222,21 @@ export function SidePanel(props: SidePanelProps) {
     const value = (row.set || removed) && row.value !== undefined ? row.value : undefined;
     const text = value === undefined ? undefined : row.shape === 'leaf' ? showValue(value) : formatJson(value);
     const other = otherVersion ?? 'the other version';
-    const name = removed ? `${String(row.name)} in ${other}` : row.id;
+    // While editing, a removed row is one this edit removed.
+    const name = removed ? (editor ? `${row.id} before your edit` : `${String(row.name)} in ${other}`) : row.id;
     const at = innermostList(row.path);
+    const edits = editor ? editsOf(row, editor) : undefined;
+    const edit = (run: (r: Row) => void) => () => {
+      run(row);
+      onEdited?.(row);
+    };
     body = (
       <>
         <h2>Field</h2>
         {removed ? (
-          <p className="entity-side__sub">{`This field is only in ${other}.`}</p>
+          <p className="entity-side__sub">
+            {editor ? 'You removed this field. Undo brings it back.' : `This field is only in ${other}.`}
+          </p>
         ) : (
           <p className="entity-side__path">{row.id}</p>
         )}
@@ -253,6 +267,21 @@ export function SidePanel(props: SidePanelProps) {
           {!removed && row.set && row.shape !== 'leaf' && !row.empty && (
             <Button size="small" onClick={() => onOpenAlone(row)}>
               Open alone
+            </Button>
+          )}
+          {edits?.setNull && (
+            <Button size="small" onClick={edit(editor!.setNull)}>
+              Set to null
+            </Button>
+          )}
+          {edits?.remove && (
+            <Button size="small" onClick={edit(editor!.remove)}>
+              Remove field
+            </Button>
+          )}
+          {edits?.undo && (
+            <Button size="small" onClick={edit(editor!.undo)}>
+              Undo
             </Button>
           )}
           <Button size="small" onClick={() => onSelect(undefined)}>

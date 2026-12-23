@@ -352,3 +352,50 @@ describe('Hiding the panel', () => {
     expect(screen.getByText(/values set/)).toBeInTheDocument();
   });
 });
+
+describe('SidePanel while editing', () => {
+  const editor = {
+    inputOf: vi.fn(() => ({ text: '', type: 'STRING' })),
+    setText: vi.fn(),
+    setType: vi.fn(),
+    setNull: vi.fn(),
+    remove: vi.fn(),
+    undo: vi.fn(),
+  };
+  const onEdited = vi.fn();
+  function editing(row: ReturnType<typeof rowOf>, data = parse(WHOLE)) {
+    return render(
+      <SidePanel row={row} data={data} model={MODEL} versions={VERSIONS} history={loader as Loader} editor={editor} onEdited={onEdited} {...actions} />,
+    );
+  }
+
+  it('has every action of the row: Set to null, Remove field and Undo', async () => {
+    const changed = { ...rowOf(parse(WHOLE), '$.k0'), change: 'changed' as const, other: 'u' };
+    editing(changed);
+    await userEvent.click(screen.getByRole('button', { name: 'Set to null' }));
+    expect(editor.setNull).toHaveBeenCalledWith(changed);
+    await userEvent.click(screen.getByRole('button', { name: 'Remove field' }));
+    expect(editor.remove).toHaveBeenCalledWith(changed);
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(editor.undo).toHaveBeenCalledWith(changed);
+    expect(onEdited).toHaveBeenCalledTimes(3);
+  });
+
+  it('offers the same actions as the row: none on a list element, Set to null on a field not set', () => {
+    const legs = parse(LEGS);
+    const element = editing(rowOf(legs, '$.legs[2]', LEGS_MODEL), legs);
+    for (const name of ['Set to null', 'Remove field', 'Undo']) expect(screen.queryByRole('button', { name })).toBeNull();
+    element.unmount();
+    editing(rowOf(parse(WHOLE), '$.x'));
+    expect(screen.getByRole('button', { name: 'Set to null' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove field' })).toBeNull();
+  });
+
+  it('says that a removed field is removed in this edit, not in another version', () => {
+    const removed = { ...rowOf(parse(WHOLE), '$.k0'), change: 'removed' as const };
+    editing(removed);
+    expect(screen.getByText('You removed this field. Undo brings it back.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Value of $.k0 before your edit' })).toHaveTextContent('"v"');
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+  });
+});

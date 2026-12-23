@@ -16,6 +16,11 @@ import { fakeLayout } from './tree/testLayout';
 const gateway = { load: vi.fn(), loadChanges: vi.fn(), loadAuditEvents: vi.fn() };
 vi.mock('../../api/instances', () => ({ getInstancesGateway: () => gateway }));
 const models = { loadSimpleView: vi.fn() };
+const browser = vi.hoisted(() => ({ keeps: true }));
+vi.mock('../../api/exactJson', async (orig) => ({
+  ...(await orig<typeof import('../../api/exactJson')>()),
+  keepsNumbers: () => browser.keeps,
+}));
 vi.mock('../../api/models', () => ({ loadSimpleView: (...a: unknown[]) => models.loadSimpleView(...a) }));
 
 import { EntityPage } from './EntityPage';
@@ -90,6 +95,7 @@ const loaded = () => screen.findByRole('treeitem', { name: /amount/ });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  browser.keeps = true;
   gateway.loadAuditEvents.mockResolvedValue({ items: [], hasNext: false });
   gateway.loadChanges.mockResolvedValue([change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
   gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
@@ -1198,5 +1204,127 @@ describe('EntityPage compare', () => {
     await loaded();
     expect(compareButton()).toHaveAttribute('aria-pressed', 'true');
     expect(said()).toHaveTextContent(/^3 changes$/);
+  });
+});
+
+describe('EntityPage editing', () => {
+  const editButton = () => screen.getByRole('button', { name: 'Edit' });
+  const box = (id: string) => screen.getByRole('textbox', { name: `Value of ${id}` });
+  const v = () => new URLSearchParams(seen.location!.search).get('v');
+
+  /** Edit is there, and off with its reason. */
+  async function editOff(reason: string) {
+    await waitFor(() => expect(editButton()).toHaveAccessibleDescription(reason));
+    expect(editButton()).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(editButton());
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  }
+
+  async function startEditing() {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
+    await user.click(editButton());
+    await screen.findByRole('button', { name: 'Cancel' });
+    return user;
+  }
+
+  it('is off on an earlier version', async () => {
+    renderPage(`${BASE}&v=a`);
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    await editOff('Editing works on the latest version.');
+  });
+
+  it('is off on a deleted entity', async () => {
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === undefined) throw notFound;
+      return envelope(o.transactionId, LATEST);
+    });
+    gateway.loadChanges.mockResolvedValue([
+      change('', 'DELETE', '2026-12-03T09:15:00Z', 'bob'), change('b', 'UPDATE', T2), change('a', 'CREATE', T1),
+    ]);
+    renderPage();
+    await loaded();
+    await editOff('A deleted entity cannot be changed.');
+  });
+
+  it('is off without the model', async () => {
+    models.loadSimpleView.mockRejectedValue(new Error('no model'));
+    renderPage();
+    await loaded();
+    await editOff('Without the model, values cannot be checked, so editing is off.');
+  });
+
+  it('is off in a browser that cannot keep every digit', async () => {
+    browser.keeps = false;
+    renderPage();
+    await loaded();
+    await editOff('This browser cannot keep every digit of a number, so editing is off.');
+  });
+
+  it('edits in the tree, the focus in the first input, versions and Compare off meanwhile', async () => {
+    const user = await startEditing();
+    await waitFor(() => expect(box('$.amount')).toHaveFocus());
+    expect(box('$.amount')).toHaveValue('12345678901234567890');
+    expect(screen.getByText('Editing the latest version')).toBeInTheDocument();
+    const compare = screen.getByRole('button', { name: 'Compare' });
+    expect(compare).toHaveAttribute('aria-disabled', 'true');
+    expect(compare).toHaveAccessibleDescription('Finish or cancel the edit first.');
+    await user.click(within(screen.getByRole('listbox', { name: 'Versions' })).getByRole('option', { name: /^Version 1,/ }));
+    expect(v()).toBeNull();
+    expect(box('$.amount')).toBeInTheDocument();
+  });
+
+  it('blocks the review while a value is not valid, and leads to it', async () => {
+    const user = await startEditing();
+    await user.clear(box('$.amount'));
+    await user.type(box('$.amount'), 'abc');
+    const fix = screen.getByRole('button', { name: 'Fix 1 value first' });
+    await user.click(search());
+    await user.click(fix);
+    await waitFor(() => expect(box('$.amount')).toHaveFocus());
+    await user.clear(box('$.amount'));
+    await user.type(box('$.amount'), '7');
+    const reviewButton = screen.getByRole('button', { name: 'Review changes' });
+    expect(reviewButton).not.toHaveAttribute('aria-disabled');
+    // The review itself comes with saving; the page knows it is asked for.
+    await user.click(reviewButton);
+    expect(document.querySelector('.entity-page')).toHaveAttribute('data-reviewing', 'true');
+  });
+
+  it('asks before Cancel throws changes away', async () => {
+    const user = await startEditing();
+    await user.type(box('$.note'), '!');
+    await user.type(box('$.secret'), '!');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Discard 2 changes?');
+    expect(dialog).toHaveTextContent('Nothing has been saved yet.');
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(box('$.note')).toHaveValue('via JFK!');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    await screen.findByRole('button', { name: 'Edit' });
+    expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"via JFK"');
+  });
+
+  it('ends without asking when nothing changed', async () => {
+    const user = await startEditing();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Value of $.note' })).toBeNull();
+  });
+
+  it('offers the row actions in the side panel while editing', async () => {
+    const user = await startEditing();
+    await user.click(within(item('$.note')!).getByTestId('name'));
+    const panel = screen.getByRole('complementary', { name: 'Selected field' });
+    await user.click(within(panel).getByRole('button', { name: 'Set to null' }));
+    expect(box('$.note')).toHaveAttribute('placeholder', 'null');
+    await user.click(within(panel).getByRole('button', { name: 'Undo' }));
+    expect(box('$.note')).toHaveValue('via JFK');
   });
 });
