@@ -84,6 +84,27 @@ const href = () => `${seen.location!.pathname}${seen.location!.search}${seen.loc
 
 const PERSON = 'person-1';
 
+/** True when the page asked the browser to ask before the tab is reloaded or closed. */
+const asksOnUnload = () => {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+/** A call answered 401: the app goes to the login page. */
+function sessionEnds() {
+  const original = window.location;
+  Object.defineProperty(window, 'location', {
+    value: { href: href(), pathname: seen.location!.pathname, search: seen.location!.search },
+    writable: true,
+  });
+  try {
+    redirectToLogin('expired');
+  } finally {
+    Object.defineProperty(window, 'location', { value: original, writable: true });
+  }
+}
+
 /** The page in a data router, as in the app, signed in as `person`. Every other address shows "somewhere else". */
 function renderPage(url = BASE, person = PERSON) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1326,6 +1347,9 @@ describe('EntityPage editing', () => {
     await user.click(search());
     await user.click(fix);
     await waitFor(() => expect(box('$.amount')).toHaveFocus());
+    // No review opens, and the problem is said.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^Fix 1 value first\. \$\.amount: /));
     await user.clear(box('$.amount'));
     await user.type(box('$.amount'), '7');
     const reviewButton = screen.getByRole('button', { name: 'Review changes' });
@@ -1351,12 +1375,68 @@ describe('EntityPage editing', () => {
     expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"via JFK"');
   });
 
+  it('says why Review changes is off before anything changed', async () => {
+    await startEditing();
+    const reviewButton = screen.getByRole('button', { name: 'Review changes' });
+    expect(reviewButton).toHaveAttribute('aria-disabled', 'true');
+    expect(reviewButton).toHaveAccessibleDescription('Nothing has changed.');
+  });
+
+  it('says the problem of a value when the focus leaves it, not while typing', async () => {
+    const user = await startEditing();
+    await user.clear(box('$.amount'));
+    await user.type(box('$.amount'), 'abc');
+    expect(screen.getByRole('alert')).toHaveTextContent('');
+    await user.tab();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^\$\.amount: /));
+  });
+
   it('ends without asking when nothing changed', async () => {
     const user = await startEditing();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Value of $.note' })).toBeNull();
+  });
+
+  it('counts the changes on the second line, steps through them, and keeps the row being typed in under Only changes', async () => {
+    const user = await startEditing();
+    const line = () => screen.getByRole('group', { name: 'Your changes' });
+    expect(line()).toHaveTextContent('No changes yet');
+    expect(within(line()).queryByRole('button', { name: 'Only changes' })).toBeNull();
+    await user.type(box('$.note'), '!');
+    await waitFor(() => expect(line()).toHaveTextContent('1 change'));
+    await user.type(box('$.secret'), '!');
+    await waitFor(() => expect(line()).toHaveTextContent('2 changes'));
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(line()).toHaveTextContent('1 of 2 changes');
+    expect(field()).toBe('$.note');
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(line()).toHaveTextContent('2 of 2 changes');
+    expect(field()).toBe('$.secret');
+    await user.click(within(line()).getByRole('button', { name: 'Only changes' }));
+    await waitFor(() => expect(item('$.amount')).toBeUndefined());
+    // Typed back to the value it had: no change, but the row being typed in stays.
+    const input = box('$.note');
+    await user.clear(input);
+    await user.type(input, 'via JFK');
+    await waitFor(() => expect(line()).toHaveTextContent('1 change'));
+    expect(box('$.note')).toBe(input);
+    expect(input).toHaveFocus();
+    // Not in the JSON view.
+    await user.click(screen.getByRole('radio', { name: 'JSON' }).closest('label')!);
+    await screen.findByRole('textbox', { name: 'JSON of the entity' });
+    expect(screen.queryByRole('group', { name: 'Your changes' })).toBeNull();
+  });
+
+  it('goes back to the tree when the address leads to the JSON view while a value has a problem', async () => {
+    const user = await startEditing();
+    await user.clear(box('$.amount'));
+    await user.type(box('$.amount'), 'abc');
+    act(() => seen.go!(`${BASE}&view=json`));
+    await waitFor(() => expect(new URLSearchParams(seen.location!.search).get('view')).toBeNull());
+    expect(box('$.amount')).toHaveValue('abc');
+    expect(screen.getByRole('button', { name: 'Fix 1 value first' })).toBeInTheDocument();
   });
 
   it('keeps the row being edited under Only matches when it stops matching', async () => {
@@ -1415,6 +1495,47 @@ describe('EntityPage editing as JSON', () => {
     expect(textOf()).toContain('"amount": 12345678901234567890');
     expect(search()).toBeDisabled();
     expect(search()).toHaveAttribute('placeholder', 'Search works in the tree while you edit');
+  });
+
+  it('says next to the search box why search is off when the box holds text', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.type(search(), 'JFK');
+    await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
+    await user.click(editButton());
+    await screen.findByRole('button', { name: 'Cancel' });
+    await user.click(jsonRadio().closest('label')!);
+    await screen.findByRole('textbox', { name: 'JSON of the entity' });
+    expect(search()).toBeDisabled();
+    expect(screen.getByText('Search works in the tree while you edit')).toBeVisible();
+  });
+
+  it('switches views while editing as JSON, keeping the edits of both', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
+    await user.click(editButton());
+    await user.type(await screen.findByRole('textbox', { name: 'Value of $.note' }), '!');
+    await user.click(jsonRadio().closest('label')!);
+    await screen.findByRole('textbox', { name: 'JSON of the entity' });
+    expect(textOf()).toContain('"note": "via JFK!"');
+    setText(textOf().replace('"secret": "private-note-value"', '"secret": "x"'));
+    await waitFor(() => expect(treeRadio()).not.toHaveAttribute('aria-disabled'));
+    await user.click(treeRadio().closest('label')!);
+    await loaded();
+    expect(screen.getByRole('textbox', { name: 'Value of $.note' })).toHaveValue('via JFK!');
+    expect(screen.getByRole('textbox', { name: 'Value of $.secret' })).toHaveValue('x');
+  });
+
+  it('takes valid text over when the address leads back to the tree', async () => {
+    await editAsJson();
+    setText(textOf().replace('"note": "via JFK"', '"note": "back"'));
+    act(() => seen.go!(BASE));
+    await loaded();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Value of $.note' })).toHaveValue('back');
   });
 
   it('keeps the JSON view read-only outside editing', async () => {
@@ -1505,6 +1626,8 @@ describe('EntityPage editing as JSON', () => {
     await user.type(input, 'abc');
     expect(jsonRadio()).toHaveAttribute('aria-disabled', 'true');
     expect(jsonRadio()).toHaveAccessibleDescription('Fix 1 value first');
+    // A mouse gets the reason as a title.
+    expect(screen.getByTitle('Fix 1 value first')).toBeInTheDocument();
     await user.click(jsonRadio().closest('label')!);
     expect(screen.queryByRole('textbox', { name: 'JSON of the entity' })).toBeNull();
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Value of $.amount' })).toHaveFocus());
@@ -1521,6 +1644,10 @@ describe('EntityPage editing as JSON', () => {
     await user.click(treeRadio().closest('label')!);
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Line 2: a is there twice in this object'));
     expect(jsonBox()).toHaveFocus();
+    // The same failure again is said again: the region is emptied first.
+    await user.click(treeRadio().closest('label')!);
+    expect(screen.getByRole('alert')).toHaveTextContent('');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Line 2: a is there twice in this object'));
   });
 
   it('moves the focus to the error when Review changes is pressed with invalid text', async () => {
@@ -1671,6 +1798,12 @@ describe('EntityPage review', () => {
     expect(redo).toHaveTextContent('$.legs[0].m');
     expect(redo).toHaveTextContent('"x!"');
     expect(screen.getByRole('button', { name: 'Review changes' })).not.toHaveAttribute('aria-disabled');
+    // Leaving with only a change to redo asks too.
+    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    const leave = await screen.findByRole('dialog');
+    expect(leave).toHaveTextContent('Discard 1 change?');
+    await user.click(within(leave).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.click(within(redo).getByRole('button', { name: '$.legs[0].m' }));
     expect(params().get('field')).toBe('$.legs[0].m');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -1697,22 +1830,138 @@ describe('EntityPage review', () => {
     await user.keyboard('{ArrowRight}');
     await waitFor(() => expect(box('$.customer.city')).toHaveValue('York'));
   });
+
+  const STALE = { isAxiosError: true, response: { status: 412, data: { properties: { errorCode: 'ENTITY_MODIFIED' } } } };
+
+  it('leaves nothing inert when the review cannot be shown', async () => {
+    await reviewNote();
+    const behind = document.querySelector('.entity-page')!.closest('body > *')!;
+    expect(behind).toHaveAttribute('inert');
+    models.loadSimpleView.mockRejectedValue(new Error('gone'));
+    await act(() => client.resetQueries({ queryKey: ['entity', 'model', 'shipment', 1] }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(behind).not.toHaveAttribute('inert');
+  });
+
+  it('keeps Save off while the newest version loads, so a choice made meanwhile is not lost', async () => {
+    gateway.save.mockRejectedValue(STALE);
+    const { user, dialog } = await reviewNote();
+    third(LATEST.replace('"city":"Leeds"', '"city":"York"'), 'bob');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await within(dialog).findByRole('button', { name: 'Review against version 3' });
+    const save = within(dialog).getByRole('button', { name: 'Save' });
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(save).toHaveAccessibleDescription('Review against version 3 first.');
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const before = gateway.load.getMockImplementation()!;
+    gateway.load.mockImplementation(async (id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === undefined) await gate;
+      return before(id, o);
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Review against version 3' }));
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    await user.click(save);
+    expect(gateway.save).toHaveBeenCalledTimes(1);
+    await act(async () => release());
+    await within(dialog).findByText('Your changes are on version 3 now. Check them before you save.');
+    // The focus goes to what the rebase says, not to the body.
+    await waitFor(() => expect(within(dialog).getByText('Your changes are on version 3 now. Check them before you save.').closest('[tabindex]')).toHaveFocus());
+    await within(dialog).findByText('The data fits the model.');
+    expect(within(dialog).getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('asks nothing and stays while a save is on its way when the address changes', async () => {
+    gateway.save.mockImplementation(() => new Promise(() => undefined));
+    const { user, dialog } = await reviewNote();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    act(() => seen.push!('/elsewhere'));
+    await waitFor(() => expect(seen.location!.pathname).toBe('/instances/e1'));
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.queryByText('Discard 1 change?')).toBeNull();
+  });
+
+  it('keeps a change that overlaps theirs reachable and counted when every change overlaps', async () => {
+    gateway.save.mockRejectedValue(STALE);
+    const { user, dialog } = await reviewNote();
+    third(LATEST.replace('"note":"via JFK"', '"note":"via AMS"'), 'bob');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Review against version 3' }));
+    await waitFor(() => expect(dialog).toHaveAccessibleName('Nothing to save yet'));
+    expect(within(dialog).getByRole('radio', { name: 'Theirs: "via AMS"' })).toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Mine is only in the choice: it counts as something to lose, and the choice can be reached again.
+    expect(unsavedWork()).toEqual([{ count: 1, json: false, of: 'shipment.1 e1' }]);
+    expect(screen.getByRole('button', { name: 'Review changes' })).not.toHaveAttribute('aria-disabled');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Discard 1 change?');
+  });
+
+  /** An edit given back after signing in, whose change of $.note overlapped theirs; `data` is what is in the draft. */
+  async function overlapped(data: string) {
+    const note = { kind: 'changed' as const, path: ['note'], before: 'via JFK', after: 'via JFK!' };
+    storeDraft({
+      entityId: 'e1', person: PERSON, base: parseExact(LATEST) as Json, transactionId: 'b', data: parseExact(data) as Json,
+      inputs: [], overlapping: [note], unplaced: [],
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Your unsaved changes are back.');
+    await screen.findByRole('button', { name: 'Cancel' });
+    return user;
+  }
+
+  it('asks before anything ends an edit whose only change overlapped theirs, and keeps it', async () => {
+    const user = await overlapped(LATEST);
+    expect(unsavedWork()).toEqual([{ count: 1, json: false, of: 'shipment.1 e1' }]);
+    expect(asksOnUnload()).toBe(true);
+    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    const ask = await screen.findByRole('dialog');
+    expect(ask).toHaveTextContent('Discard 1 change?');
+    await user.click(within(ask).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    const review = await screen.findByRole('dialog', { name: 'Nothing to save yet' });
+    expect(within(review).getByRole('radio', { name: 'Mine: "via JFK!"' })).toBeInTheDocument();
+    await user.click(within(review).getByRole('button', { name: 'Back to editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    // The session ends: the overlapping change is kept with the edit.
+    sessionEnds();
+    const kept = parseExact(sessionStorage.getItem(ENTITY_DRAFT_KEY)!) as { overlapping: { path: string[] }[] };
+    expect(kept.overlapping).toEqual([expect.objectContaining({ path: ['note'] })]);
+  });
+
+  it('counts the overlapping change with the others, once, whichever value is chosen', async () => {
+    const user = await overlapped(LATEST.replace(`"secret":"${SECRET}"`, '"secret":"x"'));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    let ask = await screen.findByRole('dialog');
+    expect(ask).toHaveTextContent('Discard 2 changes?');
+    await user.click(within(ask).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    const review = await screen.findByRole('dialog', { name: '1 change to save' });
+    await user.click(within(review).getByRole('radio', { name: 'Mine: "via JFK!"' }));
+    await waitFor(() => expect(review).toHaveAccessibleName('2 changes to save'));
+    await user.click(within(review).getByRole('button', { name: 'Back to editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    ask = await screen.findByRole('dialog');
+    expect(ask).toHaveTextContent('Discard 2 changes?');
+  });
 });
 
 describe('EntityPage leaving', () => {
   const editButton = () => screen.getByRole('button', { name: 'Edit' });
   const box = (id: string) => screen.getByRole('textbox', { name: `Value of ${id}` });
   const stored = () => sessionStorage.getItem(ENTITY_DRAFT_KEY);
-  const BACK = 'Your changes from before signing in are back.';
+  const BACK = 'Your unsaved changes are back.';
   const T3 = '2026-12-03T08:00:00Z';
   const stale = { isAxiosError: true, response: { status: 412, data: { properties: { errorCode: 'ENTITY_MODIFIED' } } } };
 
-  /** True when the page asked the browser to ask before the tab is reloaded or closed. */
-  const asksOnUnload = () => {
-    const event = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(event);
-    return event.defaultPrevented;
-  };
 
   async function edit(person = PERSON) {
     const user = userEvent.setup();
@@ -1722,20 +1971,6 @@ describe('EntityPage leaving', () => {
     await user.click(editButton());
     await screen.findByRole('button', { name: 'Cancel' });
     return { user, page };
-  }
-
-  /** A call answered 401: the app goes to the login page. */
-  function sessionEnds() {
-    const original = window.location;
-    Object.defineProperty(window, 'location', {
-      value: { href: href(), pathname: seen.location!.pathname, search: seen.location!.search },
-      writable: true,
-    });
-    try {
-      redirectToLogin('expired');
-    } finally {
-      Object.defineProperty(window, 'location', { value: original, writable: true });
-    }
   }
 
   /** Edits two fields, one of them invalid, then the session ends and the page is gone. */
@@ -1784,6 +2019,26 @@ describe('EntityPage leaving', () => {
     expect(await screen.findByText('somewhere else')).toBeInTheDocument();
     expect(seen.location!.pathname).toBe('/instances/e1/workflow');
     expect(stored()).toBeNull();
+  });
+
+  it('asks before leaving with only a value that has a problem', async () => {
+    const { user } = await edit();
+    await user.clear(box('$.amount'));
+    await user.type(box('$.amount'), 'abc');
+    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Discard 1 change?');
+  });
+
+  it('asks before leaving with only JSON text', async () => {
+    const { user } = await edit();
+    await user.click(screen.getByRole('radio', { name: 'JSON' }).closest('label')!);
+    const json = await screen.findByRole('textbox', { name: 'JSON of the entity' });
+    const view = EditorView.findFromDOM(json.closest('.cm-editor') as HTMLElement)!;
+    act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '{"amount": ' } }));
+    await screen.findByText(/^Line 1:/);
+    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Discard your changes?');
   });
 
   it('asks before Back leads to another version, and ends the edit when told to discard', async () => {
@@ -1848,6 +2103,9 @@ describe('EntityPage leaving', () => {
     expect(await screen.findByText(BACK)).toBeInTheDocument();
     await waitFor(() => expect(box('$.note')).toHaveValue('via JFK!'));
     expect(box('$.amount')).toHaveValue('abc');
+    // The edit goes on on version 2: the header does not claim the latest.
+    await waitFor(() => expect(screen.getByText('Editing version 2; a newer version exists.')).toBeInTheDocument());
+    expect(screen.queryByText('Editing the latest version')).toBeNull();
     expect(screen.getByRole('button', { name: 'Fix 1 value first' })).toBeInTheDocument();
     expect(stored()).toBeNull();
 
@@ -1902,12 +2160,16 @@ describe('EntityPage leaving', () => {
     const user = userEvent.setup();
     const page = renderPage();
     await screen.findByText(BACK);
+    // Kept again meanwhile, as a session end does: Cancel deletes it.
+    storeDraft({ entityId: 'e1', person: PERSON, base: {}, data: { note: 'kept' }, inputs: [], overlapping: [], unplaced: [] });
+    expect(stored()).not.toBeNull();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Discard 2 changes?');
     await user.click(within(dialog).getByRole('button', { name: 'Discard' }));
     await screen.findByRole('button', { name: 'Edit' });
     expect(screen.queryByText(BACK)).toBeNull();
+    expect(stored()).toBeNull();
     page.unmount();
     expect(stored()).toBeNull();
   });
@@ -1920,12 +2182,16 @@ describe('EntityPage leaving', () => {
     gateway.save.mockResolvedValue({ transactionId: 'c' });
     const again = renderPage();
     await screen.findByText(BACK);
+    // Kept again meanwhile, as a session end does: saving deletes it.
+    storeDraft({ entityId: 'e1', person: PERSON, base: {}, data: { note: 'kept' }, inputs: [], overlapping: [], unplaced: [] });
+    expect(stored()).not.toBeNull();
     await user.click(screen.getByRole('button', { name: 'Review changes' }));
     const dialog = await screen.findByRole('dialog', { name: '1 change to save' });
     await within(dialog).findByText('The data fits the model.');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await screen.findByRole('button', { name: 'Edit' });
+    expect(stored()).toBeNull();
     again.unmount();
     expect(stored()).toBeNull();
   });
@@ -1950,6 +2216,22 @@ describe('EntityPage workflow', () => {
     renderPage(`${BASE}&v=a`);
     await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
     await transitionsOff('Transitions work on the latest version.');
+  });
+
+  it('keeps Workflow off on a deleted entity, with the reason', async () => {
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === undefined) throw notFound;
+      return envelope(o.transactionId, LATEST);
+    });
+    gateway.loadChanges.mockResolvedValue([
+      change('', 'DELETE', '2026-12-03T09:15:00Z', 'bob'), change('b', 'UPDATE', T2), change('a', 'CREATE', T1),
+    ]);
+    renderPage();
+    await loaded();
+    const workflow = await screen.findByRole('button', { name: 'Workflow' });
+    await waitFor(() => expect(workflow).toHaveAccessibleDescription('A deleted entity is in no workflow.'));
+    expect(workflow).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('link', { name: 'Workflow' })).toBeNull();
   });
 
   it('keeps Transitions off on a deleted entity', async () => {

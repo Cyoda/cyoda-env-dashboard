@@ -50,18 +50,26 @@ interface QuestionProps {
 function Question({ entityId, modelRef, name, loaded, workflows, onClose, onFired, onLoaded }: QuestionProps) {
   const client = useQueryClient();
   const save = useSave(entityId, modelRef);
-  const { live, outcome, setOutcome, checked, latestFailed, clear, check, loadLatest, unknownUnchecked, behind } = useOutcome(entityId);
+  const { live, outcome, setOutcome, checked, latestFailed, clear, check, loadLatest, unknownUnchecked, behindText } = useOutcome(entityId);
   const words = useMemo(() => wordsFor(name), [name]);
   const to = targetOf(name, loaded.state, workflows);
   const titleId = useId();
   // A ref, set at once, makes a second click or Enter do nothing.
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
+  // After loading the newest version: whether the transition is still offered on it.
+  const [checkingNames, setCheckingNames] = useState(false);
+  // The first control takes the focus from the button that goes away.
+  const keepRef = useRef<HTMLButtonElement>(null);
 
-  const gone = outcome?.result.kind === 'not sent' && outcome.result.reason === 'transition gone';
+  const result = outcome?.result;
+  const gone =
+    (result?.kind === 'not sent' && result.reason === 'transition gone') ||
+    (result?.kind === 'refused' && result.code === 'TRANSITION_NOT_FOUND');
   let fireOff: string | undefined;
   if (busy) fireOff = 'Firing…';
-  else if (behind) fireOff = 'Review against the newest version first.';
+  else if (behindText !== undefined) fireOff = behindText;
+  else if (checkingNames) fireOff = `Checking whether ${name} is still offered…`;
   else if (gone) fireOff = `${name} is no longer offered.`;
   else if (unknownUnchecked) fireOff = 'Check first whether it fired.';
 
@@ -94,12 +102,16 @@ function Question({ entityId, modelRef, name, loaded, workflows, onClose, onFire
   const againstLatest = async () => {
     const latest = await loadLatest();
     if (latest === undefined || !live.current) return;
+    setCheckingNames(true);
     onLoaded(latest);
+    keepRef.current?.focus();
     try {
       const names = await client.fetchQuery(transitionNamesQuery(entityId, latest.transactionId));
       if (live.current && !names.includes(name)) setOutcome({ result: { kind: 'not sent', reason: 'transition gone' }, transition: name });
     } catch {
       // Not known: cyoda-go refuses the transition if it is not there.
+    } finally {
+      if (live.current) setCheckingNames(false);
     }
   };
 
@@ -117,7 +129,7 @@ function Question({ entityId, modelRef, name, loaded, workflows, onClose, onFire
       }}
       footer={
         <div className="entity-review__buttons">
-          <Button disabled={busy} onClick={onClose}>
+          <Button ref={keepRef} disabled={busy} onClick={onClose}>
             {state ? `Keep as ${state}` : 'Keep the state'}
           </Button>
           <OffButton label={`Fire ${name}`} primary off={fireOff !== undefined} reason={fireOff} onClick={() => void onFire()} />
@@ -163,6 +175,12 @@ export function Transitions({ entityId, modelRef, latest, off, onFired }: Transi
 
   const tx = latest?.transactionId;
   const usable = off === undefined && latest !== undefined && modelRef !== undefined;
+  // Off without a reason from the page: the entity or its model is not there yet, or could not be loaded.
+  let reason = off?.reason;
+  if (reason === undefined && off === undefined) {
+    if (latest === undefined) reason = 'The latest version is not loaded.';
+    else if (modelRef === undefined) reason = 'Without the model of this entity, its transitions are not known.';
+  }
   const names = useQuery({ ...transitionNamesQuery(entityId, tx), enabled: wanted && usable });
   const workflows = useQuery({
     ...workflowsQuery(modelRef ?? { entityName: '', modelVersion: 0 }),
@@ -235,7 +253,7 @@ export function Transitions({ entityId, modelRef, latest, off, onFired }: Transi
           </Button>
         </Dropdown>
       ) : (
-        <OffButton label="Transitions" off reason={off?.reason} onClick={() => undefined} />
+        <OffButton label="Transitions" off reason={reason} onClick={() => undefined} />
       )}
       {asking && modelRef && (
         <Question
@@ -247,6 +265,7 @@ export function Transitions({ entityId, modelRef, latest, off, onFired }: Transi
           onClose={close}
           onFired={(fired, before) => {
             setAsking(undefined);
+            setFocusBack(true);
             onFired(fired, before);
           }}
           onLoaded={(next) => setAsking((now) => (now ? { ...now, loaded: next } : now))}

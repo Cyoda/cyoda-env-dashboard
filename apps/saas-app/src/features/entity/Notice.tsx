@@ -32,7 +32,7 @@ export function Notice(props: NoticeProps) {
   const { missingVersion, failedVersion, loadingVersion, missingPart, missingField, earlier, deleted, saved, restored, onLatest } = props;
   const notes: { key: string; type: 'info' | 'warning' | 'success'; text: string; action?: ReactNode }[] = [];
   if (saved) notes.push({ key: 'saved', type: 'success', text: saved });
-  if (restored) notes.push({ key: 'restored', type: 'info', text: 'Your changes from before signing in are back.' });
+  if (restored) notes.push({ key: 'restored', type: 'info', text: 'Your unsaved changes are back.' });
   if (deleted) {
     const by = deleted.person ? ` by ${deleted.person}` : '';
     notes.push({

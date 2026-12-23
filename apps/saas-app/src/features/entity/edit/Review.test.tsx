@@ -1,6 +1,6 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -272,6 +272,50 @@ describe('Review', () => {
     await waitFor(() => expect(handlers.onSaved).toHaveBeenCalledTimes(1));
   });
 
+  it('sends one request for two clicks that come before the page draws again', async () => {
+    gateway.save.mockReturnValue(new Promise(() => {}));
+    renderReview();
+    await fits();
+    const save = saveButton();
+    act(() => {
+      fireEvent.click(save);
+      fireEvent.click(save);
+    });
+    expect(gateway.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves the focus into the dialog when it opens', async () => {
+    renderReview();
+    await waitFor(() => expect(dialog().contains(document.activeElement)).toBe(true));
+  });
+
+  it('says the warning about the model in a live region that is there before it', async () => {
+    let answer: (v: unknown) => void = () => {};
+    models.validateData.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    renderReview();
+    const live = within(dialog()).getAllByRole('status').find((el) => el.classList.contains('entity-page__sr'))!;
+    expect(live).toHaveTextContent('');
+    await act(async () => answer({ fits: false, message: 'Validation failed: zz: unexpected field not present in model' }));
+    await waitFor(() => expect(live).toHaveTextContent('This data does not fit the model of Shipment.1.'));
+  });
+
+  it('takes the tick back when the data changes', async () => {
+    models.validateData.mockResolvedValue({ fits: false, message: 'Validation failed: zz: unexpected field not present in model' });
+    const user = userEvent.setup();
+    const view = renderReview();
+    const tick = await screen.findByRole('checkbox', { name: 'Save anyway, and let it change the model' });
+    await user.click(tick);
+    expect(tick).toBeChecked();
+    view.rerender(
+      <App>
+        <QueryClientProvider client={client}>
+          <Review {...view.props} data={{ ...(DATA as object), note: 'new' }} />
+        </QueryClientProvider>
+      </App>,
+    );
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Save anyway, and let it change the model' })).not.toBeChecked());
+  });
+
   describe('after a refusal', () => {
     it('shows the reason at its change and goes back to editing with everything kept', async () => {
       gateway.save.mockRejectedValue(problem(400, 'VALIDATION_FAILED', 'VALIDATION_FAILED: Validation failed: zz: unexpected field not present in model'));
@@ -322,9 +366,46 @@ describe('Review', () => {
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent(`ada saved version 9 at ${clockText(at(5))}, after you opened this one. Your changes are kept.`);
       expect(alert).not.toHaveTextContent('Part of your save');
+      expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
+      expect(saveButton()).toHaveAccessibleDescription('Review against version 9 first.');
       await user.click(screen.getByRole('button', { name: 'Review against version 9' }));
       await waitFor(() => expect(handlers.onRebased).toHaveBeenCalledWith(theirs, 'tx-9'));
       expect(client.getQueryData(['entity', 'e1', 'latest'])).toEqual({ data: theirs, meta: { transactionId: 'tx-9', state: 'BOOKED' } });
+    });
+
+    it('keeps the choices still while the newest version loads and while saving', async () => {
+      const theirs = parseExact('{"amount":2,"legs":[{"m":"x"}],"other":7,"reference":"R1"}') as Json;
+      const rebased = { data: theirs, overlapping: [{ kind: 'changed' as const, path: ['amount'], before: 1, after: 3 }], unplaced: [] };
+      gateway.save.mockRejectedValue(problem(412, 'ENTITY_MODIFIED'));
+      gateway.loadChanges.mockResolvedValue([change('tx-10', 'ada', 2), ...NINE_BY_ADA]);
+      const user = userEvent.setup();
+      renderReview({ loaded: theirs, data: { ...(theirs as object), note: 'mine' }, version: { ...VERSION, number: 9, transactionId: 'tx-9' }, rebased });
+      const choice = () => within(screen.getByRole('radiogroup', { name: '$.amount' })).getByRole('radio', { name: 'Mine: 3' });
+      await fits();
+      let release: () => void = () => {};
+      gateway.save.mockImplementationOnce(() => new Promise((_, reject) => (release = () => reject(problem(412, 'ENTITY_MODIFIED')))));
+      await user.click(saveButton());
+      expect(choice()).toBeDisabled();
+      await act(async () => release());
+      await screen.findByRole('button', { name: 'Review against version 10' });
+      expect(choice()).not.toBeDisabled();
+      let answer: () => void = () => {};
+      gateway.load.mockImplementationOnce(
+        () => new Promise((resolve) => (answer = () => resolve({ data: theirs, meta: { transactionId: 'tx-10', state: 'BOOKED' } }))),
+      );
+      await user.click(screen.getByRole('button', { name: 'Review against version 10' }));
+      expect(choice()).toBeDisabled();
+      await act(async () => answer());
+      await waitFor(() => expect(choice()).not.toBeDisabled());
+    });
+
+    it('drops a change to redo from the list once the data has it', () => {
+      renderReview({
+        data: { ...(LOADED as object), note: 'q' },
+        version: { ...VERSION, number: 9, transactionId: 'tx-9' },
+        rebased: { data: LOADED, overlapping: [], unplaced: [{ kind: 'changed', path: ['note'], before: 'x', after: 'q' }] },
+      });
+      expect(screen.queryByRole('region', { name: 'Redo these in the editor' })).toBeNull();
     });
 
     it('says when part of the save may be in it', async () => {

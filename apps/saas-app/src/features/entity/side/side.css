@@ -157,3 +157,8 @@
     max-height: none;
   }
 }
+
+/* The problem of the selected value while editing, in the red of the tree's problems. */
+.entity-side__problem {
+  color: var(--entity-side-problem);
+}

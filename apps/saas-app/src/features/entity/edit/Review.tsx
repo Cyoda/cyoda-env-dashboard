@@ -5,11 +5,11 @@ import { validateData } from '../../../api/models';
 import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
 import { changesOf, compare, type Change } from '../lib/compare';
 import { removeAt, setAt } from '../lib/draft';
-import { formatJson, kindOf, sameValue, showValue, type Json } from '../lib/json';
+import { formatJson, kindOf, showValue, type Json } from '../lib/json';
 import { parseMisfits, type Misfits } from '../lib/misfits';
 import { modelChanges, uniqueKeysOf, type Model } from '../lib/model';
 import { formatPath, getAt, isInside, type Path } from '../lib/path';
-import { exactPlace, type Rebased } from '../lib/rebase';
+import { exactPlace, mineAt, type Rebased } from '../lib/rebase';
 import { offersOf } from '../lib/transitions';
 import type { Version } from '../lib/versions';
 import { OffButton } from '../OffButton';
@@ -38,6 +38,8 @@ export interface ReviewProps {
   onRebased(data: Json, transactionId: string): void;
   /** The data, with one overlapping change decided the other way. */
   onChange(data: Json): void;
+  /** A save is on its way, or no longer. */
+  onBusy?(busy: boolean): void;
 }
 
 const KEEP = '';
@@ -102,7 +104,7 @@ function keysOf(model: Model, change: Change): string[] {
  * and never sends again by itself.
  */
 export function Review(props: ReviewProps) {
-  const { entityId, loaded, data, version, model, rebased, onSaved, onBack, onRebased, onChange } = props;
+  const { entityId, loaded, data, version, model, rebased, onSaved, onBack, onRebased, onChange, onBusy } = props;
   // The page may pass a new object for the same model on every render.
   const { entityName, modelVersion } = props.modelRef;
   const modelRef = useMemo(() => ({ entityName, modelVersion }), [entityName, modelVersion]);
@@ -111,7 +113,8 @@ export function Review(props: ReviewProps) {
   const save = useSave(entityId, modelRef);
   const modelName = `${modelRef.entityName}.${modelRef.modelVersion}`;
   const tx = version.transactionId;
-  const { live, outcome, setOutcome, checked, latestFailed, clear, check: checkOutcome, loadLatest, unknownUnchecked } = useOutcome(entityId);
+  const { live, outcome, setOutcome, checked, latestFailed, loadingLatest, clear, check: checkOutcome, loadLatest, unknownUnchecked, behindText } =
+    useOutcome(entityId);
 
   const changes = useMemo(() => changesOf(compare(loaded, data)), [loaded, data]);
 
@@ -169,6 +172,10 @@ export function Review(props: ReviewProps) {
   // Saving. A ref, set at once, makes a second click or Enter do nothing.
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    onBusy?.(busy);
+  }, [busy, onBusy]);
+  useEffect(() => () => onBusy?.(false), [onBusy]);
   const [modelNote, setModelNote] = useState<string>();
 
   /** What changed in the model, from the one the review started with to the one cyoda-go has now. */
@@ -190,7 +197,8 @@ export function Review(props: ReviewProps) {
   let saveOff: string | undefined;
   if (busy) saveOff = 'Saving…';
   else if (tx === undefined) saveOff = 'The version the edit started from is not known.';
-  else if (changes.length === 0) saveOff = 'Nothing is changed.';
+  else if (behindText !== undefined) saveOff = behindText;
+  else if (changes.length === 0) saveOff = 'Nothing has changed.';
   else if (check.state === 'checking') saveOff = 'The data is being checked against the model.';
   else if (check.state === 'failed') saveOff = 'The data could not be checked against the model.';
   else if (check.state === 'misfits' && !agreed) saveOff = 'Tick "Save anyway, and let it change the model" first.';
@@ -232,10 +240,20 @@ export function Review(props: ReviewProps) {
     }
   };
 
+  // The status that says where the changes are now takes the focus from the button that goes away.
+  const statusRef = useRef<HTMLDivElement>(null);
+  const [focusStatus, setFocusStatus] = useState(false);
   const reviewAgainstLatest = async () => {
     const latest = await loadLatest();
-    if (latest !== undefined) onRebased(latest.data, latest.transactionId);
+    if (latest === undefined || !live.current) return;
+    onRebased(latest.data, latest.transactionId);
+    setFocusStatus(true);
   };
+  useEffect(() => {
+    if (!focusStatus || !rebased) return;
+    statusRef.current?.focus();
+    setFocusStatus(false);
+  }, [focusStatus, rebased]);
 
   // The version holds exactly what was sent: this save went through.
   const runCheck = async () => {
@@ -255,14 +273,28 @@ export function Review(props: ReviewProps) {
     () => (rebased?.overlapping ?? []).map((c) => ({ change: c, at: exactPlace(c, loaded, data) })),
     [rebased, loaded, data],
   );
+  // A change to redo leaves the list once the data has my value at its path.
   const redo = useMemo(
-    () => [...(rebased?.unplaced ?? []), ...overlapping.filter((o) => o.at === undefined).map((o) => o.change)],
-    [rebased, overlapping],
+    () => [
+      ...(rebased?.unplaced ?? []).filter((c) => !mineAt(c, c.path, data)),
+      ...overlapping.filter((o) => o.at === undefined).map((o) => o.change),
+    ],
+    [rebased, overlapping, data],
   );
+  // A choice changes what is sent: not while it is being sent, nor while the newest version loads.
+  const chooseOff = busy || loadingLatest;
   const chooseMine = (change: Change, at: Path, mine: boolean) => {
     const value = mine ? (change.kind === 'removed' ? undefined : change.after) : getAt(loaded, at);
     onChange(value === undefined ? removeAt(data, at) : setAt(data, at, value));
   };
+
+  // Live regions are there, empty, before their text arrives: a text that comes with its region is not always announced.
+  const rebasedNow = rebased ? `Your changes are on ${versionName(version)} now. Check them before you save.` : '';
+  const [rebasedText, setRebasedText] = useState('');
+  useEffect(() => setRebasedText(rebasedNow), [rebasedNow]);
+  const misfitNow = check.state === 'misfits' ? `This data does not fit the model of ${modelName}.` : '';
+  const [misfitText, setMisfitText] = useState('');
+  useEffect(() => setMisfitText(misfitNow), [misfitNow]);
 
   const titleId = useId();
   const colours = {
@@ -294,11 +326,9 @@ export function Review(props: ReviewProps) {
       }
     >
       <div className="entity-review" style={colours}>
-        {rebased && (
-          <div role="status" className="entity-review__part">
-            <p>{`Your changes are on ${versionName(version)} now. Check them before you save.`}</p>
-          </div>
-        )}
+        <div role="status" ref={statusRef} tabIndex={-1} className={rebasedText ? 'entity-review__part' : undefined}>
+          {rebasedText && <p>{rebasedText}</p>}
+        </div>
         {changes.length > 0 && (
           <ul className="entity-review__changes" aria-label="Changes" tabIndex={0}>
             {changes.map((change) => {
@@ -338,9 +368,8 @@ export function Review(props: ReviewProps) {
             {overlapping.map(({ change, at }) => {
               if (at === undefined) return null;
               const theirs = getAt(loaded, at);
-              const now = getAt(data, at);
               const mine = change.kind === 'removed' ? undefined : change.after;
-              const mineChosen = mine === undefined ? now === undefined : now !== undefined && sameValue(now, mine);
+              const mineChosen = mineAt(change, at, data);
               const label = formatPath(at);
               return (
                 <div key={label} className="entity-review__choice">
@@ -348,6 +377,7 @@ export function Review(props: ReviewProps) {
                   <div role="radiogroup" aria-labelledby={`${titleId}-${label}`}>
                     <Radio.Group
                       name={`${titleId}-${label}`}
+                      disabled={chooseOff}
                       value={mineChosen ? 'mine' : 'theirs'}
                       onChange={(e) => chooseMine(change, at, e.target.value === 'mine')}
                     >
@@ -387,11 +417,15 @@ export function Review(props: ReviewProps) {
               }
             />
           )}
+          {/* Mounted empty and filled afterwards, so that it is announced; read in place of the heading below. */}
+          <div role="status" className="entity-page__sr">
+            {misfitText}
+          </div>
           {check.state === 'misfits' && (
             <Alert
               role="none"
               type="warning"
-              message={<strong>{`This data does not fit the model of ${modelName}.`}</strong>}
+              message={<strong aria-hidden="true">{`This data does not fit the model of ${modelName}.`}</strong>}
               description={
                 <>
                   <p>{`Either cyoda-go refuses the save, or it changes the model for every ${modelName}, if the model allows that. The model change stays even if the save itself fails.`}</p>

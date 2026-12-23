@@ -361,8 +361,9 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed: folded, o
         width={500}
       >
         <p>Do you really want to logout?</p>
-        {unsaved.map((work) => (
-          <p key={work.of}>{unsavedWorkText(work)}</p>
+        {unsaved.map((work, i) => (
+          // Two pages may hold changes to the same entity: the place in the list keys them.
+          <p key={i}>{unsavedWorkText(work)}</p>
         ))}
       </Modal>
 

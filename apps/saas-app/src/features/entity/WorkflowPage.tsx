@@ -20,6 +20,7 @@ const EVENTS_FAILED = 'The events of this entity could not be loaded, so it is n
 const GUESSED_WITHOUT_EVENTS =
   'The events could not be loaded; this is the first active workflow of the model, which may not be the one it runs in.';
 const WORKFLOWS_FAILED = 'The workflows of this model could not be loaded.';
+const NO_MODEL = 'The entity names no model, so its workflow is not known.';
 
 export interface WorkflowPageProps {
   entityId: string;
@@ -59,7 +60,9 @@ export function WorkflowPage({ entityId }: WorkflowPageProps) {
   const fallback = useResolvedWorkflowName(guessing && ref !== undefined ? ref : null, named);
   const guessed = guessing && ref !== undefined && !fallback.isError ? fallback.workflowName : undefined;
   const name = named ?? guessed;
-  const finding = latest.isPending || events.isPending || (guessing && (ref === undefined || fallback.isLoading));
+  // Without a model, once the entity is there, there is nothing more to wait for.
+  const noModel = latest.isSuccess && ref === undefined;
+  const finding = latest.isPending || events.isPending || (guessing && !noModel && (ref === undefined || fallback.isLoading));
   const tryAgain = (what: () => void) => (
     <Button size="small" onClick={what}>
       Try again
@@ -89,6 +92,8 @@ export function WorkflowPage({ entityId }: WorkflowPageProps) {
     );
   } else if (finding) {
     body = <Text>Loading…</Text>;
+  } else if (noModel) {
+    body = <Text>{NO_MODEL}</Text>;
   } else if (events.isError && name === undefined) {
     // Without the events, nothing is shown as its workflow unless the model has one to offer.
     body = (

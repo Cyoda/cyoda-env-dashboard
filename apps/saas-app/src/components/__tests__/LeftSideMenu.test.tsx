@@ -203,6 +203,23 @@ describe('LeftSideMenu', () => {
       stop();
     });
 
+    it('lists two pages with changes to the same entity, each once', async () => {
+      const work = { count: 1, json: false, of: 'shipment.1 e1' };
+      const stopA = reportUnsavedWork(() => work);
+      const stopB = reportUnsavedWork(() => ({ ...work, count: 3 }));
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const user = userEvent.setup({ delay: null });
+      renderWithRouter(<LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} />);
+      await user.click(screen.getByText('Logout'));
+      expect(await screen.findByText('You have 1 unsaved change to shipment.1 e1. Logging out discards it.')).toBeInTheDocument();
+      expect(screen.getByText('You have 3 unsaved changes to shipment.1 e1. Logging out discards them.')).toBeInTheDocument();
+      // React says so when two items share a key.
+      expect(errors.mock.calls.some((c) => String(c[0]).includes('same key'))).toBe(false);
+      errors.mockRestore();
+      stopA();
+      stopB();
+    });
+
     it('says nothing of changes when there are none', async () => {
       const user = userEvent.setup({ delay: null });
       renderWithRouter(<LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} />);

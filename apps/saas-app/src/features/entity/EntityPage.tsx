@@ -16,7 +16,7 @@ import { inDialog, inHiddenTab, inTextField } from './lib/keys';
 import { formatPath, getAt, isInside, parsePath, type Path } from './lib/path';
 import { ancestorIds, changedRows, copyText, hasFieldHistory, visibleRows, type Row } from './lib/rows';
 import { findInEntity, parentsOf, type Found } from './lib/search';
-import { exactPlace, keepRedo, type Rebased } from './lib/rebase';
+import { exactPlace, keepRedo, mineAt, undecided, type Rebased } from './lib/rebase';
 import { markOf, type Mark, type Version } from './lib/versions';
 import { SidePanel } from './side/SidePanel';
 import { Timeline, type TimelineLayout } from './timeline/Timeline';
@@ -25,7 +25,7 @@ import { CompareWith } from './CompareWith';
 import type { TransitionsProps } from './edit/Transitions';
 import { Header, type EditActionsProps } from './Header';
 import { Notice } from './Notice';
-import { PathBack, SearchLine, Toolbar } from './Toolbar';
+import { EditLine, PathBack, SearchLine, Toolbar } from './Toolbar';
 import { isNotFound, statusOf, useEntity, useVersion, useVersionData } from './useEntity';
 import { useViewState } from './useViewState';
 import { WorkflowEvents } from './WorkflowEvents';
@@ -128,7 +128,19 @@ export function EntityPage({ entityId }: EntityPageProps) {
   // The changes moved onto a newer version: those that overlap and can be chosen, and those to redo by hand.
   // Kept until the edit ends; a later rebase adds what it could not place to what is left.
   const [rebased, setRebased] = useState<Rebased>();
-  const redo = editing ? (rebased?.unplaced ?? NO_CHANGES) : NO_CHANGES;
+  // A change to redo leaves the list once the draft has my value at its path.
+  const redo = useMemo(
+    () => (editing && rebased ? rebased.unplaced.filter((c) => !mineAt(c, c.path, draft.data)) : NO_CHANGES),
+    [editing, rebased, draft.data],
+  );
+  // Overlapping changes whose value of mine the draft does not hold: they are only in the review's choice.
+  const overlapLeft = useMemo(
+    () =>
+      editing && rebased && rebased.overlapping.length > 0 && draft.loaded !== undefined
+        ? undecided(rebased.overlapping, draft.loaded, draft.data)
+        : NO_CHANGES,
+    [editing, rebased, draft.loaded, draft.data],
+  );
   // The save just made, and the version it was made on: the page shows the one compared with the other.
   const [saved, setSaved] = useState<{ tx: string; before: string; note?: string; shown?: boolean }>();
   // The row whose input gets the focus.
@@ -202,18 +214,31 @@ export function EntityPage({ entityId }: EntityPageProps) {
   const defaultOther = shownAt < 0 || comparable.length < 2 ? undefined : comparable[shownAt > 0 ? shownAt - 1 : 1];
   const compareReason =
     comparable.length === 1 ? 'There is only one version.' : entity.versionsFailed ? 'Compare needs the list of versions, which could not be loaded.' : undefined;
+  // The changes of the second line: those of the comparison, or while editing in the tree those of the draft.
+  // Typing stays quick: the edit's changes follow the deferred draft.
+  const editDiff = useDeferredValue(editing && view.view === 'tree' ? draft.diff : undefined);
+  const editData = useDeferredValue(editing ? draft.data : undefined);
+  const lineDiff = comparing ? diff : editDiff;
+  const lineData = comparing ? data : editData;
   const changes = useMemo(
-    () => (diff === undefined || data === undefined ? undefined : changedRows({ data, root, open: NONE, showUnset: false, diff })),
-    [diff, data, root],
+    () =>
+      lineDiff === undefined || lineData === undefined
+        ? undefined
+        : changedRows({ data: lineData, root, open: NONE, showUnset: false, diff: lineDiff }),
+    [lineDiff, lineData, root],
   );
-  // The step position belongs to one comparison: a new one starts before the first change.
-  const [stepped, setStepped] = useState<{ of?: typeof changes; at: number }>({ at: -1 });
-  const changeAt = changes !== undefined && stepped.of === changes ? stepped.at : -1;
+  // The step position belongs to one comparison: a new one starts before the first change. While editing
+  // the changes are new on every keystroke: the row stepped to keeps its place while it is still a change.
+  const [stepped, setStepped] = useState<{ of?: typeof changes; at: number; id?: string }>({ at: -1 });
+  let changeAt = -1;
+  if (changes !== undefined && stepped.of === changes) changeAt = stepped.at;
+  else if (changes !== undefined && editing && stepped.id !== undefined) changeAt = changes.top.indexOf(stepped.id);
   const [onlyChanges, setOnlyChanges] = useState(false);
-  // Only changes ends with the comparison, also when Back ends it.
+  // Only changes ends with the comparison or the edit, also when Back ends it.
+  const lineShown = comparing || editing;
   useEffect(() => {
-    if (!comparing) setOnlyChanges(false);
-  }, [comparing]);
+    if (!lineShown) setOnlyChanges(false);
+  }, [lineShown]);
 
   const [open, setOpen] = useState<ReadonlySet<string>>(NONE);
   const [selected, setSelected] = useState<string | undefined>(view.field);
@@ -258,13 +283,15 @@ export function EntityPage({ entityId }: EntityPageProps) {
   const slowJson = useDeferredValue(typedJson);
   const readTyped = useMemo(() => (editing && slowJson !== undefined ? readJson(slowJson) : undefined), [editing, slowJson]);
   const jsonProblem = typedJson !== undefined && readTyped !== undefined && 'line' in readTyped ? readTyped : undefined;
-  const pendingChanges = useMemo(
+  // Follows the deferred text: typing stays quick.
+  const slowChanges = useMemo(
     () =>
-      typedJson !== undefined && readTyped !== undefined && 'value' in readTyped && draft.loaded !== undefined
+      slowJson !== undefined && readTyped !== undefined && 'value' in readTyped && draft.loaded !== undefined
         ? changesOf(compare(draft.loaded, readTyped.value)).length
         : undefined,
-    [typedJson, readTyped, draft.loaded],
+    [slowJson, readTyped, draft.loaded],
   );
+  const pendingChanges = typedJson === undefined ? undefined : slowChanges;
   const reviewOff = jsonProblem ? `Fix the JSON first (line ${jsonProblem.line}).` : undefined;
   const onJsonChange = useCallback(
     (text: string) => {
@@ -276,9 +303,17 @@ export function EntityPage({ entityId }: EntityPageProps) {
   // The typed text goes to the draft. Without a value it stays, and the cursor goes to the problem.
   // Said to screen readers only when an attempt fails: typing stays quiet.
   const [announced, setAnnounced] = useState('');
+  // The region is emptied first, so that the same text said again is announced again.
+  const sayLater = useRef<number>();
+  const say = useCallback((text: string) => {
+    setAnnounced('');
+    window.clearTimeout(sayLater.current);
+    sayLater.current = window.setTimeout(() => setAnnounced(text), 50);
+  }, []);
+  useEffect(() => () => window.clearTimeout(sayLater.current), []);
   const failWith = (problem: { line: number; message: string }) => {
     setJumpTo({ line: problem.line, at: Date.now() });
-    setAnnounced(`Line ${problem.line}: ${problem.message}`);
+    say(`Line ${problem.line}: ${problem.message}`);
   };
   const jsonMessageId = useId();
   const takeJson = (): boolean => {
@@ -290,6 +325,8 @@ export function EntityPage({ entityId }: EntityPageProps) {
     }
     draft.replace(read.value);
     setTypedJson(undefined);
+    // A jump asked for before must not move the cursor when the editor is shown again.
+    setJumpTo(undefined);
     return true;
   };
   // The address can lead back to the tree (Back) without the button. Valid text is taken over then.
@@ -324,9 +361,15 @@ export function EntityPage({ entityId }: EntityPageProps) {
     });
   }, [editing, tree, typedJson, modal]);
   const searchOff = jsonEditing ? NO_SEARCH_IN_JSON : undefined;
+  // The address (Back, Forward) can lead to the JSON view while typed values have problems: taking the
+  // JSON over later would drop them. The tree comes back instead.
+  const problemsNow = draft.problems.size > 0;
+  useEffect(() => {
+    if (editing && !tree && problemsNow) setView({ view: 'tree' }, 'replace');
+  }, [editing, tree, problemsNow, setView]);
 
   // What ending the edit would throw away. Cancel, leaving the page and the kept edit go by the same.
-  const loss = editing ? toLose(draft.changes, draft.problems, redo, typedJson) : undefined;
+  const loss = editing ? toLose(draft.changes, draft.problems, redo, typedJson, overlapLeft) : undefined;
   const toKeep = loss !== undefined;
   // The person chose to discard while leaving: nothing is kept.
   const discarded = useRef(false);
@@ -383,9 +426,18 @@ export function EntityPage({ entityId }: EntityPageProps) {
       [toKeep],
     ),
   );
+  // A save on its way: leaving would hide its outcome, and "nothing has been saved" may be untrue.
+  const saving = useRef(false);
+  const onReviewBusy = useCallback((busy: boolean) => {
+    saving.current = busy;
+  }, []);
   const askLeave = useRef<() => void>();
   askLeave.current = () => {
     if (blocker.state !== 'blocked') return;
+    if (saving.current) {
+      blocker.reset();
+      return;
+    }
     if (loss === undefined) {
       blocker.proceed();
       return;
@@ -448,7 +500,13 @@ export function EntityPage({ entityId }: EntityPageProps) {
     if (!only || !tree || q === '') return undefined;
     return editing && selected !== undefined && !found.here.includes(selected) ? [...found.here, selected] : found.here;
   }, [only, tree, q, editing, selected, found.here]);
-  const changesOnly = onlyChanges && tree ? changes : undefined;
+  // While editing, the row being typed in stays, and so do rows with a problem: they have no change yet.
+  const changesOnly = useMemo(() => {
+    if (!onlyChanges || !tree || changes === undefined) return undefined;
+    if (!editing) return changes;
+    const extra = [...draft.problems.keys(), ...(selected === undefined ? [] : [selected])].filter((id) => !changes.all.includes(id));
+    return extra.length === 0 ? changes : { all: [...changes.all, ...extra], top: [...changes.top, ...extra] };
+  }, [onlyChanges, tree, changes, editing, draft.problems, selected]);
   const [onlyIds, openFor] = useMemo((): [ReadonlySet<string> | undefined, string[] | undefined] => {
     if (matchesOnly && changesOnly) {
       const changed = new Set(changesOnly.all);
@@ -658,7 +716,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
       next = next < 0 || next >= n ? (direction > 0 ? 0 : n - 1) : (next + direction + n) % n;
       if (kept && !kept.has(list[next])) continue;
       const id = list[next];
-      setStepped({ of: changes, at: next });
+      setStepped({ of: changes, at: next, id });
       setOpen((now) => withAll(now, ancestorIds(id)));
       onSelect(id, 'keyboard');
       return;
@@ -717,6 +775,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
   const endEditing = () => {
     draft.discard();
     setTypedJson(undefined);
+    setJumpTo(undefined);
     setReviewing(false);
     setRebased(undefined);
     setRestored(false);
@@ -765,6 +824,15 @@ export function EntityPage({ entityId }: EntityPageProps) {
     }
     askDiscard(loss, endEditing);
   };
+  // A value left with its problem is announced; moving within its row is not leaving it.
+  const onDataBlur = (event: React.FocusEvent<HTMLDivElement>) => {
+    if (!editing) return;
+    const rowOf = (el: EventTarget | null) => (el instanceof HTMLElement ? el.closest<HTMLElement>('[data-id]') : null);
+    const row = rowOf(event.target);
+    const id = row?.dataset.id;
+    const problem = id === undefined ? undefined : draft.problems.get(id);
+    if (problem !== undefined && rowOf(event.relatedTarget) !== row) say(`${id}: ${problem}`);
+  };
   // With problems, Review leads to the first one in the order of the rows; else it opens the review.
   const review = () => {
     if (typedJson !== undefined) {
@@ -775,12 +843,13 @@ export function EntityPage({ entityId }: EntityPageProps) {
       }
       draft.replace(read.value);
       setTypedJson(undefined);
-      if (redo.length > 0 || (draft.loaded !== undefined && changesOf(compare(draft.loaded, read.value)).length > 0)) openReview();
+      const overlaps = rebased !== undefined && draft.loaded !== undefined && undecided(rebased.overlapping, draft.loaded, read.value).length > 0;
+      if (redo.length > 0 || overlaps || (draft.loaded !== undefined && changesOf(compare(draft.loaded, read.value)).length > 0)) openReview();
       return;
     }
     if (draft.problems.size === 0) {
-      // With only changes to redo, the review says there is nothing to save yet and lists them.
-      if (draft.changes.length > 0 || redo.length > 0) openReview();
+      // With only changes to redo, or to choose, the review says there is nothing to save yet and lists them.
+      if (draft.changes.length > 0 || redo.length > 0 || overlapLeft.length > 0) openReview();
       return;
     }
     if (data === undefined) return;
@@ -793,6 +862,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
     if (!tree) setView({ view: 'tree' }, 'replace');
     setOpen((now) => withAll(now, ancestorIds(first.id)));
     setFocusRequest({ id: first.id });
+    say(`${fixValues(draft.problems.size)}. ${first.id}: ${draft.problems.get(first.id)}`);
   };
   // Transitions send the latest version unchanged.
   let transitionsOff: TransitionsProps['off'];
@@ -816,11 +886,18 @@ export function EntityPage({ entityId }: EntityPageProps) {
   const [eventsOpen, setEventsOpen] = useState(false);
   const shownNumber = versions.find((v) => v.transactionId !== undefined && v.transactionId === shownTx)?.number;
 
+  // The edit can be on a version older than the latest: restored onto it, or a newer one arrived meanwhile.
+  const loadedNumber = versions.find((v) => v.transactionId !== undefined && v.transactionId === draft.loadedTx)?.number;
+  let editingWhat: string | undefined;
+  if (editing && draft.loadedTx !== undefined && latestTx !== undefined && draft.loadedTx !== latestTx) {
+    editingWhat = loadedNumber === undefined ? 'Editing an earlier version; a newer version exists.' : `Editing version ${loadedNumber}; a newer version exists.`;
+  }
   const editActions: EditActionsProps = {
     editing,
+    editingWhat,
     editOff,
     problems: draft.problems.size,
-    changes: (pendingChanges ?? draft.changes.length) + redo.length,
+    changes: (pendingChanges ?? draft.changes.length) + redo.length + overlapLeft.length,
     reviewOff,
     onEdit: startEditing,
     onCancel: cancelEditing,
@@ -841,7 +918,9 @@ export function EntityPage({ entityId }: EntityPageProps) {
   // Behind the review nothing can be used or read, the JSON editor included: not the page, nor
   // the menu and the header around it. The dialog is a child of the body of its own, which stays.
   const pageRef = useRef<HTMLDivElement>(null);
-  const reviewOpen = reviewing && editing;
+  // One condition for the dialog and for what is behind it: never a page that cannot be used without a dialog.
+  const reviewOpen =
+    reviewing && editing && draft.loaded !== undefined && loadedVersion !== undefined && model !== undefined && entity.ref !== undefined;
   useLayoutEffect(() => {
     const behind = pageRef.current?.closest('body > *');
     if (!reviewOpen || !behind) return;
@@ -892,10 +971,6 @@ export function EntityPage({ entityId }: EntityPageProps) {
                   </Button>
                 </>
               )}
-            </div>
-            {/* Only an attempt that failed is announced, not every keystroke. */}
-            <div role="alert" className="entity-page__sr">
-              {announced}
             </div>
           </div>
         ) : (
@@ -1041,6 +1116,14 @@ export function EntityPage({ entityId }: EntityPageProps) {
         only={onlyChanges}
         onOnly={() => setOnlyChanges((on) => !on)}
       />
+      <EditLine
+        active={editing && tree}
+        at={changeAt}
+        count={changes?.top.length ?? 0}
+        onStep={stepChange}
+        only={onlyChanges}
+        onOnly={() => setOnlyChanges((on) => !on)}
+      />
       <SearchLine
         active={query.trim() !== '' && searchOff === undefined}
         hit={hit}
@@ -1056,8 +1139,12 @@ export function EntityPage({ entityId }: EntityPageProps) {
       />
       {root.length > 0 && !jsonEditing && <PathBack root={root} onOpen={openLevel} />}
       <div className="entity-page__main">
-        <div ref={dataRef} className="entity-page__data">
+        <div ref={dataRef} className="entity-page__data" onBlur={onDataBlur}>
           {body}
+          {/* Only an attempt that failed, or a value left with its problem, is announced: not every keystroke. */}
+          <div role="alert" className="entity-page__sr">
+            {announced}
+          </div>
         </div>
         {data !== undefined && (
           <SidePanel
@@ -1099,6 +1186,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
           onBack={closeReview}
           onRebased={onRebased}
           onChange={draft.replace}
+          onBusy={onReviewBusy}
         />
       )}
     </div>

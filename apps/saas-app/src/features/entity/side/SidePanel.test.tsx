@@ -397,6 +397,31 @@ describe('SidePanel while editing', () => {
     expect(screen.getByText('A first value here needs a change of the model.')).toBeInTheDocument();
   });
 
+  it('shows the problem of the value in full, which the row may have no room for', () => {
+    const withProblem = { ...editor, inputOf: () => ({ text: 'abc', type: 'STRING', problem: 'Not a number' }) };
+    render(
+      <SidePanel
+        row={rowOf(parse(WHOLE), '$.k0')}
+        data={parse(WHOLE)}
+        model={MODEL}
+        versions={VERSIONS}
+        history={loader as Loader}
+        editor={withProblem}
+        {...actions}
+      />,
+    );
+    expect(screen.getByText('Not taken over: Not a number')).toBeInTheDocument();
+  });
+
+  it('says why a value the model has no input for cannot be changed in the tree', () => {
+    const odd = parse('{"k0":{"a":1},"o":5}');
+    const object = editing(rowOf(odd, '$.k0'), odd);
+    expect(screen.getByText('The model has no input for a value like this here. Change it in the JSON.')).toBeInTheDocument();
+    object.unmount();
+    editing(rowOf(odd, '$.o'), odd);
+    expect(screen.getByText('The model has no input for a value like this here. Change it in the JSON.')).toBeInTheDocument();
+  });
+
   it('says that a removed field is removed in this edit, not in another version', () => {
     const removed = { ...rowOf(parse(WHOLE), '$.k0'), change: 'removed' as const };
     editing(removed);

@@ -1,7 +1,7 @@
 import { useId, useMemo, useState, type CSSProperties } from 'react';
 import { Button, theme, Typography } from 'antd';
-import { useValueColours } from '../../../components/themeMode';
-import { editsOf, onlyNull, type TreeEditor } from '../edit/useDraft';
+import { useDarkTheme, useValueColours } from '../../../components/themeMode';
+import { editsOf, misfitShape, onlyNull, type TreeEditor } from '../edit/useDraft';
 import { formatJson, kindOf, showValue, type Json } from '../lib/json';
 import { typesLabel, uniqueKeysOf, type Model } from '../lib/model';
 import { formatPath, getAt, type Path } from '../lib/path';
@@ -155,6 +155,7 @@ export function SidePanel(props: SidePanelProps) {
     props;
   const { token } = theme.useToken();
   const values = useValueColours();
+  const dark = useDarkTheme();
   const bodyId = useId();
 
   const removed = row?.change === 'removed';
@@ -173,6 +174,8 @@ export function SidePanel(props: SidePanelProps) {
     '--entity-side-mono': token.fontFamilyCode,
     '--entity-side-number': values.number,
     '--entity-side-boolean': values.boolean,
+    // As the tree's problems: the 7th shade on light, the 9th on dark (WCAG AA).
+    '--entity-side-problem': dark ? token.red9 : token.red7,
   } as CSSProperties;
 
   const toggle = (
@@ -228,6 +231,8 @@ export function SidePanel(props: SidePanelProps) {
     const name = removed ? (editor ? `${row.id} before your edit` : `${String(row.name)} in ${other}`) : row.id;
     const at = innermostList(row.path);
     const edits = editor ? editsOf(row, editor) : undefined;
+    // The tree may have no room for the problem of a value: here it is in full.
+    const problem = edits?.value ? editor!.inputOf(row).problem : undefined;
     const edit = (run: (r: Row) => void) => () => {
       run(row);
       onEdited?.(row);
@@ -242,6 +247,7 @@ export function SidePanel(props: SidePanelProps) {
         ) : (
           <p className="entity-side__path">{row.id}</p>
         )}
+        {problem !== undefined && <p className="entity-side__problem">{`Not taken over: ${problem}`}</p>}
         {value === undefined ? (
           <p className="entity-side__sub">Not set in this version.</p>
         ) : (
@@ -293,6 +299,9 @@ export function SidePanel(props: SidePanelProps) {
         {note && <p className="entity-side__sub">{note}</p>}
         {model !== undefined && <Types row={row} model={model} />}
         {editor && onlyNull(row) && <p className="entity-side__sub">A first value here needs a change of the model.</p>}
+        {editor && misfitShape(row) && (
+          <p className="entity-side__sub">The model has no input for a value like this here. Change it in the JSON.</p>
+        )}
         {hasHistory && (
           <>
             <h3>{row.shape === 'leaf' ? 'History of this field' : 'Versions that changed something inside'}</h3>

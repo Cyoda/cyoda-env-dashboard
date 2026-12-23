@@ -1,6 +1,6 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -154,6 +154,33 @@ describe('Transitions', () => {
     expect(gateway.loadTransitionNames).not.toHaveBeenCalled();
   });
 
+  it('says why it is off while the entity or its model is not there', () => {
+    renderIt({ latest: undefined });
+    expect(button()).toHaveAccessibleDescription('The latest version is not loaded.');
+  });
+
+  it('says why it is off without the model', () => {
+    renderIt({ modelRef: undefined });
+    expect(button()).toHaveAccessibleDescription('Without the model of this entity, its transitions are not known.');
+  });
+
+  it('gives the focus back to Transitions after firing', async () => {
+    const { user, dialog } = await ask('Cancel');
+    await user.click(fire(dialog, 'Cancel'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(button()).toHaveFocus());
+  });
+
+  it('sends once on a double click', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    gateway.save.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const { user, dialog } = await ask('Cancel');
+    await user.dblClick(fire(dialog, 'Cancel'));
+    await act(async () => answer({ transactionId: 'tx-9' }));
+    await waitFor(() => expect(onFired).toHaveBeenCalledTimes(1));
+    expect(gateway.save).toHaveBeenCalledTimes(1);
+  });
+
   describe('outcomes', () => {
     it('after a refusal shows cyoda-go\'s reason', async () => {
       gateway.save.mockRejectedValue(problem(400, 'TRANSITION_NOT_FOUND', 'transition Cancel not found'));
@@ -161,6 +188,28 @@ describe('Transitions', () => {
       await user.click(fire(dialog, 'Cancel'));
       expect(await within(dialog).findByRole('alert')).toHaveTextContent('transition Cancel not found');
       expect(onFired).not.toHaveBeenCalled();
+      // Not found: firing it again on the same question cannot work.
+      expect(fire(dialog, 'Cancel')).toHaveAttribute('aria-disabled', 'true');
+      expect(fire(dialog, 'Cancel')).toHaveAccessibleDescription('Cancel is no longer offered.');
+    });
+
+    it('keeps Fire off until it is known that the transition is offered on the newer version, and moves the focus into the question', async () => {
+      gateway.save.mockRejectedValue(problem(412, 'ENTITY_MODIFIED'));
+      gateway.loadChanges.mockResolvedValue([change('tx-9', 'ada', 5), ...BEFORE]);
+      const { user, dialog } = await ask('Cancel');
+      await user.click(fire(dialog, 'Cancel'));
+      const review = await within(dialog).findByRole('button', { name: 'Review against version 9' });
+      expect(fire(dialog, 'Cancel')).toHaveAccessibleDescription('Review against version 9 first.');
+      gateway.load.mockResolvedValue({ data: DATA, meta: { transactionId: 'tx-9', state: 'BOOKED' } });
+      let answer: (names: string[]) => void = () => undefined;
+      gateway.loadTransitionNames.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+      await user.click(review);
+      await waitFor(() => expect(within(dialog).queryByRole('button', { name: 'Review against version 9' })).toBeNull());
+      expect(within(dialog).getByRole('button', { name: 'Keep as BOOKED' })).toHaveFocus();
+      expect(fire(dialog, 'Cancel')).toHaveAttribute('aria-disabled', 'true');
+      expect(fire(dialog, 'Cancel')).toHaveAccessibleDescription('Checking whether Cancel is still offered…');
+      await act(async () => answer(['Cancel']));
+      await waitFor(() => expect(fire(dialog, 'Cancel')).not.toHaveAttribute('aria-disabled'));
     });
 
     it('when somebody saved first, says who and when, and asks again on their version', async () => {
@@ -208,6 +257,23 @@ describe('Transitions', () => {
       await user.click(within(dialog).getByRole('button', { name: 'Check' }));
       await waitFor(() => expect(onFired).toHaveBeenCalledWith('tx-9', 'tx-8'));
       expect(gateway.save).toHaveBeenCalledTimes(1);
+    });
+
+    it('after a check finds a newer version by somebody else, or by this person but different, leads to it', async () => {
+      gateway.save.mockRejectedValue(problem(undefined));
+      const { user, dialog } = await ask('Cancel');
+      await user.click(fire(dialog, 'Cancel'));
+      gateway.loadChanges.mockResolvedValueOnce([change('tx-9', 'ada', 1), ...BEFORE]);
+      await user.click(await within(dialog).findByRole('button', { name: 'Check' }));
+      expect(await within(dialog).findByText(`ada saved version 9 at ${clockText(at(1))}, after you opened this one.`)).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Review against version 9' })).toBeInTheDocument();
+      expect(fire(dialog, 'Cancel')).toHaveAccessibleDescription('Review against version 9 first.');
+
+      gateway.loadChanges.mockResolvedValueOnce([change('tx-9', 'ann', 1), ...BEFORE]);
+      gateway.load.mockResolvedValue({ data: parseExact('{"amount":1}'), meta: { transactionId: 'tx-9', state: 'CANCELLED' } });
+      await user.click(within(dialog).getByRole('button', { name: 'Check' }));
+      expect(await within(dialog).findByText('Version 9 by you differs from what you sent. Part of this transition may be in it.')).toBeInTheDocument();
+      expect(onFired).not.toHaveBeenCalled();
     });
 
     it('says when there is no newer version so far, and lets the person fire again', async () => {
