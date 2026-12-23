@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Button, Space, Table, Tag, Typography } from 'antd';
 import { EyeOutlined, BranchesOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { getInstancesGateway, type EntityChange } from '../gateway';
+import { getInstancesGateway, type EntityChange } from '../../../api/instances';
 import { EntityAtTransactionModal } from '../EntityAtTransactionModal';
 import { StateMachineAuditModal } from '../StateMachineAuditModal';
 

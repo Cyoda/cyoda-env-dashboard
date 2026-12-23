@@ -1,0 +1,65 @@
+{
+    "currentState": "UNLOCKED",
+    "model": {
+        "$": {
+            "#.deeper": "OBJECT",
+            "#.legs": "OBJECT",
+            "#.mix": "OBJECT",
+            "#.o": "OBJECT",
+            ".big": "BIG_INTEGER",
+            ".deep[*][*]": "INTEGER",
+            ".em[*]": "NULL",
+            ".mix[*]": "INTEGER",
+            ".n": "INTEGER",
+            ".nul": "STRING",
+            ".o": "INTEGER",
+            ".p": "[INTEGER, STRING]",
+            ".x": "INTEGER",
+            ".x[*]": "INTEGER"
+        },
+        "$.deeper[*][*]": {
+            "#": "ARRAY_ELEMENT",
+            ".z": "BOOLEAN"
+        },
+        "$.legs[*]": {
+            "#": "ARRAY_ELEMENT",
+            "#.geo": "OBJECT",
+            "#.stops": "OBJECT",
+            ".m": "STRING"
+        },
+        "$.legs[*].geo": {
+            ".lat": "DOUBLE"
+        },
+        "$.legs[*].stops[*]": {
+            "#": "ARRAY_ELEMENT",
+            ".at": "LOCAL_DATE",
+            ".tags[*]": "STRING"
+        },
+        "$.mix[*]": {
+            "#": "ARRAY_ELEMENT",
+            ".a": "INTEGER"
+        },
+        "$.o": {
+            "#.r": "OBJECT",
+            ".q": "INTEGER"
+        },
+        "$.o.r": {
+            ".s": "STRING"
+        }
+    },
+    "uniqueKeys": [
+        {
+            "id": "by-n",
+            "fields": [
+                "$.n"
+            ]
+        },
+        {
+            "id": "by-n-q",
+            "fields": [
+                "$.n",
+                "$.o.q"
+            ]
+        }
+    ]
+}

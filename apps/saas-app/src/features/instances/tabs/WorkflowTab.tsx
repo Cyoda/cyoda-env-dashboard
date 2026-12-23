@@ -3,7 +3,7 @@ import { Alert, Space, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { GraphicalStateMachine } from '../../graph/GraphicalStateMachine';
 import { getWorkflowGateway, type ModelRef } from '../../../api/workflows';
-import { getInstancesGateway } from '../gateway';
+import { getInstancesGateway } from '../../../api/instances';
 import { queryKeys } from '../../../api/queries';
 import { workflowDocToGraphShape } from '../../graph/workflowDocToGraphShape';
 import { loadPositions, savePositions } from '../../graph/positionsStorage';

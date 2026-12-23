@@ -81,6 +81,8 @@ test.describe.serial('a person with the role', () => {
     });
 
     const quantity = page.locator('.monaco-editor .view-line').filter({ hasText: '"quantity"' });
+    // The entity screen opens on the Data tab; the editor and loopback are on Details.
+    const openDetails = () => page.getByRole('tab', { name: 'Details' }).click();
     const save = async () => {
       await page.getByRole('button', { name: 'loopback' }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Fire' }).click();
@@ -108,9 +110,11 @@ test.describe.serial('a person with the role', () => {
       await page.goto(list);
       await expect(page.getByRole('heading', { name: 'Instances' })).toBeVisible();
       await page.getByRole('row', { name: new RegExp(fixture.entityId) }).getByRole('button', { name: 'Open' }).click();
+      await openDetails();
       const changed = await change();
       transaction = await saveAndSucceed();
       await page.reload();
+      await openDetails();
       await expect(quantity).toContainText(changed);
     });
 
@@ -123,11 +127,12 @@ test.describe.serial('a person with the role', () => {
     await watch.storage(page);
 
     await test.step('with the role, work goes on after a recheck', async () => {
-      await page.getByRole('tab', { name: 'Details' }).click();
+      await openDetails();
       await waitUntilRecheckIsDue(page);
       const changed = await change();
       await saveAndSucceed();
       await page.reload();
+      await openDetails();
       await expect(quantity).toContainText(changed);
     });
 

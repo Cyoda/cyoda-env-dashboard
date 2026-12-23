@@ -9,7 +9,7 @@ import { Alert, Button, Input, Space, Table, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { ModelPicker } from '../../components/ModelPicker';
 import type { ModelRef } from '../../api/workflows';
-import { getInstancesGateway, type EntitySummary } from './gateway';
+import { getInstancesGateway, type EntitySummary } from '../../api/instances';
 import { AdvancedSearchDrawer } from './AdvancedSearchDrawer';
 
 const { Title } = Typography;

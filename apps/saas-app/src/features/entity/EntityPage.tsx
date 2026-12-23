@@ -1,0 +1,604 @@
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { App, Button, theme, Typography, type InputRef } from 'antd';
+import { Link } from 'react-router-dom';
+import type { ModelRef } from '../../api/workflows/workflowDocTypes';
+import { compare } from './lib/compare';
+import { formatJson, kindOf, type Json } from './lib/json';
+import { inDialog, inHiddenTab, inTextField } from './lib/keys';
+import { formatPath, getAt, parsePath, type Path } from './lib/path';
+import { ancestorIds, changedRows, copyText, hasFieldHistory, visibleRows, type Row } from './lib/rows';
+import { findInEntity, parentsOf, type Found } from './lib/search';
+import { markOf, type Mark } from './lib/versions';
+import { SidePanel } from './side/SidePanel';
+import { Timeline, type TimelineLayout } from './timeline/Timeline';
+import { Tree } from './tree/Tree';
+import { CompareWith } from './CompareWith';
+import { Header } from './Header';
+import { Notice } from './Notice';
+import { PathBack, SearchLine, Toolbar } from './Toolbar';
+import { isNotFound, statusOf, useEntity, useVersion, useVersionData } from './useEntity';
+import { useViewState } from './useViewState';
+import './EntityPage.css';
+
+const CodeView = lazy(() => import('../../components/CodeView').then((m) => ({ default: m.CodeView })));
+
+const NO_MODEL = 'The model of this entity could not be loaded, so the fields it does not have are unknown.';
+const NONE: ReadonlySet<string> = new Set();
+const NOTHING: Found = { here: [], outside: 0, unset: 0 };
+
+export interface EntityPageProps {
+  entityId: string;
+  /** From the link; without it the model named by the entity is used. */
+  modelRef?: ModelRef;
+  /** Shown as a tab of another screen, without a header of its own. */
+  embedded: boolean;
+}
+
+/** The set with the ids added; the same set when it has them all already. */
+function withAll(set: ReadonlySet<string>, more: Iterable<string>): ReadonlySet<string> {
+  let out: Set<string> | undefined;
+  for (const id of more) {
+    if (set.has(id)) continue;
+    out ??= new Set(set);
+    out.add(id);
+  }
+  return out ?? set;
+}
+
+/** The list of Instances, of the entity's model when it is known. */
+function instancesLink(ref: ModelRef | undefined): string {
+  if (ref === undefined) return '/instances';
+  const params = new URLSearchParams({ entityName: ref.entityName, modelVersion: String(ref.modelVersion) });
+  return `/instances?${params.toString()}`;
+}
+
+/**
+ * One entity: its data as a tree or as JSON, with search, the versions in
+ * the address and the notices about what is shown. The address holds the
+ * version, the field, the view and the part open alone; never a value.
+ */
+export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
+  const { message } = App.useApp();
+  const { token } = theme.useToken();
+  const [view, setView] = useViewState();
+  const entity = useEntity(entityId, modelRef);
+  const { latest, versions, deleted } = entity;
+
+  // The version shown: the one in the address, if it exists, else the latest.
+  const latestTx = latest.data?.meta?.transactionId;
+  const asked = view.version !== undefined && view.version !== latestTx ? view.version : undefined;
+  const listed = versions.length > 0 ? versions.some((v) => v.transactionId === asked) : undefined;
+  const other = useVersion(entityId, asked !== undefined && listed !== false ? asked : undefined);
+  // Missing: not in the list, or cyoda-go does not find it. Any other failure can be tried again.
+  const missingVersion = asked !== undefined && (listed === false || (other.isError && isNotFound(other.error)));
+  const failedVersion = asked !== undefined && !missingVersion && other.isError;
+  const askedNumber = asked === undefined ? undefined : versions.find((v) => v.transactionId === asked)?.number;
+  const wanted = asked !== undefined && !missingVersion && !failedVersion ? other.data : latest.data;
+  // While another version loads, the one shown before stays, so that the tree and the panel keep the focus.
+  const loadingVersion = asked !== undefined && !missingVersion && !failedVersion && other.data === undefined;
+  const [held, setHeld] = useState(wanted);
+  if (wanted !== undefined && wanted !== held) setHeld(wanted);
+  const envelope = wanted ?? (loadingVersion ? held : undefined);
+  const shownTx = envelope?.meta?.transactionId;
+  const earlier = shownTx !== undefined && latestTx !== undefined && shownTx !== latestTx;
+  const data = useMemo<Json | undefined>(() => (envelope ? ((envelope.data ?? {}) as Json) : undefined), [envelope]);
+
+  const model = entity.model.data;
+  const modelFailed = entity.model.isError || (latest.isSuccess && entity.ref === undefined);
+  const [unsetWanted, setUnsetWanted] = useState(false);
+  const showUnset = unsetWanted && model !== undefined;
+
+  // The part open alone, when the shown version has it.
+  const [root, partGone] = useMemo((): [Path, boolean] => {
+    if (view.alone === undefined || data === undefined) return [[], false];
+    const path = parsePath(view.alone);
+    const at = path && getAt(data, path);
+    return path && at !== undefined && (kindOf(at) === 'object' || kindOf(at) === 'list') ? [path, false] : [[], true];
+  }, [view.alone, data]);
+  const part = useMemo(() => (data === undefined ? undefined : getAt(data, root)), [data, root]);
+  // A part the shown version lacks leaves the address, and a notice says so until another version or part is shown.
+  const [missingPart, setMissingPart] = useState<{ path: string; tx?: string }>();
+  const goneAlone = partGone && !loadingVersion ? view.alone : undefined;
+  useEffect(() => {
+    if (goneAlone === undefined) return;
+    setMissingPart({ path: goneAlone, tx: shownTx });
+    setView({ alone: undefined }, 'replace');
+  }, [goneAlone, shownTx, setView]);
+  useEffect(() => {
+    if (root.length > 0) setMissingPart(undefined);
+  }, [root]);
+  useEffect(() => setMissingPart((now) => (now && now.tx !== shownTx ? undefined : now)), [shownTx]);
+
+  // Comparing with the version in the address, when it is listed, has data and is not the one shown.
+  const comparable = useMemo(
+    () => versions.filter((v) => v.kind !== 'deleted' && v.transactionId !== undefined),
+    [versions],
+  );
+  const withVersion = view.compareWith === undefined ? undefined : comparable.find((v) => v.transactionId === view.compareWith);
+  const listKnown = versions.length > 0;
+  useEffect(() => {
+    if (view.compareWith === undefined || !listKnown) return;
+    if (withVersion === undefined || view.compareWith === shownTx) setView({ compareWith: undefined }, 'replace');
+  }, [view.compareWith, listKnown, withVersion, shownTx, setView]);
+  const comparing = withVersion !== undefined && shownTx !== undefined && withVersion.transactionId !== shownTx;
+  const otherTx = comparing ? withVersion.transactionId : undefined;
+  const otherQuery = useVersion(entityId, otherTx !== latestTx ? otherTx : undefined);
+  const otherEnvelope = otherTx === undefined ? undefined : otherTx === latestTx ? latest.data : otherQuery.data;
+  const otherData = useMemo<Json | undefined>(
+    () => (otherEnvelope ? ((otherEnvelope.data ?? {}) as Json) : undefined),
+    [otherEnvelope],
+  );
+  // The other version is before, the shown one after: an addition is only in the shown version.
+  const diff = useMemo(
+    () => (comparing && otherData !== undefined && data !== undefined && otherData !== data ? compare(otherData, data) : undefined),
+    [comparing, otherData, data],
+  );
+  const compareState = diff !== undefined ? 'ready' : otherTx !== latestTx && otherQuery.isError ? 'failed' : 'loading';
+  const otherName = withVersion === undefined ? undefined : `version ${withVersion.number}`;
+  // The version Compare takes: the one before the shown one, on the first the next one.
+  const shownAt = comparable.findIndex((v) => v.transactionId === shownTx);
+  const defaultOther = shownAt < 0 || comparable.length < 2 ? undefined : comparable[shownAt > 0 ? shownAt - 1 : 1];
+  const compareReason =
+    comparable.length === 1 ? 'There is only one version.' : entity.versionsFailed ? 'Compare needs the list of versions, which could not be loaded.' : undefined;
+  const changes = useMemo(
+    () => (diff === undefined || data === undefined ? undefined : changedRows({ data, root, open: NONE, showUnset: false, diff })),
+    [diff, data, root],
+  );
+  // The step position belongs to one comparison: a new one starts before the first change.
+  const [stepped, setStepped] = useState<{ of?: typeof changes; at: number }>({ at: -1 });
+  const changeAt = changes !== undefined && stepped.of === changes ? stepped.at : -1;
+  const [onlyChanges, setOnlyChanges] = useState(false);
+  // Only changes ends with the comparison, also when Back ends it.
+  useEffect(() => {
+    if (!comparing) setOnlyChanges(false);
+  }, [comparing]);
+
+  const [open, setOpen] = useState<ReadonlySet<string>>(NONE);
+  const [selected, setSelected] = useState<string | undefined>(view.field);
+
+  // Search. Typing stays quick: the tree follows the deferred text.
+  const [query, setQuery] = useState('');
+  const deferred = useDeferredValue(query);
+  const q = deferred.trim();
+  const [hit, setHit] = useState(-1);
+  const [only, setOnly] = useState(false);
+  const [jsonHits, setJsonHits] = useState(0);
+  const found = useMemo(
+    () => (data === undefined || q === '' ? NOTHING : findInEntity(q, { data, model, root, open: NONE, showUnset })),
+    [q, data, model, root, showUnset],
+  );
+
+  // A new query opens what it needs, once: a later Collapse all wins until the query or the version changes.
+  const searchKey = (text: string) => `${shownTx ?? ''}\n${text}`;
+  const searched = useRef('');
+  const key = searchKey(q);
+  useEffect(() => {
+    if (key === searched.current) return;
+    searched.current = key;
+    setHit(-1);
+    if (found.here.length > 0) setOpen((now) => withAll(now, parentsOf(found.here)));
+  }, [key, found]);
+
+  // The field in the address is selected and shown.
+  useEffect(() => {
+    setSelected(view.field);
+    if (view.field !== undefined) setOpen((now) => withAll(now, ancestorIds(view.field!)));
+  }, [view.field]);
+
+  const tree = view.view === 'tree';
+  // Only matches and Only changes keep the rows that pass both, and open what is needed to show them.
+  const matchesOnly = only && tree && q !== '' ? found.here : undefined;
+  const changesOnly = onlyChanges && tree ? changes : undefined;
+  const [onlyIds, openFor] = useMemo((): [ReadonlySet<string> | undefined, string[] | undefined] => {
+    if (matchesOnly && changesOnly) {
+      const changed = new Set(changesOnly.all);
+      const both = matchesOnly.filter((id) => changed.has(id));
+      return [new Set(both), both];
+    }
+    if (matchesOnly) return [new Set(matchesOnly), matchesOnly];
+    if (changesOnly) return [new Set(changesOnly.all), changesOnly.top];
+    return [undefined, undefined];
+  }, [matchesOnly, changesOnly]);
+  const shownOpen = useMemo(() => (openFor ? withAll(open, parentsOf(openFor)) : open), [openFor, open]);
+  const treeDiff = tree ? diff : undefined;
+  const rows = useMemo(
+    () =>
+      data === undefined ? [] : visibleRows({ data, model, root, open: shownOpen, showUnset, only: onlyIds, diff: treeDiff }),
+    [data, model, root, shownOpen, showUnset, onlyIds, treeDiff],
+  );
+
+  // Every place of the shown version, set or in the model, and what only the other version has:
+  // tells whether the field in the address exists.
+  const places = useMemo(() => {
+    if (view.field === undefined || data === undefined) return undefined;
+    const all = visibleRows({ data, model, root: [], open: NONE, openAll: true, showUnset: true, diff });
+    return new Map(all.map((r) => [r.id, r]));
+  }, [view.field, data, model, diff]);
+  // A row only the other version has exists once the comparison is there.
+  const compareSettling =
+    view.compareWith !== undefined && diff === undefined && compareState !== 'failed' && !entity.versionsFailed;
+  const missingField =
+    view.field !== undefined && places && !loadingVersion && !entity.model.isLoading && !compareSettling && !places.has(view.field)
+      ? view.field
+      : undefined;
+  const selectedRow = view.field === undefined ? undefined : places?.get(view.field);
+
+  // One loader of the versions' data for the page: the side panel's history and the timeline's marks.
+  const markRow = hasFieldHistory(selectedRow) ? selectedRow : undefined;
+  const history = useVersionData(entityId, versions, markRow !== undefined);
+  const markPath = markRow?.path;
+  const marks = useMemo(() => {
+    if (markPath === undefined) return undefined;
+    const out = new Map<string, Mark>();
+    versions.forEach((v, i) => {
+      if (v.kind !== 'deleted' && v.transactionId !== undefined) out.set(v.transactionId, markOf(versions, history.loaded, i, markPath));
+    });
+    return out;
+  }, [markPath, versions, history.loaded]);
+  // Without the audit, the shown and the latest version still have their state from the entity itself.
+  const shownState = envelope?.meta?.state;
+  const latestState = latest.data?.meta?.state;
+  const timelineVersions = useMemo(
+    () =>
+      versions
+        .filter((v) => v.kind !== 'deleted')
+        .map((v) => {
+          if (v.state !== undefined || v.transactionId === undefined) return v;
+          const state = v.transactionId === shownTx ? shownState : v.transactionId === latestTx ? latestState : undefined;
+          return state === undefined ? v : { ...v, state };
+        }),
+    [versions, shownTx, shownState, latestTx, latestState],
+  );
+  const [timelineLayout, setTimelineLayout] = useState<TimelineLayout>();
+
+  // Focus goes somewhere sensible when the control that had it goes away.
+  const searchRef = useRef<InputRef>(null);
+  const dataRef = useRef<HTMLDivElement>(null);
+  const [focusTo, setFocusTo] = useState<'search' | 'data'>();
+  useEffect(() => {
+    if (focusTo === 'search') searchRef.current?.focus();
+    else if (focusTo === 'data') dataRef.current?.querySelector<HTMLElement>('[role="tree"], .cm-content')?.focus();
+    if (focusTo) setFocusTo(undefined);
+  }, [focusTo]);
+
+  // `/` goes to the search, unless the focus is in a text field.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+      if (inTextField(event.target) || inDialog(event.target)) return;
+      const input = searchRef.current?.input;
+      if (!input || inHiddenTab(input)) return;
+      event.preventDefault();
+      input.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Escape clears the selected field, unless the focus is in a text field or a dialog.
+  const fieldSelected = view.field !== undefined;
+  useEffect(() => {
+    if (!fieldSelected) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (inTextField(event.target) || inDialog(event.target)) return;
+      // Not in a tab that is hidden.
+      if (inHiddenTab(dataRef.current)) return;
+      setSelected(undefined);
+      setView({ field: undefined }, 'replace');
+      setFocusTo('data');
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [fieldSelected, setView]);
+
+  const copy = useCallback(
+    async (text: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        void message.success('Copied');
+      } catch {
+        void message.error('Could not copy');
+      }
+    },
+    [message],
+  );
+
+  // A row chosen by pointer is a new place in the history; moving the active row by key only replaces it.
+  const onSelect = useCallback(
+    (id: string, how: 'pointer' | 'keyboard') => {
+      setSelected(id);
+      setView({ field: id }, how === 'keyboard' ? 'replace' : 'push');
+    },
+    [setView],
+  );
+  const onToggle = useCallback(
+    (id: string) =>
+      setOpen((now) => {
+        const next = new Set(now);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      }),
+    [],
+  );
+  // The side panel chooses a field, or none: the whole entity.
+  const onPick = useCallback(
+    (id?: string) => {
+      if (id !== undefined) {
+        onSelect(id, 'pointer');
+        return;
+      }
+      setSelected(undefined);
+      setView({ field: undefined }, 'replace');
+      setFocusTo('data');
+    },
+    [onSelect, setView],
+  );
+  // Choosing a version is a new place in the history; the latest one has no version in the address.
+  const onOpenVersion = useCallback(
+    (transactionId: string) => setView({ version: transactionId === latestTx ? undefined : transactionId }),
+    [setView, latestTx],
+  );
+  const onCopy = useCallback((row: Row, what: 'value' | 'path') => void copy(copyText(row, what)), [copy]);
+  const onOpenAlone = useCallback((row: Row) => setView({ alone: formatPath(row.path) }), [setView]);
+  const [panelShown, setPanelShown] = useState(true);
+
+  const count = tree ? found.here.length : jsonHits;
+  const step = (direction: 1 | -1) => {
+    // Enter right after typing comes before the deferred search: search the text as it is now.
+    const typed = query.trim();
+    const late = tree && typed !== q && data !== undefined;
+    const matches = late ? findInEntity(typed, { data, model, root, open: NONE, showUnset }).here : found.here;
+    if (late) {
+      // What the search effect would do once the deferred text arrives.
+      searched.current = searchKey(typed);
+      if (matches.length > 0) setOpen((was) => withAll(was, parentsOf(matches)));
+    }
+    const total = tree ? matches.length : count;
+    const from = late ? -1 : hit;
+    if (total === 0) return;
+    const next = from < 0 || from >= total ? (direction > 0 ? 0 : total - 1) : (from + direction + total) % total;
+    setHit(next);
+    if (tree) {
+      const id = matches[next];
+      setOpen((now) => withAll(now, ancestorIds(id)));
+      onSelect(id, 'keyboard');
+    }
+  };
+
+  // The rows Only matches and Only changes keep, with their parents: stepping skips the others.
+  const kept = useMemo(() => {
+    if (!onlyIds) return undefined;
+    const out = new Set(onlyIds);
+    for (const id of onlyIds) for (const above of ancestorIds(id)) out.add(above);
+    return out;
+  }, [onlyIds]);
+  const stepChange = (direction: 1 | -1) => {
+    const list = changes?.top ?? [];
+    const n = list.length;
+    let next = changeAt;
+    for (let tries = 0; tries < n; tries++) {
+      next = next < 0 || next >= n ? (direction > 0 ? 0 : n - 1) : (next + direction + n) % n;
+      if (kept && !kept.has(list[next])) continue;
+      const id = list[next];
+      setStepped({ of: changes, at: next });
+      setOpen((now) => withAll(now, ancestorIds(id)));
+      onSelect(id, 'keyboard');
+      return;
+    }
+  };
+
+  // A row only the other version has goes with it.
+  const removedField = selectedRow?.change === 'removed' ? { field: undefined } : {};
+  const toggleCompare = () => {
+    if (comparing) setView({ compareWith: undefined, ...removedField });
+    else if (defaultOther !== undefined) setView({ compareWith: defaultOther.transactionId });
+  };
+
+  const expandAll = () => {
+    if (data === undefined) return;
+    const all = visibleRows({ data, model, root, open: NONE, openAll: true, showUnset, diff: treeDiff });
+    setOpen(new Set(all.filter((r) => r.shape !== 'leaf').map((r) => r.id)));
+  };
+
+  const showUnsetMatches = () => {
+    setUnsetWanted(true);
+    if (data !== undefined) {
+      const all = findInEntity(q, { data, model, root, open: NONE, showUnset: true });
+      setOpen((now) => withAll(now, parentsOf(all.here)));
+    }
+    setFocusTo('search');
+  };
+
+  const showOutside = () => {
+    setView({ alone: undefined });
+    if (data !== undefined) {
+      const all = findInEntity(q, { data, model, root: [], open: NONE, showUnset });
+      setOpen((now) => withAll(now, parentsOf(all.here)));
+    }
+    setFocusTo('search');
+  };
+
+  const openLevel = (path: Path) => {
+    setView({ alone: path.length === 0 ? undefined : formatPath(path) });
+    if (path.length === 0) setFocusTo('data');
+  };
+
+  const jsonText = useMemo(() => (!tree && part !== undefined ? formatJson(part) : ''), [tree, part]);
+
+  let body: React.ReactNode;
+  if (data !== undefined) {
+    body = tree ? (
+      <Tree
+        rows={rows}
+        typed={model !== undefined}
+        selected={selected}
+        otherVersion={otherName}
+        query={q}
+        onSelect={onSelect}
+        onToggle={onToggle}
+        onCopy={onCopy}
+        onOpenAlone={onOpenAlone}
+      />
+    ) : (
+      <Suspense fallback={<Typography.Text className="entity-page__wait">Loading…</Typography.Text>}>
+        <CodeView
+          text={jsonText}
+          label={root.length === 0 ? 'JSON of the entity' : `JSON of ${formatPath(root)}`}
+          query={q}
+          hit={hit}
+          onHits={setJsonHits}
+        />
+      </Suspense>
+    );
+  } else if (latest.isError) {
+    const status = statusOf(latest.error);
+    body = (
+      <div className="entity-page__wait">
+        {status === 404 || status === 403 ? (
+          <>
+            <Typography.Text>There is no entity with this id, or you may not see it.</Typography.Text>{' '}
+            <Link to={instancesLink(modelRef ?? entity.ref)}>Back to Instances</Link>
+          </>
+        ) : (
+          <>
+            <Typography.Text>The entity could not be loaded.</Typography.Text>{' '}
+            <Button size="small" onClick={() => void latest.refetch()}>
+              Try again
+            </Button>
+          </>
+        )}
+      </div>
+    );
+  } else {
+    body = <Typography.Text className="entity-page__wait">Loading…</Typography.Text>;
+  }
+
+  const colours = {
+    '--entity-page-line': token.colorBorderSecondary,
+    '--entity-page-sub': token.colorTextSecondary,
+    '--entity-page-edge': token.colorTextTertiary,
+    '--entity-page-radius': `${token.borderRadius}px`,
+    '--entity-page-mono': token.fontFamilyCode,
+  } as CSSProperties;
+
+  return (
+    <div className="entity-page" style={colours}>
+      {!embedded && (
+        <Header
+          entityId={entityId}
+          modelRef={entity.ref}
+          state={envelope?.meta?.state}
+          deleted={deleted !== undefined}
+          onCopyId={() => void copy(entityId)}
+        />
+      )}
+      <Notice
+        missingVersion={missingVersion}
+        failedVersion={failedVersion ? { number: askedNumber } : undefined}
+        onRetryVersion={() => void other.refetch()}
+        loadingVersion={loadingVersion && data !== undefined ? { number: askedNumber } : undefined}
+        missingPart={missingPart?.tx === shownTx ? missingPart?.path : undefined}
+        missingField={missingField}
+        earlier={
+          earlier
+            ? {
+                version: versions.find((v) => v.transactionId !== undefined && v.transactionId === shownTx),
+                of: versions.filter((v) => v.kind !== 'deleted').length,
+              }
+            : undefined
+        }
+        deleted={deleted}
+        onLatest={() => {
+          setView({ version: undefined });
+          setFocusTo('data');
+        }}
+      />
+      <Timeline
+        versions={timelineVersions}
+        shown={shownTx}
+        marks={marks}
+        deleted={deleted}
+        failed={entity.versionsFailed ? 'versions' : entity.auditFailed ? 'audit' : undefined}
+        onRetry={entity.retryVersions}
+        onOpen={onOpenVersion}
+        layout={timelineLayout}
+        onLayout={setTimelineLayout}
+      />
+      <Toolbar
+        searchRef={searchRef}
+        query={query}
+        onQuery={setQuery}
+        onStep={step}
+        view={view.view}
+        onView={(next) => {
+          setHit(-1);
+          setView({ view: next }, 'replace');
+        }}
+        showUnset={showUnset}
+        unsetOff={model === undefined}
+        unsetReason={model === undefined && modelFailed ? NO_MODEL : undefined}
+        onShowUnset={() => setUnsetWanted((on) => !on)}
+        comparing={comparing}
+        compareOff={!comparing && defaultOther === undefined}
+        compareReason={comparing ? undefined : compareReason}
+        onCompare={toggleCompare}
+        onExpandAll={expandAll}
+        onCollapseAll={() => setOpen(NONE)}
+        onCopyJson={() => {
+          if (part !== undefined) void copy(formatJson(part));
+        }}
+      />
+      <CompareWith
+        active={comparing && tree}
+        versions={versions}
+        shown={shownTx}
+        other={withVersion}
+        onChoose={(transactionId) => setView({ compareWith: transactionId, ...removedField })}
+        state={compareState}
+        onRetry={() => void otherQuery.refetch()}
+        at={changeAt}
+        count={changes?.top.length ?? 0}
+        onStep={stepChange}
+        only={onlyChanges}
+        onOnly={() => setOnlyChanges((on) => !on)}
+      />
+      <SearchLine
+        active={query.trim() !== ''}
+        hit={hit}
+        count={count}
+        onStep={step}
+        offerOnly={tree}
+        only={only}
+        onOnly={() => setOnly((on) => !on)}
+        unset={tree ? found.unset : 0}
+        onUnset={showUnsetMatches}
+        outside={tree ? found.outside : 0}
+        onOutside={showOutside}
+      />
+      {root.length > 0 && <PathBack root={root} onOpen={openLevel} />}
+      <div className="entity-page__main">
+        <div ref={dataRef} className="entity-page__data">
+          {body}
+        </div>
+        {data !== undefined && (
+          <SidePanel
+            row={selectedRow}
+            data={data}
+            model={model}
+            versions={versions}
+            history={history}
+            otherVersion={otherName}
+            onSelect={onPick}
+            onOpenVersion={onOpenVersion}
+            onCopy={(text) => void copy(text)}
+            onOpenAlone={onOpenAlone}
+            shown={panelShown}
+            onShown={setPanelShown}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

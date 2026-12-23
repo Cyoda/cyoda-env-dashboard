@@ -316,7 +316,7 @@ export function historyOf(versions: Version[], loaded: ReadonlyMap<string, Json>
 export function useEntity(entityId: string, ref: ModelRef | undefined): {
   latest: UseQueryResult<EntityEnvelopeResponse>;   // of a deleted entity: its last version
   deleted?: Version;
-  ref?: ModelRef;                                   // the one given, else from meta.modelKey
+  ref?: ModelRef;                                   // the entity's own meta.modelKey; the one given until it is known
   model: UseQueryResult<Model>;
   versions: Version[]; versionsFailed: boolean; auditFailed: boolean; retryVersions(): void;
 };
@@ -568,6 +568,7 @@ export function useDraft(loaded: Json | undefined, model: Model | undefined): {
   - Set to null is there for simple values only; list elements have no Remove field; unset fields can be set
   - a changed row shows the old value and Undo; undoing all leaves no changes; Undo of an invalid value works
   - Tab goes to the next input, also to one not drawn yet; the focus survives every edit
+  - every row action is in the side panel too, as Open alone is (spec 6.1)
   - Cancel with changes asks "Discard 2 changes?"; without, it does not ask
 - [ ] **Step 2: Run, implement, run. Commit** `feat(entity): edit values in the tree`
 
@@ -665,7 +666,7 @@ expect(offersOf(['Book', 'Auto', 'Odd'], 'NEW', [a, b])).toEqual([{ name: 'Book'
   - the question: "Fire Cancel? The state goes from BOOKED to CANCELLED. The data stays as it is, unless the workflow changes it." with "Fire Cancel" and "Keep as BOOKED"; without a target "The workflow decides the next state."
   - it sends the loaded data with `If-Match` through `useSave`; every result of Task 19 is shown here too; off while editing
   - the events dialog: this version or the whole entity, and "cyoda-go does not keep the events of most failed attempts."
-  - `/instances/:instanceId/workflow` shows the graph with the present state, of the workflow `workflowOf` names, else the one `useResolvedWorkflowName` finds; it has no transition buttons, as the viewer has them
+  - `/instances/:instanceId/workflow` shows the graph with the present state, of the workflow `workflowOf` names, else the one `useResolvedWorkflowName` finds for the entity's own model; it has no transition buttons, as the viewer has them
 - [ ] **Step 2: Run, implement, run. Commit** `feat(entity): transitions and workflow events`
 
 ### Task 21: Nothing typed is lost
@@ -686,7 +687,9 @@ expect(offersOf(['Book', 'Auto', 'Odd'], 'NEW', [a, b])).toEqual([{ name: 'Book'
 **Files:**
 - Delete: `InstanceDetail.tsx`, `tabs/`, `JsonEditor.tsx`, `EntityAtTransactionModal.tsx`, `TransitionList.tsx`, `monaco.ts`, their tests, the `.monaco-editor` rules in `App.scss`; the dependencies `monaco-editor`, `@monaco-editor/react`
 - Move: `useResolvedWorkflowName.ts` → `features/entity/`
-- Modify: `routes/index.tsx`, `features/index.ts`, `docs/feature-matrix.md`, `e2e/dashboard/dashboard.spec.ts:83`
+- Modify: `routes/index.tsx`, `features/index.ts`, `features/instances/Instances.tsx`, `T/EntityPage.tsx`, `T/useEntity.ts`, `docs/feature-matrix.md`, `e2e/dashboard/dashboard.spec.ts:83`
+
+**The address carries only the entity.** The id names the entity, and the entity names its model (`meta.modelKey`); a second model in the address can only disagree with it. So `/instances/:instanceId` takes no `entityName`, `modelVersion` or `workflowName`: the Instances list stops writing them, the viewer ignores them in old addresses (they stay, so a bookmark still opens), and `useEntity(entityId)` loses its `ref` parameter. "Back to Instances", the workflow lookup and the title use the entity's own model. The address keeps what the viewer shows: `v`, `field`, `with`, `view`, `alone`.
 - Create: `e2e/entity/editing.spec.ts`; rewrite what is in `e2e/instances/` for the old tabs
 
 - [ ] **Step 1: Write the browser tests**, each checked in cyoda-go through the `cyoda` fixture:
@@ -696,6 +699,8 @@ expect(offersOf(['Book', 'Auto', 'Odd'], 'NEW', [a, b])).toEqual([{ name: 'Book'
   - a misfit at each `changeLevel` (none, `ARRAY_LENGTH`, `ARRAY_ELEMENTS`, `TYPE`, `STRUCTURAL`), as checked on 0.9.1: a text in an INTEGER field is refused below `TYPE` and widens the model from there; a new field is refused below `STRUCTURAL`. `Cyoda.setChangeLevel(model, level)` is new in the fixture
   - a transition with two workflows that share a name offers the right ones
   - edit and save by keyboard alone; axe in the editing tree, the review and the dialogs
+  - at 1100 px with the list timeline and the side panel open, the editing tree keeps 480 px and its Types column
+  - Open from the Instances list gives `/instances/<id>` with no model in the address; an old address with a wrong `entityName` and `modelVersion` shows the entity's own model's types, and "Back to Instances" leads to the list of the entity's own model
 - [ ] **Step 2: Make the change, then run** `pnpm exec playwright test`, `pnpm lint`, `pnpm type-check`, and `git grep -il monaco -- apps e2e`. Expected: PASS, and the last prints nothing.
 - [ ] **Step 3: Check** that the workflow screen needs nothing: its JSON view (`ConfigView.tsx`) does not use Monaco. Compare `pnpm build:saas` before and after; put both sizes in the pull request.
 - [ ] **Step 4: Look at it** next to the mockup as in Task 14. **Commit** `feat(entity): the viewer replaces the entity page`, open the pull request.
@@ -732,7 +737,7 @@ expect(conditionOf([{ path: ['ref'], value: 'x', fromVersion: 1, list: 'any' }],
 ```
 
   The tray: ticks by mouse and Space; a pick stays when another version is opened, with "from version 3"; in any element | at this position; the sentence for `looseLists`: "These may be met by different elements of legs."; the count, "Counting…", and after a failure or 10 s "The number is not known." with Show them still on; a count that is overtaken by a newer one is dropped; removing the last pick closes the tray and puts the focus on the tree.
-- [ ] **Step 2: Run, implement, run.** Show them goes to `/instances` with the model in the address and the `FindRequest` in `location.state`. Put `FindRequest` in `api/instances`, since both features use it. **Commit** `feat(entity): find entities with the same values`
+- [ ] **Step 2: Run, implement, run.** Show them goes to `/instances` with the model in the address and the `FindRequest` in `location.state`. Its `modelRef` is the entity's own model. Put `FindRequest` in `api/instances`, since both features use it. **Commit** `feat(entity): find entities with the same values`
 
 ### Task 24: Searches in the background
 
@@ -765,13 +770,14 @@ export function useSearchJob(ref?: ModelRef, condition?: unknown): {
   - the advanced search runs as a job too, and finds more than 1,000 matches page by page: "1,204 found", pages of 20
   - running: "Searching… 4 s" and Cancel; expired: "This result has expired." and Search again; failed: cyoda-go's reason and Search again
   - the plain list and the search by id work as before; choosing another model drops the conditions
+  - the list and the search read numbers exactly, with `exactResponse`; today they parse them lossily
 - [ ] **Step 2: Run, implement, run.** The search by id keeps `search/direct`, at most 100 ids. **Commit** `feat(instances): results page by page, with the searched fields as columns`
 
 ### Task 26: Browser tests and the last pull request
 
 **Files:** Create `e2e/entity/find.spec.ts`; modify `e2e/instances/advanced-search.spec.ts`, `docs/feature-matrix.md`.
 
-- [ ] **Step 1: Write the browser tests**: tick a value and a list field, read the number, Show them, open a result; `12345678901234567890` finds only its own entity; an advanced search with 1,100 matches shows the last page; the tray by keyboard alone; axe on tray and results.
+- [ ] **Step 1: Write the browser tests**: tick a value and a list field, read the number, Show them, open a result; `12345678901234567890` finds only its own entity; an advanced search with 1,100 matches shows the last page; the tray by keyboard alone; axe on tray and results; at 1100 px with the tray open, the tree keeps its Types column.
 - [ ] **Step 2: Run** `pnpm exec playwright test`, `pnpm lint`, `pnpm type-check` and the Go tests. Expected: PASS.
 - [ ] **Step 3: Go through spec sections 2 to 15** once more against the running dashboard; anything missing is fixed here or filed as an issue, not listed in the pull request.
 - [ ] **Step 4: Update** `docs/feature-matrix.md` and set the spec's status to "Built". **Commit**, open the pull request.

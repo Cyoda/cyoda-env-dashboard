@@ -11,7 +11,7 @@ import React from 'react';
 import { App, Button, Space, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getWorkflowGateway, type ModelRef } from '../../api/workflows';
-import { getInstancesGateway } from './gateway';
+import { getInstancesGateway } from '../../api/instances';
 import { queryKeys } from '../../api/queries';
 import { isStale, problemOf } from '../../api/cyodaProblem';
 
@@ -45,6 +45,10 @@ export const TransitionList: React.FC<TransitionListProps> = ({ entityId, modelR
   const invalidate = () => Promise.all([
     queryClient.invalidateQueries({ queryKey: ['instances', 'load', entityId] }),
     queryClient.invalidateQueries({ queryKey: ['instances', 'changes', entityId] }),
+    // The viewer reads them again; the versions it read once stay, as they never change.
+    queryClient.invalidateQueries({ queryKey: ['entity', entityId, 'latest'] }),
+    queryClient.invalidateQueries({ queryKey: ['entity', entityId, 'changes'] }),
+    queryClient.invalidateQueries({ queryKey: ['entity', entityId, 'events'] }),
   ]);
 
   const showFailure = (e: unknown) => {

@@ -4,10 +4,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { StateMachineAuditModal } from '../StateMachineAuditModal';
-import { getInstancesGateway } from '../gateway';
+import { getInstancesGateway } from '../../../api/instances';
 
-vi.mock('../gateway', async () => {
-  const actual = await vi.importActual<any>('../gateway');
+vi.mock('../../../api/instances', async () => {
+  const actual = await vi.importActual<any>('../../../api/instances');
   return { ...actual, getInstancesGateway: vi.fn() };
 });
 

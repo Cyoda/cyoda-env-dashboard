@@ -1,0 +1,348 @@
+import { useMemo, useState } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { parseExact } from '../../../api/exactJson';
+import { compare } from '../lib/compare';
+import type { Json } from '../lib/json';
+import { parseSimpleView, type Model } from '../lib/model';
+import { visibleRows } from '../lib/rows';
+import { fakeLayout } from './testLayout';
+import { Tree, type TreeProps } from './Tree';
+
+const parse = (text: string) => parseExact(text) as Json;
+
+fakeLayout();
+
+interface HarnessProps extends Partial<TreeProps> {
+  data: string;
+  model?: Model;
+  showUnset?: boolean;
+  initiallyOpen?: string[];
+  other?: string;
+}
+
+/** The tree with the state a page keeps: what is open and what is selected. */
+function Harness({ data, model, showUnset = false, initiallyOpen = [], other, ...props }: HarnessProps) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set(initiallyOpen));
+  const [selected, setSelected] = useState<string>();
+  const value = useMemo(() => parse(data), [data]);
+  const diff = useMemo(() => (other === undefined ? undefined : compare(parse(other), value)), [other, value]);
+  const rows = useMemo(
+    () => visibleRows({ data: value, model, root: [], open, showUnset, diff }),
+    [value, model, open, showUnset, diff],
+  );
+  const toggle = (id: string) =>
+    setOpen((now) => {
+      const next = new Set(now);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  return (
+    <>
+      <Tree
+        rows={rows}
+        typed={model !== undefined}
+        selected={selected}
+        onSelect={setSelected}
+        onToggle={toggle}
+        onCopy={() => {}}
+        onOpenAlone={() => {}}
+        {...props}
+      />
+      <button type="button">after</button>
+    </>
+  );
+}
+
+const items = () => screen.getAllByRole('treeitem');
+const item = (id: string) => items().find((el) => el.dataset.id === id);
+const active = () => {
+  const tree = screen.getByRole('tree');
+  const id = tree.getAttribute('aria-activedescendant');
+  return id ? document.getElementById(id)?.dataset.id : undefined;
+};
+
+const model = parseSimpleView({
+  model: { $: { '.s': 'STRING', '.n': 'INTEGER', '.z': 'STRING', '.u': 'STRING' } },
+});
+
+describe('Tree', () => {
+  it('shows values as JSON, null, not set and what the model lacks', () => {
+    render(<Harness data='{"s":"5","n":5,"z":null,"x":12345678901234567890}' model={model} showUnset />);
+    const value = (id: string) => within(item(id)!).getByTestId('value').textContent;
+    const types = (id: string) => within(item(id)!).getByTestId('types').textContent;
+    expect(value('$.s')).toBe('"5"');
+    expect(value('$.n')).toBe('5');
+    expect(value('$.z')).toBe('null');
+    expect(value('$.u')).toBe('not set');
+    expect(value('$.x')).toBe('12345678901234567890');
+    expect(types('$.s')).toBe('STRING');
+    expect(types('$.x')).toBe('not in the model');
+  });
+
+  it('leaves out the types without a model', () => {
+    render(<Harness data='{"s":"5"}' />);
+    expect(within(item('$.s')!).queryByTestId('types')).toBeNull();
+  });
+
+  it('follows the ARIA tree pattern', async () => {
+    render(<Harness data='{"a":{"b":1,"c":2},"d":3}' initiallyOpen={['$.a']} />);
+    const tree = screen.getByRole('tree');
+    expect(tree).toHaveAttribute('aria-label');
+    expect(item('$.a')).toHaveAttribute('aria-level', '1');
+    expect(item('$.a')).toHaveAttribute('aria-expanded', 'true');
+    expect(item('$.a')).toHaveAttribute('aria-posinset', '1');
+    expect(item('$.a')).toHaveAttribute('aria-setsize', '2');
+    expect(item('$.a.c')).toHaveAttribute('aria-level', '2');
+    expect(item('$.a.c')).toHaveAttribute('aria-posinset', '2');
+    expect(item('$.a.c')).toHaveAttribute('aria-setsize', '2');
+    expect(item('$.a.c')).not.toHaveAttribute('aria-expanded');
+    expect(item('$.d')).toHaveAttribute('aria-selected', 'false');
+    await userEvent.click(within(item('$.d')!).getByTestId('value'));
+    expect(item('$.d')).toHaveAttribute('aria-selected', 'true');
+    expect(active()).toBe('$.d');
+  });
+
+  it('moves with the keys and is one Tab stop', async () => {
+    const user = userEvent.setup();
+    render(<Harness data='{"a":{"b":{"c":1}},"d":2}' />);
+    await user.tab(); // the width of the name column comes first
+    await user.tab();
+    expect(screen.getByRole('tree')).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(active()).toBe('$.a');
+    await user.keyboard('{ArrowDown}');
+    expect(active()).toBe('$.d');
+    await user.keyboard('{ArrowUp}');
+    expect(active()).toBe('$.a');
+    await user.keyboard('{End}');
+    expect(active()).toBe('$.d');
+    await user.keyboard('{Home}');
+    expect(active()).toBe('$.a');
+
+    await user.keyboard('{ArrowRight}');
+    expect(item('$.a')).toHaveAttribute('aria-expanded', 'true');
+    expect(active()).toBe('$.a');
+    await user.keyboard('{ArrowRight}');
+    expect(active()).toBe('$.a.b');
+    await user.keyboard('{ArrowLeft}');
+    expect(active()).toBe('$.a');
+    expect(item('$.a')).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard('{ArrowLeft}');
+    expect(item('$.a')).toHaveAttribute('aria-expanded', 'false');
+    expect(active()).toBe('$.a');
+
+    await user.keyboard('{Enter}');
+    expect(item('$.a')).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard('{Enter}');
+    expect(item('$.a')).toHaveAttribute('aria-expanded', 'false');
+
+    expect(screen.getByRole('tree')).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'after' })).toHaveFocus();
+  });
+
+  it('gives an empty object or list no twisty, and opens it not', async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    render(<Harness data='{"e":{},"l":[],"o":{"x":1}}' onToggle={onToggle} />);
+    for (const id of ['$.e', '$.l']) {
+      expect(item(id)).not.toHaveAttribute('aria-expanded');
+      expect(item(id)!.querySelector('.entity-tree__twisty')!.childElementCount).toBe(0);
+    }
+    expect(item('$.o')).toHaveAttribute('aria-expanded', 'false');
+    await user.click(within(item('$.e')!).getByTestId('name'));
+    await user.keyboard('{ArrowRight}{Enter}');
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it('opens an empty object the model has fields for, while unset fields are shown', () => {
+    const withFields = parseSimpleView({ model: { $: { '#.e': 'OBJECT' }, '$.e': { '.q': 'STRING' } } });
+    render(<Harness data='{"e":{}}' model={withFields} showUnset />);
+    expect(item('$.e')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('keeps the keys on the nearest shown row above a selected row that is no longer shown', async () => {
+    const user = userEvent.setup();
+    const data = parse('{"a":1,"b":{"y":2},"c":3}');
+    const rowsOf = (open: string[]) => visibleRows({ data, root: [], open: new Set(open), showUnset: false });
+    const onSelect = vi.fn();
+    const props = { typed: false, selected: '$.b.y', onSelect, onToggle: vi.fn(), onCopy: vi.fn(), onOpenAlone: vi.fn() };
+    const { rerender } = render(<Tree rows={rowsOf(['$.b'])} {...props} />);
+    expect(active()).toBe('$.b.y');
+    rerender(<Tree rows={rowsOf([])} {...props} />);
+    expect(active()).toBe('$.b');
+    expect(item('$.b')).toHaveAttribute('aria-selected', 'false');
+    screen.getByRole('tree').focus();
+    await user.keyboard('{ArrowDown}');
+    expect(onSelect).toHaveBeenLastCalledWith('$.c', 'keyboard');
+  });
+
+  it('draws only the visible rows of 10,000, and End shows the last one', async () => {
+    const user = userEvent.setup();
+    const data = JSON.stringify({ items: Array.from({ length: 10_000 }, (_, i) => i) });
+    render(<Harness data={data} initiallyOpen={['$.items']} />);
+    expect(items().length).toBeGreaterThan(5);
+    expect(items().length).toBeLessThan(100);
+    await user.click(within(item('$.items[3]')!).getByTestId('value'));
+    await user.keyboard('{End}');
+    expect(active()).toBe('$.items[9999]');
+    // The rows around it are drawn too: the tree scrolled, not only the active row is kept.
+    await waitFor(() => expect(item('$.items[9990]')).toBeDefined());
+    expect(item('$.items[9999]')).toBeDefined();
+    expect(items().length).toBeLessThan(100);
+  });
+
+  it('names the other version of a changed row, never "was"', () => {
+    render(
+      <Harness
+        data='{"amount":241,"tags":["a"],"new":1}'
+        other='{"amount":240,"tags":["a","b"],"gone":true}'
+        otherVersion="version 5"
+        initiallyOpen={['$.tags']}
+      />,
+    );
+    expect(item('$.amount')).toHaveTextContent('version 5: 240');
+    expect(item('$.new')).toHaveTextContent('only in this version');
+    expect(item('$.new')).not.toHaveTextContent('version 5');
+    expect(item('$.gone')).toHaveTextContent('only in version 5');
+    expect(item('$.tags[-2]')).toHaveTextContent('only in version 5');
+    expect(screen.getByRole('tree')).not.toHaveTextContent(/\bwas\b/);
+  });
+
+  it('shows the id as the name tooltip, but not the [-2] id of a removed row', () => {
+    render(<Harness data='{"legs":[{"m":"a"}]}' other='{"legs":[{"m":"a"},{"m":"b"}]}' initiallyOpen={['$.legs']} />);
+    expect(within(item('$.legs[0]')!).getByTestId('name')).toHaveAttribute('title', '$.legs[0]');
+    const removed = items().find((el) => el.dataset.id === '$.legs[-2]')!;
+    expect(removed).toBeTruthy();
+    expect(within(removed).getByTestId('name')).not.toHaveAttribute('title');
+  });
+
+  it('counts the changes inside a closed parent', () => {
+    render(<Harness data='{"a":{"b":2,"c":3}}' other='{"a":{"b":1,"c":4}}' otherVersion="version 5" />);
+    expect(item('$.a')).toHaveTextContent('2 changes inside');
+  });
+
+  it('offers Copy, Path and Open alone on a row', () => {
+    const onCopy = vi.fn();
+    const onOpenAlone = vi.fn();
+    render(<Harness data='{"o":{"a":1},"s":"x"}' onCopy={onCopy} onOpenAlone={onOpenAlone} />);
+    fireEvent.click(within(item('$.s')!).getByRole('button', { name: 'Copy', hidden: true }));
+    expect(onCopy).toHaveBeenLastCalledWith(expect.objectContaining({ id: '$.s' }), 'value');
+    fireEvent.click(within(item('$.s')!).getByRole('button', { name: 'Path', hidden: true }));
+    expect(onCopy).toHaveBeenLastCalledWith(expect.objectContaining({ id: '$.s' }), 'path');
+    expect(within(item('$.s')!).queryByRole('button', { name: 'Open alone', hidden: true })).toBeNull();
+    fireEvent.click(within(item('$.o')!).getByRole('button', { name: 'Open alone', hidden: true }));
+    expect(onOpenAlone).toHaveBeenCalledWith(expect.objectContaining({ id: '$.o' }));
+  });
+
+  it('tells whether a row was chosen by pointer or moved to by keyboard', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(<Harness data='{"a":1,"b":2,"c":3}' onSelect={onSelect} />);
+    await user.click(within(item('$.a')!).getByTestId('value'));
+    expect(onSelect).toHaveBeenLastCalledWith('$.a', 'pointer');
+    await user.keyboard('{ArrowDown}');
+    expect(onSelect).toHaveBeenLastCalledWith('$.a', 'keyboard');
+    await user.keyboard('{End}');
+    expect(onSelect).toHaveBeenLastCalledWith('$.c', 'keyboard');
+    await user.keyboard('{Home}');
+    expect(onSelect).toHaveBeenLastCalledWith('$.a', 'keyboard');
+  });
+
+  it('marks the searched text in names and values, keeping the text the same', () => {
+    render(<Harness data='{"legJfk":"to JFK","n":12,"o":{"jfk":1}}' query="jfk" />);
+    const marks = (id: string) => [...item(id)!.querySelectorAll('mark')].map((m) => m.textContent);
+    expect(marks('$.legJfk')).toEqual(['Jfk', 'JFK']);
+    expect(within(item('$.legJfk')!).getByTestId('value').textContent).toBe('"to JFK"');
+    expect(marks('$.n')).toEqual([]);
+    // A preview is not marked: only names and values of leaves are.
+    expect(marks('$.o')).toEqual([]);
+  });
+
+  it('shows field names as text', () => {
+    render(<Harness data='{"<b>x</b>":"<i>y</i>"}' />);
+    expect(screen.getByText('<b>x</b>')).toBeInTheDocument();
+    expect(screen.getByText('"<i>y</i>"')).toBeInTheDocument();
+    expect(document.querySelector('b b, i')).toBeNull();
+  });
+
+  it('indents 18 px up to depth 6, then 8 px', () => {
+    const deep = '{"a":{"b":{"c":{"d":{"e":{"f":{"g":{"h":1}}}}}}}}';
+    const open = ['$.a', '$.a.b', '$.a.b.c', '$.a.b.c.d', '$.a.b.c.d.e', '$.a.b.c.d.e.f', '$.a.b.c.d.e.f.g'];
+    render(<Harness data={deep} initiallyOpen={open} />);
+    const indent = (id: string) => within(item(id)!).getByTestId('name').style.paddingLeft;
+    expect(indent('$.a')).toBe('0px');
+    expect(indent('$.a.b')).toBe('18px');
+    expect(indent('$.a.b.c.d.e.f.g')).toBe('108px');
+    expect(indent('$.a.b.c.d.e.f.g.h')).toBe('116px');
+  });
+
+  it('widens the name column with the depth on show', () => {
+    const { container } = render(<Harness data='{"a":{"b":1}}' initiallyOpen={['$.a']} />);
+    const box = container.querySelector<HTMLElement>('.entity-tree')!;
+    expect(box.style.getPropertyValue('--entity-tree-name')).toBe('238px');
+  });
+
+  it('changes the width of the name column by keyboard', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness data='{"a":{"b":1}}' initiallyOpen={['$.a']} />);
+    const width = () => container.querySelector<HTMLElement>('.entity-tree')!.style.getPropertyValue('--entity-tree-name');
+    await user.tab();
+    const separator = screen.getByRole('separator', { name: 'Width of the name column' });
+    expect(separator).toHaveFocus();
+    expect(separator.closest('[aria-hidden="true"]')).toBeNull();
+    expect(separator).toHaveAttribute('aria-orientation', 'vertical');
+    expect(separator).toHaveAttribute('aria-valuenow', '238');
+    expect(separator).toHaveAttribute('aria-valuemin', '120');
+    // Wider than half the tree (900 px here) would not show.
+    expect(separator).toHaveAttribute('aria-valuemax', '450');
+    await user.keyboard('{ArrowRight}');
+    expect(separator).toHaveAttribute('aria-valuenow', '262');
+    expect(width()).toBe('262px');
+    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(separator).toHaveAttribute('aria-valuenow', '214');
+    expect(width()).toBe('214px');
+    await user.keyboard('{Home}');
+    expect(separator).toHaveAttribute('aria-valuenow', '238');
+    expect(width()).toBe('238px');
+    // Alt+← is the browser's Back: left alone.
+    const back = fireEvent.keyDown(separator, { key: 'ArrowLeft', altKey: true });
+    expect(back).toBe(true);
+    expect(separator).toHaveAttribute('aria-valuenow', '238');
+    await user.tab();
+    expect(screen.getByRole('tree')).toHaveFocus();
+  });
+
+  it('changes the width of the name column by clicks, without dragging', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness data='{"a":1}' />);
+    const width = () => container.querySelector<HTMLElement>('.entity-tree')!.style.getPropertyValue('--entity-tree-name');
+    const separator = screen.getByRole('separator', { name: 'Width of the name column' });
+    await user.click(separator);
+    expect(width()).toBe('244px');
+    // Past the widest it starts again at the narrowest, so every width is reachable.
+    for (let i = 0; i < 10; i++) await user.click(separator);
+    expect(width()).toBe('120px');
+    await user.dblClick(separator);
+    expect(width()).toBe('220px');
+  });
+});
+
+describe('Tree when scrolled', () => {
+  it('names the parents of the first visible row, each leading to it', async () => {
+    const data = JSON.stringify({ a: { items: Array.from({ length: 500 }, (_, i) => i) } });
+    render(<Harness data={data} initiallyOpen={['$.a', '$.a.items']} />);
+    expect(screen.queryByRole('group', { name: 'Parents of the first row' })).toBeNull();
+    const tree = screen.getByRole('tree');
+    tree.scrollTop = 3000;
+    fireEvent.scroll(tree);
+    const line = await screen.findByRole('group', { name: 'Parents of the first row' });
+    const parts = within(line).getAllByRole('button');
+    expect(parts.map((b) => b.textContent)).toEqual(['a', 'items']);
+    fireEvent.click(parts[1]);
+    expect(active()).toBe('$.a.items');
+  });
+});

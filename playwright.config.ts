@@ -22,6 +22,7 @@ export default defineConfig({
   projects: [
     { name: 'dashboard', testDir: './e2e/dashboard' },
     { name: 'instances', testDir: './e2e/instances' },
+    { name: 'entity', testDir: './e2e/entity' },
     { name: 'workflows', testDir: './e2e/workflows' },
   ],
 });

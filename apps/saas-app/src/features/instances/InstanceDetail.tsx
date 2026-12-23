@@ -1,5 +1,5 @@
 /**
- * InstanceDetail — one entity, in four tabs.
+ * InstanceDetail — one entity, in four tabs, or five with the data tab first.
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.8
  */
@@ -13,13 +13,21 @@ import { WorkflowTab } from './tabs/WorkflowTab';
 import { AuditTab } from './tabs/AuditTab';
 import { DataLineageTab } from './tabs/DataLineageTab';
 import { useResolvedWorkflowName } from './useResolvedWorkflowName';
+import { useNarrow } from '../../components/useNarrow';
 
 const { Title, Text } = Typography;
 
-export const InstanceDetail: React.FC = () => {
+export interface InstanceDetailProps {
+  /** Given: the first tab, "Data", shows it and is open at first. */
+  dataTab?: React.ReactNode;
+}
+
+export const InstanceDetail: React.FC<InstanceDetailProps> = ({ dataTab }) => {
   const { instanceId: entityId } = useParams<{ instanceId: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  // On a narrow screen the page needs its width for the tabs and the data.
+  const narrow = useNarrow();
   const entityName = searchParams.get('entityName') ?? '';
   const modelVersionParam = searchParams.get('modelVersion');
   const modelVersion = modelVersionParam === null ? NaN : Number(modelVersionParam);
@@ -31,17 +39,17 @@ export const InstanceDetail: React.FC = () => {
   const { workflowName, isLoading: workflowNameLoading } = useResolvedWorkflowName(modelRef, urlWorkflowName);
 
   const items = useMemo(() => [
+    ...(dataTab === undefined ? [] : [{ key: 'data', label: 'Data', children: dataTab }]),
     { key: 'details', label: 'Details', children: <DetailsTab entityId={entityId!} modelRef={modelRef} workflowName={workflowName ?? ''} /> },
     { key: 'workflow', label: 'Workflow', children: <WorkflowTab entityId={entityId!} modelRef={modelRef} workflowName={workflowName ?? ''} /> },
     { key: 'audit', label: 'Audit', children: <AuditTab entityId={entityId!} /> },
     { key: 'lineage', label: 'Data Lineage', children: <DataLineageTab entityId={entityId!} /> },
-   
-  ], [entityId, modelRef, workflowName]);
+  ], [dataTab, entityId, modelRef, workflowName]);
 
   if (!entityId) return null;
 
   return (
-    <Space direction="vertical" style={{ width: '100%', padding: 16 }} size="middle">
+    <Space direction="vertical" style={{ width: '100%', padding: narrow ? '16px 0' : 16 }} size="middle">
       <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(
         `/instances?entityName=${encodeURIComponent(entityName)}&modelVersion=${modelVersion}`,
       )}>Back to Instances</Button>

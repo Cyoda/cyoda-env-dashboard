@@ -107,3 +107,42 @@
   margin-right: 16px;
   color: var(--refine-text-secondary);
 }
+
+.saas-app-header .menu-button {
+  margin-right: 8px;
+  color: var(--refine-text-primary) !important;
+}
+
+// Narrow screens: the header keeps to the width of the window.
+@media (max-width: 767.98px) {
+  .saas-app-header {
+    padding: 0 12px;
+
+    .header-content {
+      gap: 8px;
+      justify-content: flex-start;
+
+      .logo-section {
+        flex: none;
+
+        .cyoda-logo {
+          width: 130px;
+        }
+      }
+
+      .header-right {
+        flex: 1 1 auto;
+        min-width: 0;
+        justify-content: flex-end;
+      }
+    }
+
+    .session-info {
+      min-width: 0;
+      margin-right: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+}

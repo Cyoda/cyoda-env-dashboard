@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { message } from 'antd';
 import { AxiosError, AxiosHeaders, type AxiosAdapter } from 'axios';
-import { axios } from '../../../api';
+import { axios } from '..';
 import { HttpInstancesGateway } from './HttpInstancesGateway';
 
 // With the real axios instance, because the fault was in how it reads the body:

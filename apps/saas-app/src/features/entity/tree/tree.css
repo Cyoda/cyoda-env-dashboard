@@ -1,0 +1,330 @@
+/* The tree of an entity. Colours come from the antd theme through the variables Tree sets. */
+
+.entity-tree {
+  --entity-tree-types: 214px;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--entity-tree-bg);
+  color: var(--entity-tree-text);
+}
+
+.entity-tree__head,
+.entity-tree__row {
+  display: grid;
+  grid-template-columns: min(var(--entity-tree-name), 50%) minmax(0, 1fr);
+  align-items: center;
+  padding: 0 12px;
+}
+
+.entity-tree--typed .entity-tree__head,
+.entity-tree--typed .entity-tree__row {
+  grid-template-columns: min(var(--entity-tree-name), 50%) minmax(0, 1fr) var(--entity-tree-types);
+}
+
+.entity-tree__head {
+  flex: none;
+  height: 30px;
+  font-size: 13px;
+  color: var(--entity-tree-sub);
+  border-bottom: 1px solid var(--entity-tree-line);
+}
+
+.entity-tree__head-name {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+}
+
+.entity-tree__resize {
+  position: absolute;
+  right: 2px;
+  top: 0;
+  bottom: 0;
+  width: 13px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.entity-tree__resize::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: var(--entity-tree-handle);
+}
+
+.entity-tree__resize:hover::after,
+.entity-tree__resize:focus-visible::after {
+  background: var(--entity-tree-accent);
+}
+
+.entity-tree__resize:focus-visible {
+  outline: 2px solid var(--entity-tree-focus);
+  outline-offset: -2px;
+  border-radius: 2px;
+}
+
+.entity-tree__body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.entity-tree__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+}
+
+/* Focused without an active row: the whole tree shows the focus. */
+.entity-tree__scroll:focus-visible:not([aria-activedescendant]) {
+  outline: 2px solid var(--entity-tree-focus);
+  outline-offset: -2px;
+}
+
+.entity-tree__rows {
+  position: relative;
+  width: 100%;
+}
+
+.entity-tree__row {
+  --entity-tree-row: var(--entity-tree-bg);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 30px;
+  box-sizing: border-box;
+  font: 13px var(--entity-tree-mono);
+  cursor: default;
+  background: var(--entity-tree-row);
+}
+
+.entity-tree__row > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.entity-tree__row:hover {
+  --entity-tree-row: linear-gradient(var(--entity-tree-hover), var(--entity-tree-hover)), var(--entity-tree-bg);
+}
+
+.entity-tree__row--changed {
+  --entity-tree-row: var(--entity-tree-changed) !important;
+}
+
+.entity-tree__row--added {
+  --entity-tree-row: var(--entity-tree-added) !important;
+}
+
+.entity-tree__row--removed {
+  --entity-tree-row: var(--entity-tree-removed) !important;
+}
+
+/* A selected row keeps its comparison colour behind the value. */
+.entity-tree__row--selected {
+  background: var(--entity-tree-selected);
+  box-shadow: inset 3px 0 0 var(--entity-tree-accent);
+}
+
+.entity-tree__row--selected:is(.entity-tree__row--changed, .entity-tree__row--added, .entity-tree__row--removed)
+  > .entity-tree__value {
+  background: var(--entity-tree-row);
+}
+
+.entity-tree__scroll:focus-visible .entity-tree__row--active {
+  outline: 2px solid var(--entity-tree-focus);
+  outline-offset: -2px;
+}
+
+.entity-tree__name {
+  height: 30px;
+  line-height: 30px;
+}
+
+.entity-tree__twisty {
+  display: inline-block;
+  width: 18px;
+  font-size: 10px;
+  color: var(--entity-tree-sub);
+}
+
+.entity-tree__field {
+  font-weight: 600;
+}
+
+.entity-tree__index,
+.entity-tree__row--unset .entity-tree__field {
+  font-weight: 400;
+  color: var(--entity-tree-sub);
+}
+
+.entity-tree__value {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding-right: 14px;
+}
+
+.entity-tree__text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The note says what the comparison found: the value gives way first. */
+.entity-tree__note {
+  flex: 0 0 auto;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--entity-tree-sub);
+}
+
+.entity-tree__number {
+  color: var(--entity-tree-number);
+}
+
+.entity-tree__boolean {
+  color: var(--entity-tree-boolean);
+}
+
+.entity-tree__null {
+  color: var(--entity-tree-sub);
+  font-weight: 600;
+}
+
+.entity-tree__preview {
+  color: var(--entity-tree-sub);
+}
+
+.entity-tree__unset {
+  color: var(--entity-tree-sub);
+  font-style: italic;
+  font-family: var(--entity-tree-font);
+}
+
+.entity-tree__types {
+  font-size: 13px;
+  color: var(--entity-tree-sub);
+}
+
+.entity-tree__actions {
+  position: absolute;
+  top: 2px;
+  right: calc(var(--entity-tree-types) + 14px);
+  display: none;
+  gap: 4px;
+  padding-left: 8px;
+  background: var(--entity-tree-row);
+}
+
+.entity-tree:not(.entity-tree--typed) .entity-tree__actions {
+  right: 14px;
+}
+
+.entity-tree__row:hover .entity-tree__actions {
+  display: flex;
+}
+
+/* The app's default buttons have teal text, too faint on light rows: text colour here. */
+.entity-tree__actions .ant-btn.ant-btn-default,
+.entity-tree__actions .ant-btn.ant-btn-default:hover:not(:disabled) {
+  color: var(--entity-tree-text) !important;
+  background: var(--entity-tree-bg) !important;
+}
+
+.entity-tree__parents {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  padding: 0 14px 0 30px;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 13px var(--entity-tree-mono);
+  color: var(--entity-tree-sub);
+  background: linear-gradient(var(--entity-tree-hover), var(--entity-tree-hover)), var(--entity-tree-bg);
+  border-bottom: 1px solid var(--entity-tree-line);
+}
+
+.entity-tree__parent {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.entity-tree__parent button {
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--entity-tree-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.entity-tree__parent button:hover {
+  background: var(--entity-tree-selected);
+}
+
+/* Not so wide, as beside the side panel at 1100 px: narrower types and name columns, as in the mockup. */
+@container (max-width: 720px) {
+  .entity-tree__head,
+  .entity-tree__row {
+    --entity-tree-types: 128px;
+  }
+
+  .entity-tree--typed .entity-tree__head,
+  .entity-tree--typed .entity-tree__row {
+    grid-template-columns: min(var(--entity-tree-name), 40%) minmax(0, 1fr) var(--entity-tree-types);
+  }
+}
+
+/* Narrow, as on a phone: no types column; the side panel shows them. */
+@container (max-width: 440px) {
+  .entity-tree--typed .entity-tree__head,
+  .entity-tree--typed .entity-tree__row {
+    grid-template-columns: min(var(--entity-tree-name), 45%) minmax(0, 1fr);
+  }
+
+  .entity-tree__types,
+  .entity-tree__head > :nth-child(3) {
+    display: none;
+  }
+
+  .entity-tree .entity-tree__actions {
+    right: 14px;
+  }
+}
+
+/* Search matches in names and values. */
+.entity-tree mark {
+  padding: 0;
+  border-radius: 2px;
+  color: inherit;
+  background: var(--entity-tree-mark);
+  box-shadow: 0 0 0 1px var(--entity-tree-mark-line);
+}

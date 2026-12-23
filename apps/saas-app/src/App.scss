@@ -996,6 +996,20 @@ div.ant-card.ant-card-borderless > .ant-card-body {
   }
 }
 
+// Light theme: teal text on white needs the darker teal to be readable (WCAG AA).
+[data-theme="light"] .ant-btn:not(.ant-btn-dangerous) {
+  &.ant-btn-default,
+  &.ant-btn-text,
+  &.ant-btn-link {
+    color: var(--refine-primary-text) !important;
+
+    &:hover:not(:disabled),
+    &:active:not(:disabled) {
+      color: var(--refine-primary-text) !important;
+    }
+  }
+}
+
 // Input styling improvements - Dark theme
 [data-theme="dark"] {
   .ant-input,
@@ -1619,7 +1633,7 @@ h1, h2, h3, h4, h5, h6 {
 
       &.ant-tabs-tab-active {
         .ant-tabs-tab-btn {
-          color: var(--refine-primary) !important;
+          color: var(--refine-primary-text) !important;
         }
       }
     }
@@ -1646,7 +1660,7 @@ h1, h2, h3, h4, h5, h6 {
           border-bottom: 1px solid #FFFFFF !important;
 
           .ant-tabs-tab-btn {
-            color: var(--refine-primary) !important;
+            color: var(--refine-primary-text) !important;
           }
         }
       }

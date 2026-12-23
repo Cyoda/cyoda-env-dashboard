@@ -255,4 +255,116 @@ describe('LeftSideMenu', () => {
       expect(localStorage.getItem('saas-app-theme')).toBe('light');
     });
   });
+
+  describe('On a narrow screen', () => {
+    it('is not there while closed', () => {
+      const { container } = renderWithRouter(
+        <LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} narrow open={false} onClose={vi.fn()} />,
+      );
+      expect(container.querySelector('.ant-layout-sider')).not.toBeVisible();
+      expect(screen.queryByRole('menuitem', { name: /Instances/ })).toBeNull();
+    });
+
+    it('opens over the page with full names and no fold button; Escape and the backdrop close it', async () => {
+      const onClose = vi.fn();
+      const { container } = renderWithRouter(
+        <LeftSideMenu collapsed={true} onCollapse={mockOnCollapse} narrow open onClose={onClose} />,
+      );
+      const sider = container.querySelector('.ant-layout-sider') as HTMLElement;
+      expect(sider).toBeVisible();
+      expect(sider).toHaveStyle({ width: '250px' });
+      expect(container.querySelector('.sidebar-collapse-trigger')).toBeNull();
+      expect(screen.getByText('Instances')).toBeVisible();
+      // The menu has the focus, so that the keyboard goes on from there.
+      await waitFor(() => expect(sider).toContainElement(document.activeElement as HTMLElement));
+
+      await userEvent.keyboard('{Escape}');
+      expect(onClose).toHaveBeenCalledTimes(1);
+      await userEvent.click(container.querySelector('.saas-left-side-menu__backdrop') as HTMLElement);
+      expect(onClose).toHaveBeenCalledTimes(2);
+    });
+
+    describe('while open, as a modal', () => {
+      const renderOpen = (onClose = vi.fn()) =>
+        render(
+          <MemoryRouter>
+            <button type="button" id="menu-button">Menu</button>
+            <button type="button">On the page</button>
+            <LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} narrow open onClose={onClose} buttonId="menu-button" />
+          </MemoryRouter>,
+        );
+
+      it('is a modal dialog named Menu', () => {
+        renderOpen();
+        const dialog = screen.getByRole('dialog', { name: 'Menu' });
+        expect(dialog).toHaveAttribute('aria-modal', 'true');
+        expect(dialog).toContainElement(screen.getByRole('menu'));
+      });
+
+      it('keeps Tab between the menu button and the menu, both ways', async () => {
+        renderOpen();
+        const dialog = screen.getByRole('dialog', { name: 'Menu' });
+        const button = screen.getByRole('button', { name: 'Menu' });
+        await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+        for (let i = 0; i < 8; i++) {
+          await userEvent.tab();
+          const at = document.activeElement as HTMLElement;
+          expect(at === button || dialog.contains(at)).toBe(true);
+        }
+        button.focus();
+        await userEvent.tab({ shift: true });
+        expect(dialog).toContainElement(document.activeElement as HTMLElement);
+        await userEvent.tab();
+        expect(button).toHaveFocus();
+      });
+
+      it('closes with Escape wherever the focus is', async () => {
+        const onClose = vi.fn();
+        renderOpen(onClose);
+        screen.getByRole('button', { name: 'Menu' }).focus();
+        await userEvent.keyboard('{Escape}');
+        expect(onClose).toHaveBeenCalledTimes(1);
+        (document.activeElement as HTMLElement).blur();
+        await userEvent.keyboard('{Escape}');
+        expect(onClose).toHaveBeenCalledTimes(2);
+      });
+
+      it('leaves Tab and Escape to a dialog opened from it', async () => {
+        const onClose = vi.fn();
+        render(
+          <MemoryRouter>
+            <button type="button" id="menu-button">Menu</button>
+            <LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} narrow open onClose={onClose} buttonId="menu-button" />
+            <div role="dialog" aria-label="Other">
+              <button type="button">First</button>
+              <button type="button">Second</button>
+            </div>
+          </MemoryRouter>,
+        );
+        screen.getByRole('button', { name: 'First' }).focus();
+        await userEvent.tab();
+        expect(screen.getByRole('button', { name: 'Second' })).toHaveFocus();
+        await userEvent.keyboard('{Escape}');
+        expect(onClose).not.toHaveBeenCalled();
+      });
+
+      it('closes after going to another screen, so that the focus goes back to its button', async () => {
+        const onClose = vi.fn();
+        renderOpen(onClose);
+        await userEvent.click(screen.getByRole('menuitem', { name: /Instances/ }));
+        expect(navigateMock).toHaveBeenCalledWith('/instances');
+        expect(onClose).toHaveBeenCalledTimes(1);
+      });
+
+      it('lets an Escape it took reach no one else', async () => {
+        const after = vi.fn();
+        const listen = (event: KeyboardEvent) => after(event.defaultPrevented);
+        document.addEventListener('keydown', listen);
+        renderOpen();
+        await userEvent.keyboard('{Escape}');
+        expect(after).toHaveBeenCalledWith(true);
+        document.removeEventListener('keydown', listen);
+      });
+    });
+  });
 });

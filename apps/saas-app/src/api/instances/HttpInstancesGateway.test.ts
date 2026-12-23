@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { axios } from '../../../api';
+import { axios } from '..';
 import { HttpInstancesGateway } from './HttpInstancesGateway';
 import { TooManyEntityIdsError } from './errors';
 
-vi.mock('../../../api', async () => {
-  const actual = await vi.importActual<any>('../../../api');
+vi.mock('..', async () => {
+  const actual = await vi.importActual<any>('..');
   return {
     ...actual,
     axios: {
@@ -345,5 +345,24 @@ describe('HttpInstancesGateway.delete', () => {
     const gw = new HttpInstancesGateway();
     await gw.delete('eid');
     expect(axios.delete).toHaveBeenCalledWith('/entity/eid');
+  });
+});
+
+describe('HttpInstancesGateway muteErrors', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('mutes load, loadChanges and loadAuditEvents on request, and only then', async () => {
+    (axios.get as any).mockResolvedValue({ data: [] });
+    const gw = new HttpInstancesGateway();
+    await gw.load('e', { transactionId: 't', muteErrors: true });
+    expect(axios.get).toHaveBeenLastCalledWith('/entity/e', expect.objectContaining({ muteErrors: true, params: { transactionId: 't' } }));
+    await gw.loadChanges('e', { muteErrors: true });
+    expect(axios.get).toHaveBeenLastCalledWith('/entity/e/changes', { muteErrors: true });
+    await gw.loadAuditEvents('e', { eventType: 'StateMachine', muteErrors: true });
+    expect(axios.get).toHaveBeenLastCalledWith('/audit/entity/e', { params: { eventType: 'StateMachine' }, muteErrors: true });
+    await gw.loadChanges('e');
+    expect(axios.get).toHaveBeenLastCalledWith('/entity/e/changes', undefined);
+    await gw.load('e');
+    expect((axios.get as any).mock.calls.at(-1)[1]).not.toHaveProperty('muteErrors');
   });
 });

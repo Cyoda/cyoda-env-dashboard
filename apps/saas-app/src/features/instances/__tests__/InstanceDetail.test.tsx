@@ -6,25 +6,25 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { InstanceDetail } from '../InstanceDetail';
 import { getWorkflowGateway } from '../../../api/workflows';
-import { getInstancesGateway } from '../gateway';
+import { getInstancesGateway } from '../../../api/instances';
 
 vi.mock('../../../api/workflows', async () => {
   const actual = await vi.importActual<any>('../../../api/workflows');
   return { ...actual, getWorkflowGateway: vi.fn() };
 });
-vi.mock('../gateway', async () => {
-  const actual = await vi.importActual<typeof import('../gateway')>('../gateway');
+vi.mock('../../../api/instances', async () => {
+  const actual = await vi.importActual<typeof import('../../../api/instances')>('../../../api/instances');
   return { ...actual, getInstancesGateway: vi.fn() };
 });
 
-function renderAt(url: string) {
+function renderAt(url: string, dataTab?: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <App>
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[url]}>
           <Routes>
-            <Route path="/instances/:instanceId" element={<InstanceDetail />} />
+            <Route path="/instances/:instanceId" element={<InstanceDetail dataTab={dataTab} />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>
@@ -57,5 +57,20 @@ describe('InstanceDetail — shell', () => {
     expect(screen.getByRole('tab', { name: /Audit/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Data Lineage/ })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /^JSON$/ })).not.toBeInTheDocument();
+  });
+
+  it('puts the data tab first and opens it when given', () => {
+    renderAt('/instances/eid?entityName=Customer&modelVersion=1&workflowName=wf', <div>the viewer</div>);
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs[0]).toHaveTextContent('Data');
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('the viewer')).toBeVisible();
+    expect(screen.getByRole('tab', { name: /Details/ })).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it('has no data tab without one', () => {
+    renderAt('/instances/eid?entityName=Customer&modelVersion=1&workflowName=wf');
+    expect(screen.queryByRole('tab', { name: 'Data' })).toBeNull();
+    expect(screen.getAllByRole('tab')[0]).toHaveTextContent('Details');
   });
 });

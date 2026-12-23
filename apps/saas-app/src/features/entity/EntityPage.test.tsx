@@ -1,0 +1,1202 @@
+import React from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, type Location } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { App } from 'antd';
+import { parseExact } from '../../api/exactJson';
+import type { EntityChange } from '../../api/instances';
+import type { ModelRef } from '../../api/workflows/workflowDocTypes';
+import { fakeCodeLayout } from '../../components/__tests__/codeLayout';
+import { formatJson, type Json } from './lib/json';
+import { whenText } from './timeline/format';
+import { fakeLayout } from './tree/testLayout';
+
+const gateway = { load: vi.fn(), loadChanges: vi.fn(), loadAuditEvents: vi.fn() };
+vi.mock('../../api/instances', () => ({ getInstancesGateway: () => gateway }));
+const models = { loadSimpleView: vi.fn() };
+vi.mock('../../api/models', () => ({ loadSimpleView: (...a: unknown[]) => models.loadSimpleView(...a) }));
+
+import { EntityPage } from './EntityPage';
+
+fakeLayout();
+fakeCodeLayout();
+
+const SECRET = 'private-note-value';
+const LATEST = `{"amount":12345678901234567890,"customer":{"city":"Leeds","name":"Ada"},"legs":[{"from":"LHR","m":"x","to":"JFK"},{"from":"JFK","to":"SFO"}],"note":"via JFK","secret":"${SECRET}"}`;
+const OLDER = '{"amount":1,"note":"old"}';
+const MODEL = {
+  model: {
+    $: { '.amount': 'BIG_INTEGER', '#.customer': 'OBJECT', '#.legs': 'OBJECT', '.note': 'STRING', '.secret': 'STRING' },
+    '$.customer': { '.city': 'STRING', '.name': 'STRING' },
+    '$.legs[*]': { '#': 'ARRAY_ELEMENT', '.code': 'STRING', '.from': 'STRING', '.m': 'STRING', '.to': 'STRING' },
+  },
+};
+const REF: ModelRef = { entityName: 'shipment', modelVersion: 1 };
+const BASE = '/instances/e1?entityName=shipment&modelVersion=1&workflowName=wf';
+
+const T1 = '2026-12-01T10:00:00Z';
+const T2 = '2026-12-02T11:30:00Z';
+const change = (tx: string, changeType: EntityChange['changeType'], timestamp: string, user = 'ada'): EntityChange => ({
+  transactionId: tx, timestamp, user, changeType,
+});
+const envelope = (tx: string, text: string, state = 'SENT') => ({
+  data: parseExact(text),
+  meta: { id: 'e1', transactionId: tx, state, modelKey: { name: 'shipment', version: 1 } },
+});
+const notFound = { response: { status: 404 } };
+
+let client: QueryClient;
+const seen: { location?: Location; back?: () => void; forward?: () => void } = {};
+function Spy() {
+  seen.location = useLocation();
+  const navigate = useNavigate();
+  seen.back = () => navigate(-1);
+  seen.forward = () => navigate(1);
+  return null;
+}
+const field = () => new URLSearchParams(seen.location!.search).get('field');
+const href = () => `${seen.location!.pathname}${seen.location!.search}${seen.location!.hash}`;
+
+function renderPage(url = BASE, props: { modelRef?: ModelRef; embedded?: boolean } = { modelRef: REF }) {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <App>
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[url]}>
+          <Routes>
+            <Route
+              path="/instances/:instanceId"
+              element={
+                <>
+                  <EntityPage entityId="e1" modelRef={props.modelRef} embedded={props.embedded ?? true} />
+                  <Spy />
+                </>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </App>,
+  );
+}
+
+const items = () => screen.queryAllByRole('treeitem');
+const item = (id: string) => items().find((el) => el.dataset.id === id);
+const ids = () => items().map((el) => el.dataset.id);
+const search = () => screen.getByRole('searchbox', { name: 'Search names, values and paths' });
+const loaded = () => screen.findByRole('treeitem', { name: /amount/ });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  gateway.loadAuditEvents.mockResolvedValue({ items: [], hasNext: false });
+  gateway.loadChanges.mockResolvedValue([change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
+  gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+    if (o?.transactionId === 'a') return envelope('a', OLDER, 'NEW');
+    if (o?.transactionId === undefined || o.transactionId === 'b') return envelope('b', LATEST);
+    throw notFound;
+  });
+  models.loadSimpleView.mockResolvedValue(MODEL);
+});
+
+describe('EntityPage', () => {
+  it('shows the frame at once, the entity when it is there', async () => {
+    gateway.load.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(search()).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy JSON' })).toBeInTheDocument();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByRole('tree')).toBeNull();
+  });
+
+  it('shows the fields with every digit and their types', async () => {
+    renderPage();
+    await loaded();
+    expect(within(item('$.amount')!).getByTestId('value').textContent).toBe('12345678901234567890');
+    await waitFor(() => expect(within(item('$.amount')!).getByTestId('types').textContent).toBe('BIG_INTEGER'));
+  });
+
+  it('takes the model from meta.modelKey when the link has no entityName', async () => {
+    renderPage('/instances/e1', { modelRef: undefined });
+    await loaded();
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('types').textContent).toBe('STRING'));
+    expect(models.loadSimpleView).toHaveBeenCalledWith({ entityName: 'shipment', modelVersion: 1 });
+  });
+
+  it('shows the latest version when the version in the link is unknown', async () => {
+    renderPage(`${BASE}&v=zzz`);
+    expect(await screen.findByText('The version in this link was not found. This is the latest one.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('The version in this link was not found.');
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"via JFK"'));
+  });
+
+  it('shows the entity and says so when the field in the link does not exist', async () => {
+    renderPage(`${BASE}&field=${encodeURIComponent('$.gone')}`);
+    await loaded();
+    expect(await screen.findByText('The field $.gone does not exist in this version.')).toBeInTheDocument();
+  });
+
+  it('selects and shows the field in the link', async () => {
+    renderPage(`${BASE}&field=${encodeURIComponent('$.customer.name')}`);
+    await waitFor(() => expect(item('$.customer.name')).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.queryByText(/does not exist/)).toBeNull();
+  });
+
+  it('says which earlier version it shows; Back after choosing another shows it again', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&v=a`);
+    const notice = await screen.findByText(/^This is version 1 of 2, from 1 Dec \d\d:\d\d\.$/);
+    expect(notice).toBeInTheDocument();
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+
+    await user.click(screen.getByRole('button', { name: 'Back to the latest' }));
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"via JFK"'));
+    expect(screen.queryByText(/This is version 1 of 2/)).toBeNull();
+    expect(new URLSearchParams(seen.location!.search).get('v')).toBeNull();
+    // The button went away: the focus is on the data, not lost.
+    expect(screen.getByRole('tree')).toHaveFocus();
+
+    seen.back!();
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    const params = new URLSearchParams(seen.location!.search);
+    expect(params.get('v')).toBe('a');
+    expect(params.get('entityName')).toBe('shipment');
+    expect(params.get('modelVersion')).toBe('1');
+    expect(params.get('workflowName')).toBe('wf');
+  });
+
+  it('says when a deleted entity was deleted and by whom', async () => {
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === undefined) throw notFound;
+      return envelope(o.transactionId, LATEST);
+    });
+    gateway.loadChanges.mockResolvedValue([
+      change('', 'DELETE', '2026-12-03T09:15:00Z', 'bob'), change('b', 'UPDATE', T2), change('a', 'CREATE', T1),
+    ]);
+    renderPage();
+    const said = `This entity was deleted on ${whenText('2026-12-03T09:15:00Z')} by bob. You see its last version.`;
+    expect(await screen.findByText(said)).toBeInTheDocument();
+    await loaded();
+  });
+
+  it('keeps entity values out of the address when searching and selecting', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.type(search(), SECRET);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(item('$.secret')).toHaveAttribute('aria-selected', 'true'));
+    await user.click(within(item('$.note')!).getByTestId('value'));
+    await user.click(within(item('$.secret')!).getByTestId('value'));
+    expect(new URLSearchParams(seen.location!.search).get('field')).toBe('$.secret');
+    expect(href()).not.toContain(SECRET);
+    expect(decodeURIComponent(href())).not.toContain(SECRET);
+    expect(decodeURIComponent(href())).not.toContain('via JFK');
+  });
+
+  it('pushes a field chosen by pointer; Back returns to the one before', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(within(item('$.amount')!).getByTestId('value'));
+    await user.click(within(item('$.note')!).getByTestId('value'));
+    expect(field()).toBe('$.note');
+    seen.back!();
+    await waitFor(() => expect(field()).toBe('$.amount'));
+    expect(item('$.amount')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('replaces the field when the keyboard moves the active row: Back skips the moves', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(within(item('$.amount')!).getByTestId('value'));
+    expect(screen.getByRole('tree')).toHaveFocus();
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+    expect(field()).toBe('$.note');
+    // One step back is the entry before the click, not $.legs, the row before the last move.
+    seen.back!();
+    await waitFor(() => expect(field()).toBeNull());
+  });
+
+  it('searching leaves the address alone; stepping through matches replaces the field', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    const before = seen.location!.key;
+    await user.type(search(), 'jfk');
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+    await user.click(screen.getByRole('button', { name: 'Collapse all' }));
+    expect(seen.location!.key).toBe(before);
+    await user.click(search());
+    await user.keyboard('{Enter}{Enter}');
+    expect(field()).toBe('$.legs[1].from');
+    await user.click(within(item('$.amount')!).getByTestId('value'));
+    expect(field()).toBe('$.amount');
+    seen.back!();
+    await waitFor(() => expect(field()).toBe('$.legs[1].from'));
+    // The steps replaced the first entry: there is nothing further back.
+    seen.back!();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(field()).toBe('$.legs[1].from');
+  });
+});
+
+describe('EntityPage search', () => {
+  it('steps with Enter and Shift+Enter, wrapping, and says where it is', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.type(search(), 'jfk');
+    expect(await screen.findByText('3 matches')).toBeInTheDocument();
+    // The search opened what it needs.
+    expect(item('$.legs[0].to')).toBeDefined();
+    expect(item('$.legs[1].from')).toBeDefined();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('1 of 3')).toHaveAttribute('aria-live', 'polite');
+    expect(item('$.legs[0].to')).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('2 of 3')).toBeInTheDocument();
+    expect(item('$.legs[1].from')).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{Enter}{Enter}');
+    expect(screen.getByText('1 of 3')).toBeInTheDocument();
+    await user.keyboard('{Shift>}{Enter}{/Shift}');
+    expect(screen.getByText('3 of 3')).toBeInTheDocument();
+    expect(item('$.note')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('steps with the arrow buttons too', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.type(search(), 'jfk');
+    expect(await screen.findByText('3 matches')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Previous match' }));
+    expect(screen.getByText('3 of 3')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Previous match' }));
+    expect(screen.getByText('2 of 3')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next match' }));
+    expect(screen.getByText('3 of 3')).toBeInTheDocument();
+    expect(search()).toHaveValue('jfk');
+  });
+
+  it('opens the matches of a query typed before the entity is there', async () => {
+    const user = userEvent.setup();
+    let answer: () => void = () => {};
+    gateway.load.mockImplementation(
+      (_id: string, o?: { transactionId?: string }) =>
+        new Promise((resolve) => {
+          answer = () => resolve(envelope(o?.transactionId ?? 'b', LATEST));
+        }),
+    );
+    renderPage();
+    await user.type(search(), 'lhr');
+    answer();
+    await waitFor(() => expect(item('$.legs[0].from')).toBeDefined());
+  });
+
+  it('opens the matches again in another version, after a Collapse all', async () => {
+    const user = userEvent.setup();
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) =>
+      o?.transactionId === 'a' ? envelope('a', '{"legs":[{"from":"LHR"}],"note":"old"}', 'NEW') : envelope('b', LATEST),
+    );
+    renderPage();
+    await loaded();
+    await user.type(search(), 'lhr');
+    await waitFor(() => expect(item('$.legs[0].from')).toBeDefined());
+    await user.click(screen.getByRole('button', { name: 'Collapse all' }));
+    expect(item('$.legs[0].from')).toBeUndefined();
+    await user.click(within(await screen.findByRole('listbox', { name: 'Versions' })).getByRole('option', { name: /^Version 1,/ }));
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    await waitFor(() => expect(item('$.legs[0].from')).toBeDefined());
+  });
+
+  it('leaves the focus in a dialog when / is pressed there', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const inside = document.createElement('button');
+    dialog.append(inside);
+    document.body.append(dialog);
+    inside.focus();
+    await user.keyboard('/');
+    expect(inside).toHaveFocus();
+    dialog.remove();
+  });
+
+  it('marks the matching text in the tree', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.type(search(), 'jfk');
+    await waitFor(() => expect(item('$.legs[0].to')!.querySelector('mark')?.textContent).toBe('JFK'));
+  });
+
+  it('lets Collapse all win over the search afterwards', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.type(search(), 'jfk');
+    await waitFor(() => expect(item('$.legs[0].to')).toBeDefined());
+    await user.click(screen.getByRole('button', { name: 'Collapse all' }));
+    expect(ids()).toEqual(['$.amount', '$.customer', '$.legs', '$.note', '$.secret']);
+    // Toggling and stepping back to the box changes nothing: only a new query opens again.
+    await user.click(screen.getByRole('button', { name: 'Show unset fields' }));
+    await user.click(screen.getByRole('button', { name: 'Show unset fields' }));
+    expect(item('$.legs[0]')).toBeUndefined();
+    await user.type(search(), 'x');
+    await user.clear(search());
+    await user.type(search(), 'lhr');
+    await waitFor(() => expect(item('$.legs[0].from')).toBeDefined());
+  });
+
+  it('focuses the search with /, unless the focus is in a text field', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    (document.activeElement as HTMLElement | null)?.blur();
+    await user.keyboard('/');
+    expect(search()).toHaveFocus();
+    expect(search()).toHaveValue('');
+    await user.keyboard('/');
+    expect(search()).toHaveValue('/');
+  });
+
+  it('clears the search with Escape', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.type(search(), 'jfk');
+    expect(await screen.findByText('3 matches')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(search()).toHaveValue('');
+    expect(screen.queryByText('3 matches')).toBeNull();
+    expect(search()).toHaveFocus();
+  });
+
+  it('offers the matches in unset fields and shows them', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('types').textContent).toBe('STRING'));
+    await user.type(search(), 'code');
+    const more = await screen.findByRole('button', { name: '2 more in unset fields' });
+    await user.click(more);
+    expect(screen.getByRole('button', { name: 'Show unset fields' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(within(item('$.legs[0].code')!).getByTestId('value').textContent).toBe('not set'));
+    expect(item('$.legs[1].code')).toBeDefined();
+    expect(screen.getByText('2 matches')).toBeInTheDocument();
+    expect(search()).toHaveFocus();
+  });
+
+  it('keeps only the matching rows and their parents', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.type(search(), 'jfk');
+    await user.click(await screen.findByRole('button', { name: 'Only matches' }));
+    expect(screen.getByRole('button', { name: 'Only matches' })).toHaveAttribute('aria-pressed', 'true');
+    expect(ids()).toEqual(['$.legs', '$.legs[0]', '$.legs[0].to', '$.legs[1]', '$.legs[1].from', '$.note']);
+  });
+});
+
+describe('EntityPage tools', () => {
+  it('copies the JSON with every digit', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Copy JSON' }));
+    expect(await navigator.clipboard.readText()).toBe(formatJson(parseExact(LATEST) as Json));
+    expect(await navigator.clipboard.readText()).toContain('12345678901234567890');
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+  });
+
+  it('copies a value and a path from a row', async () => {
+    // Puts a clipboard in place that can be read back.
+    userEvent.setup();
+    renderPage();
+    await loaded();
+    fireEvent.click(within(item('$.note')!).getByRole('button', { name: 'Copy', hidden: true }));
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe('via JFK'));
+    fireEvent.click(within(item('$.note')!).getByRole('button', { name: 'Path', hidden: true }));
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe('$.note'));
+  });
+
+  it('says when it could not copy', async () => {
+    renderPage();
+    await loaded();
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy JSON' }));
+    expect(await screen.findByText('Could not copy')).toBeInTheDocument();
+  });
+
+  it('opens one object alone, with the path back, and offers the matches outside it', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    fireEvent.click(within(item('$.customer')!).getByRole('button', { name: 'Open alone', hidden: true }));
+    await waitFor(() => expect(ids()).toEqual(['$.customer.city', '$.customer.name']));
+    expect(new URLSearchParams(seen.location!.search).get('alone')).toBe('$.customer');
+    const back = screen.getByRole('navigation', { name: 'Part shown' });
+    expect(within(back).getAllByRole('button').map((b) => b.textContent)).toEqual(['$', 'customer']);
+
+    await user.click(screen.getByRole('button', { name: 'Copy JSON' }));
+    expect(await navigator.clipboard.readText()).toBe('{\n  "city": "Leeds",\n  "name": "Ada"\n}');
+
+    await user.type(search(), 'jfk');
+    await user.click(await screen.findByRole('button', { name: '3 more outside this part' }));
+    await waitFor(() => expect(item('$.legs[0].to')).toBeDefined());
+    expect(new URLSearchParams(seen.location!.search).get('alone')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Part shown' })).toBeNull();
+    expect(search()).toHaveFocus();
+  });
+
+  it('opens alone from the side panel too', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(item('$.customer')!);
+    const panel = screen.getByRole('complementary', { name: 'Selected field' });
+    await user.click(within(panel).getByRole('button', { name: 'Open alone' }));
+    await waitFor(() => expect(ids()).toEqual(['$.customer.city', '$.customer.name']));
+    expect(new URLSearchParams(seen.location!.search).get('alone')).toBe('$.customer');
+  });
+
+  it('says when the part in the link does not exist, shows the whole entity and drops the part from the link', async () => {
+    renderPage(`${BASE}&alone=${encodeURIComponent('$.gone')}`);
+    await loaded();
+    expect(await screen.findByText('The part $.gone does not exist in this version. This is the whole entity.')).toBeInTheDocument();
+    await waitFor(() => expect(new URLSearchParams(seen.location!.search).get('alone')).toBeNull());
+    expect(screen.queryByRole('navigation', { name: 'Part shown' })).toBeNull();
+  });
+
+  it('offers the matches outside the part in the tree only, which counts them', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&alone=${encodeURIComponent('$.customer')}`);
+    await waitFor(() => expect(ids()).toEqual(['$.customer.city', '$.customer.name']));
+    await user.type(search(), 'jfk');
+    expect(await screen.findByRole('button', { name: '3 more outside this part' })).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'JSON' }).closest('label')!);
+    await screen.findByRole('textbox', { name: 'JSON of $.customer' });
+    expect(screen.queryByRole('button', { name: /outside this part/ })).toBeNull();
+  });
+
+  it('opens each level of the path back; $ shows the whole entity', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&alone=${encodeURIComponent('$.legs[0]')}`);
+    await waitFor(() => expect(ids()).toEqual(['$.legs[0].from', '$.legs[0].m', '$.legs[0].to']));
+    const back = screen.getByRole('navigation', { name: 'Part shown' });
+    expect(within(back).getAllByRole('button').map((b) => b.textContent)).toEqual(['$', 'legs', '0']);
+    await user.click(within(back).getByRole('button', { name: 'legs' }));
+    await waitFor(() => expect(ids()).toEqual(['$.legs[0]', '$.legs[1]']));
+    await user.click(within(screen.getByRole('navigation', { name: 'Part shown' })).getByRole('button', { name: '$' }));
+    await waitFor(() => expect(item('$.amount')).toBeDefined());
+    expect(screen.getByRole('tree')).toHaveFocus();
+  });
+
+  it('expands and collapses all', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+    expect(item('$.legs[1].to')).toBeDefined();
+    expect(item('$.customer.city')).toBeDefined();
+    await user.click(screen.getByRole('button', { name: 'Collapse all' }));
+    expect(ids()).toEqual(['$.amount', '$.customer', '$.legs', '$.note', '$.secret']);
+  });
+
+  it('shows the JSON view without the tree buttons, and counts its matches', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    // The radio itself takes no pointer: its label does.
+    await user.click(screen.getByRole('radio', { name: 'JSON' }).closest('label')!);
+    const code = await screen.findByRole('textbox', { name: 'JSON of the entity' });
+    expect(code).toHaveTextContent('"amount": 12345678901234567890');
+    expect(new URLSearchParams(seen.location!.search).get('view')).toBe('json');
+    expect(screen.queryByRole('button', { name: 'Expand all' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show unset fields' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy JSON' })).toBeInTheDocument();
+    await user.type(search(), 'jfk');
+    expect(await screen.findByText('3 matches')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('1 of 3')).toBeInTheDocument();
+  });
+
+  it('without a model: no types, Show unset fields off with the reason', async () => {
+    models.loadSimpleView.mockRejectedValue(new Error('no model'));
+    renderPage();
+    await loaded();
+    const reason = 'The model of this entity could not be loaded, so the fields it does not have are unknown.';
+    const toggle = screen.getByRole('button', { name: 'Show unset fields' });
+    await waitFor(() => expect(toggle).toHaveAccessibleDescription(reason));
+    expect(toggle).toHaveAttribute('aria-disabled', 'true');
+    expect(within(item('$.note')!).queryByTestId('types')).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it.each([404, 403])('says plainly when the entity cannot be found (%i), with the way back to Instances', async (status) => {
+    gateway.load.mockRejectedValue({ response: { status } });
+    gateway.loadChanges.mockResolvedValue([]);
+    renderPage();
+    expect(await screen.findByText('There is no entity with this id, or you may not see it.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to Instances' })).toHaveAttribute(
+      'href',
+      '/instances?entityName=shipment&modelVersion=1',
+    );
+    expect(screen.queryByText('Loading…')).toBeNull();
+  });
+
+  it('leads back to the whole list of Instances when the model is not known', async () => {
+    gateway.load.mockRejectedValue(notFound);
+    gateway.loadChanges.mockResolvedValue([]);
+    renderPage('/instances/e1', { modelRef: undefined });
+    expect(await screen.findByRole('link', { name: 'Back to Instances' })).toHaveAttribute('href', '/instances');
+  });
+
+  it('has a header of its own only when not embedded', async () => {
+    const { unmount } = renderPage(BASE, { modelRef: REF, embedded: false });
+    await loaded();
+    const header = screen.getByRole('banner');
+    expect(header).toHaveTextContent('shipment.1');
+    expect(header).toHaveTextContent('e1');
+    expect(within(header).getByRole('button', { name: 'Copy id' })).toBeInTheDocument();
+    await waitFor(() => expect(header).toHaveTextContent('SENT'));
+    unmount();
+    renderPage();
+    await loaded();
+    expect(screen.queryByRole('banner')).toBeNull();
+  });
+describe('EntityPage side panel', () => {
+  const panel = () => screen.getByRole('complementary', { name: 'Selected field' });
+
+  it('describes the whole entity, then the selected field with its history', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    expect(within(panel()).getByText(/values set\./)).toBeInTheDocument();
+    await user.click(item('$.note')!);
+    expect(await within(panel()).findByText('History of this field')).toBeInTheDocument();
+    const list = await within(panel()).findByRole('list', { name: 'Versions that changed the field' });
+    await waitFor(() => expect(within(list).getAllByRole('button')).toHaveLength(2));
+    const [newest, oldest] = within(list).getAllByRole('button');
+    expect(newest).toHaveTextContent('"via JFK"');
+    expect(oldest).toHaveTextContent('"old"');
+    await user.click(oldest);
+    expect(new URLSearchParams(seen.location!.search).get('v')).toBe('a');
+  });
+
+  it('copies the path from the panel', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(item('$.note')!);
+    await user.click(within(panel()).getByRole('button', { name: 'Copy path' }));
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe('$.note'));
+  });
+
+  it('clears the selected field with Escape, unless the focus is in a text field', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&field=${encodeURIComponent('$.note')}`);
+    await loaded();
+    await waitFor(() => expect(field()).toBe('$.note'));
+    await user.click(search());
+    await user.keyboard('{Escape}');
+    expect(field()).toBe('$.note');
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(field()).toBeNull());
+    expect(within(panel()).getByText(/values set\./)).toBeInTheDocument();
+  });
+
+  it('replaces the history entry when Escape clears the field', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(item('$.note')!);
+    await waitFor(() => expect(field()).toBe('$.note'));
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(field()).toBeNull());
+    seen.back!();
+    await waitFor(() => expect(field()).toBeNull());
+  });
+
+  it('keeps the focus on the page when the panel lets go of the field', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&field=${encodeURIComponent('$.note')}`);
+    await loaded();
+    await user.click(within(panel()).getByRole('button', { name: 'Whole entity' }));
+    await waitFor(() => expect(field()).toBeNull());
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    expect(screen.getByRole('tree')).toHaveFocus();
+  });
+
+  it('keeps the focus on the chosen element in the list of siblings', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&field=${encodeURIComponent('$.legs[0].from')}`);
+    await loaded();
+    const list = await within(panel()).findByRole('list', { name: 'The same field in every element' });
+    const second = within(list).getAllByRole('button')[1];
+    await user.click(second);
+    await waitFor(() => expect(field()).toBe('$.legs[1].from'));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(panel().contains(document.activeElement)).toBe(true);
+  });
+
+  it('keeps the focus when Escape is pressed in the value box', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&field=${encodeURIComponent('$.note')}`);
+    await loaded();
+    const box = await within(panel()).findByRole('region', { name: 'Value of $.note' });
+    box.focus();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(field()).toBeNull());
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('ignores Escape while the page is in a hidden tab', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&field=${encodeURIComponent('$.note')}`);
+    await loaded();
+    document.querySelector('.entity-page')!.parentElement!.classList.add('ant-tabs-tabpane-hidden');
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard('{Escape}');
+    expect(field()).toBe('$.note');
+  });
+
+  it('keeps the panel hidden while the page is open', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Hide the side panel' }));
+    await user.click(item('$.note')!);
+    expect(screen.getByRole('button', { name: 'Show the side panel' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('History of this field')).toBeNull();
+  });
+});
+});
+
+describe('EntityPage timeline', () => {
+  const versionsBox = () => screen.findByRole('listbox', { name: 'Versions' });
+  const version = (name: RegExp) => within(screen.getByRole('listbox', { name: 'Versions' })).getByRole('option', { name });
+  const v = () => new URLSearchParams(seen.location!.search).get('v');
+
+  it('shows the versions between the notices and the toolbar; a click opens one, Back returns', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    const box = await versionsBox();
+    await waitFor(() => expect(within(box).getAllByRole('option')).toHaveLength(2));
+    const notices = screen.getByRole('status');
+    expect(notices.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(box.compareDocumentPosition(search()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(version(/^Version 2,/)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('button', { name: 'Workflow events' })).toBeNull();
+
+    await user.click(version(/^Version 1,/));
+    expect(v()).toBe('a');
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    expect(version(/^Version 1,/)).toHaveAttribute('aria-selected', 'true');
+    await user.click(version(/^Version 2,/));
+    // The latest version has no v in the address.
+    expect(v()).toBeNull();
+    seen.back!();
+    await waitFor(() => expect(v()).toBe('a'));
+  });
+
+  it('opens the previous and next version with [ and ], not while typing in the search', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await versionsBox();
+    await waitFor(() => expect(version(/^Version 2,/)).toHaveAttribute('aria-selected', 'true'));
+    (document.activeElement as HTMLElement | null)?.blur();
+    await user.keyboard('[[');
+    expect(v()).toBe('a');
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    await user.keyboard(']');
+    await waitFor(() => expect(v()).toBeNull());
+    seen.back!();
+    await waitFor(() => expect(v()).toBe('a'));
+    await user.click(search());
+    await user.keyboard(']');
+    expect(v()).toBe('a');
+    expect(search()).toHaveValue(']');
+  });
+
+  it('keeps the tree, the focus and a hidden panel while another version loads', async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => {};
+    const waiting = new Promise<void>((resolve) => (release = resolve));
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === 'a') {
+        await waiting;
+        return envelope('a', OLDER, 'NEW');
+      }
+      return envelope('b', LATEST);
+    });
+    renderPage();
+    await loaded();
+    await versionsBox();
+    await waitFor(() => expect(version(/^Version 2,/)).toHaveAttribute('aria-selected', 'true'));
+    await user.click(screen.getByRole('button', { name: 'Hide the side panel' }));
+    screen.getByRole('tree').focus();
+    await user.keyboard('[[');
+    expect(v()).toBe('a');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Loading version 1…'));
+    expect(screen.getByRole('tree')).toHaveFocus();
+    expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"via JFK"');
+    expect(screen.queryByText(/This is version/)).toBeNull();
+    release();
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    expect(screen.getByRole('tree')).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Show the side panel' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Loading');
+    expect(screen.getByRole('status')).toHaveTextContent('This is version 1 of 2');
+  });
+
+  it('says when a listed version could not be loaded, shows the latest, and tries again', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === 'a') {
+        if (fail) throw { response: { status: 500 } };
+        return envelope('a', OLDER, 'NEW');
+      }
+      return envelope('b', LATEST);
+    });
+    renderPage(`${BASE}&v=a`);
+    expect(await screen.findByText('Version 1 could not be loaded. This is the latest one.')).toBeInTheDocument();
+    expect(screen.queryByText(/was not found/)).toBeNull();
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"via JFK"'));
+    fail = false;
+    await user.click(within(screen.getByRole('status')).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+  });
+
+  it('says a listed version that cyoda-go does not find was not found', async () => {
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === 'a') throw notFound;
+      return envelope('b', LATEST);
+    });
+    renderPage(`${BASE}&v=a`);
+    expect(await screen.findByText('The version in this link was not found. This is the latest one.')).toBeInTheDocument();
+  });
+
+  it('gives the shown and the latest version their state from the entity when the audit failed', async () => {
+    const user = userEvent.setup();
+    gateway.loadAuditEvents.mockRejectedValue(new Error('down'));
+    renderPage();
+    await loaded();
+    await versionsBox();
+    await waitFor(() => expect(version(/^Version 2,/)).toHaveAccessibleName(/^Version 2, Saved, SENT,/));
+    expect(version(/^Version 1,/)).not.toHaveAccessibleName(/NEW/);
+    await user.click(version(/^Version 1,/));
+    await waitFor(() => expect(version(/^Version 1,/)).toHaveAccessibleName(/^Version 1, Created, NEW,/));
+    expect(version(/^Version 2,/)).toHaveAccessibleName(/^Version 2, Saved, SENT,/);
+  });
+
+  it('loads no other version while no field is selected', async () => {
+    renderPage();
+    await loaded();
+    await versionsBox();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(gateway.load.mock.calls.filter(([, o]) => (o as { transactionId?: string } | undefined)?.transactionId)).toEqual([]);
+    expect(screen.queryByRole('list', { name: 'What the marks say' })).toBeNull();
+  });
+
+  it('marks the versions that changed the selected field, with the legend', async () => {
+    renderPage(`${BASE}&field=${encodeURIComponent('$.customer.name')}`);
+    await loaded();
+    await versionsBox();
+    expect(screen.getByRole('list', { name: 'What the marks say' })).toBeInTheDocument();
+    await waitFor(() => expect(version(/^Version 2,/)).toHaveAccessibleName(/, changed this field$/));
+    await waitFor(() => expect(version(/^Version 1,/)).toHaveAccessibleName(/, did not change it$/));
+    // The panel and the timeline share one loader: each version is loaded once.
+    const calls = gateway.load.mock.calls.filter(([, o]) => (o as { transactionId?: string } | undefined)?.transactionId === 'a');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('shows the deletion as the last entry, which cannot be opened', async () => {
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === undefined) throw notFound;
+      return envelope(o.transactionId, LATEST);
+    });
+    gateway.loadChanges.mockResolvedValue([
+      change('', 'DELETE', '2026-12-03T09:15:00Z', 'bob'), change('b', 'UPDATE', T2), change('a', 'CREATE', T1),
+    ]);
+    renderPage();
+    await loaded();
+    const box = await versionsBox();
+    await waitFor(() => expect(within(box).getAllByRole('option')).toHaveLength(3));
+    const gone = within(box).getAllByRole('option')[2];
+    expect(gone).toHaveAccessibleName(/^Deleted, .*, bob$/);
+    expect(gone).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('says when the states of the versions could not be loaded, still lists the versions, and tries again', async () => {
+    const user = userEvent.setup();
+    gateway.loadAuditEvents.mockRejectedValue(new Error('down'));
+    renderPage();
+    await loaded();
+    const said = 'The states and transitions of the versions could not be loaded.';
+    expect(await screen.findByText(said, { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText(/^The versions could not be loaded\./)).toBeNull();
+    const box = await versionsBox();
+    expect(within(box).getAllByRole('option')).toHaveLength(2);
+    gateway.loadAuditEvents.mockResolvedValue({ items: [], hasNext: false });
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText(said, { exact: false })).toBeNull());
+  });
+
+  it('keeps the mark of a version that failed to load "not compared yet", and tries again', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === 'a') {
+        if (fail) throw new Error('down');
+        return envelope('a', OLDER, 'NEW');
+      }
+      return envelope('b', LATEST);
+    });
+    renderPage(`${BASE}&field=${encodeURIComponent('$.customer.name')}`);
+    await loaded();
+    await versionsBox();
+    expect(await screen.findByText('Version 1 could not be loaded.', { exact: false })).toBeInTheDocument();
+    expect(version(/^Version 1,/)).toHaveAccessibleName(/, not compared yet$/);
+    expect(version(/^Version 2,/)).toHaveAccessibleName(/, not compared yet$/);
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(version(/^Version 1,/)).toHaveAccessibleName(/, did not change it$/));
+    expect(version(/^Version 2,/)).toHaveAccessibleName(/, changed this field$/);
+  });
+
+  it('says when the versions could not be loaded, still shows the data, and tries again', async () => {
+    const user = userEvent.setup();
+    gateway.loadChanges.mockRejectedValue(new Error('down'));
+    renderPage();
+    await loaded();
+    expect(await screen.findByText('The versions could not be loaded.', { exact: false })).toBeInTheDocument();
+    expect(item('$.note')).toBeDefined();
+    gateway.loadChanges.mockResolvedValue([change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    const box = await versionsBox();
+    await waitFor(() => expect(within(box).getAllByRole('option')).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText('The versions could not be loaded.', { exact: false })).toBeNull());
+  });
+});
+
+describe('EntityPage compare', () => {
+  // Against LATEST: amount and customer.city changed, legs[0].m added.
+  const OLD =
+    '{"amount":1,"customer":{"city":"York","name":"Ada"},"legs":[{"from":"LHR","to":"JFK"},{"from":"JFK","to":"SFO"}],"note":"via JFK","secret":"private-note-value"}';
+  const TX = ['a', 'b', 'c'];
+  const day = (i: number) => `2026-12-0${i + 1}T10:00:00Z`;
+  /** The versions, oldest first, as a, b and c; the last one is the latest. */
+  function versionsOf(texts: string[], hold: Partial<Record<string, Promise<never>>> = {}) {
+    const txs = TX.slice(0, texts.length);
+    gateway.loadChanges.mockResolvedValue(txs.map((tx, i) => change(tx, i === 0 ? 'CREATE' : 'UPDATE', day(i))).reverse());
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      const tx = o?.transactionId ?? txs[txs.length - 1];
+      if (o?.transactionId !== undefined && hold[tx]) return hold[tx];
+      const i = txs.indexOf(tx);
+      if (i < 0) throw notFound;
+      return envelope(tx, texts[i]);
+    });
+  }
+  const compareButton = () => screen.getByRole('button', { name: 'Compare' });
+  const ready = () => waitFor(() => expect(compareButton()).not.toHaveAttribute('aria-disabled'));
+  const withTx = () => new URLSearchParams(seen.location!.search).get('with');
+  const line = () => screen.getByRole('group', { name: 'Comparison' });
+  const said = () => line().querySelector('[aria-live="polite"]')!;
+
+  it('takes the version before the shown one; Compare again turns it off, Back on', async () => {
+    const user = userEvent.setup();
+    versionsOf([OLD, OLDER, LATEST]);
+    renderPage();
+    await loaded();
+    await ready();
+    expect(compareButton()).toHaveAttribute('aria-pressed', 'false');
+    await user.click(compareButton());
+    expect(withTx()).toBe('b');
+    expect(compareButton()).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(item('$.note')).toHaveTextContent('version 2: "old"'));
+    expect(item('$.customer')).toHaveTextContent('only in this version');
+    expect(screen.getByRole('tree')).not.toHaveTextContent(/\bwas\b/);
+    await user.click(compareButton());
+    expect(withTx()).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Comparison' })).toBeNull();
+    seen.back!();
+    await waitFor(() => expect(withTx()).toBe('b'));
+  });
+
+  it('on version 1 takes the next one', async () => {
+    const user = userEvent.setup();
+    versionsOf([OLD, OLDER, LATEST]);
+    renderPage(`${BASE}&v=a`);
+    await loaded();
+    await ready();
+    await user.click(compareButton());
+    expect(withTx()).toBe('b');
+    expect(new URLSearchParams(seen.location!.search).get('v')).toBe('a');
+  });
+
+  it('with one version only, is off with the reason', async () => {
+    versionsOf([LATEST]);
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(compareButton()).toHaveAccessibleDescription('There is only one version.'));
+    expect(compareButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(compareButton());
+    expect(withTx()).toBeNull();
+  });
+
+  it('lists the other versions without the shown one; choosing one is a new place in the history', async () => {
+    versionsOf([OLD, OLDER, LATEST]);
+    renderPage(`${BASE}&with=b`);
+    await loaded();
+    await waitFor(() => expect(said()).toHaveTextContent(/^\d+ changes$/));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Compare with' }));
+    const listed = [...document.querySelectorAll('.ant-select-item-option')].map((el) => el.textContent);
+    expect(listed).toHaveLength(2);
+    expect(listed[0]).toMatch(/^version 2, /);
+    expect(listed[1]).toMatch(/^version 1, Created, /);
+    fireEvent.click(document.querySelector('.ant-select-item-option[title^="version 1,"]')!);
+    await waitFor(() => expect(withTx()).toBe('a'));
+    await waitFor(() => expect(said()).toHaveTextContent(/^3 changes$/));
+    seen.back!();
+    await waitFor(() => expect(withTx()).toBe('b'));
+  });
+
+  it('switches comparing off when ?with= is the shown version, unknown, or the deletion', async () => {
+    versionsOf([OLD, OLDER, LATEST]);
+    const first = renderPage(`${BASE}&v=b&with=b`);
+    await loaded();
+    await waitFor(() => expect(withTx()).toBeNull());
+    expect(new URLSearchParams(seen.location!.search).get('v')).toBe('b');
+    await ready();
+    expect(compareButton()).toHaveAttribute('aria-pressed', 'false');
+    // Replaced: Back does not bring it back.
+    seen.back!();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(withTx()).toBeNull();
+
+    first.unmount();
+    versionsOf([OLD, OLDER, LATEST]);
+    const second = renderPage(`${BASE}&with=zzz`);
+    await loaded();
+    await waitFor(() => expect(withTx()).toBeNull());
+
+    second.unmount();
+    versionsOf([OLD, LATEST]);
+    gateway.loadChanges.mockResolvedValue([change('d', 'DELETE', day(2)), change('b', 'UPDATE', day(1)), change('a', 'CREATE', day(0))]);
+    renderPage(`${BASE}&with=d`);
+    await loaded();
+    await waitFor(() => expect(withTx()).toBeNull());
+  });
+
+  it('counts the changes, steps through them opening closed parents, and keeps only the changes', async () => {
+    const user = userEvent.setup();
+    versionsOf([OLD, LATEST]);
+    renderPage();
+    await loaded();
+    await ready();
+    await user.click(compareButton());
+    await waitFor(() => expect(said()).toHaveTextContent(/^3 changes$/));
+    expect(item('$.customer')).toHaveTextContent('1 change inside');
+    expect(item('$.customer.city')).toBeUndefined();
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(item('$.amount')).toHaveAttribute('aria-selected', 'true');
+    expect(said()).toHaveTextContent(/^1 of 3 changes$/);
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(item('$.customer.city')).toHaveAttribute('aria-selected', 'true');
+    expect(item('$.customer.city')).toHaveTextContent('version 1: "York"');
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(item('$.legs[0].m')).toHaveAttribute('aria-selected', 'true');
+    expect(item('$.legs[0].m')).toHaveTextContent('only in this version');
+    expect(field()).toBe('$.legs[0].m');
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(item('$.amount')).toHaveAttribute('aria-selected', 'true');
+    await user.click(within(line()).getByRole('button', { name: 'Previous change' }));
+    expect(field()).toBe('$.legs[0].m');
+
+    // Stepping replaced the field: Back goes to the page before Compare.
+    seen.back!();
+    await waitFor(() => expect(withTx()).toBeNull());
+    expect(field()).toBeNull();
+  });
+
+  it('keeps only the changes, with Only matches the rows that pass both, and steps past the rows they hide', async () => {
+    const user = userEvent.setup();
+    versionsOf([OLD, LATEST]);
+    renderPage(`${BASE}&with=a`);
+    await loaded();
+    await waitFor(() => expect(said()).toHaveTextContent(/^3 changes$/));
+    await user.click(within(line()).getByRole('button', { name: 'Only changes' }));
+    expect(within(line()).getByRole('button', { name: 'Only changes' })).toHaveAttribute('aria-pressed', 'true');
+    expect(ids()).toEqual(['$.amount', '$.customer', '$.customer.city', '$.legs', '$.legs[0]', '$.legs[0].m']);
+
+    await user.type(search(), 'leeds');
+    await user.click(await screen.findByRole('button', { name: 'Only matches' }));
+    await waitFor(() => expect(ids()).toEqual(['$.customer', '$.customer.city']));
+    // $.amount and $.legs[0].m are hidden: the steps go to the one change on show.
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(field()).toBe('$.customer.city');
+    expect(said()).toHaveTextContent(/^2 of 3 changes$/);
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(field()).toBe('$.customer.city');
+  });
+
+  it('ends Only changes with the comparison, also when Back ends it', async () => {
+    const user = userEvent.setup();
+    versionsOf([OLD, LATEST]);
+    renderPage();
+    await loaded();
+    await ready();
+    await user.click(compareButton());
+    await waitFor(() => expect(said()).toHaveTextContent(/^3 changes$/));
+    await user.click(within(line()).getByRole('button', { name: 'Only changes' }));
+    seen.back!();
+    await waitFor(() => expect(withTx()).toBeNull());
+    await waitFor(() => expect(item('$.secret')).toBeDefined());
+    seen.forward!();
+    await waitFor(() => expect(said()).toHaveTextContent(/^3 changes$/));
+    expect(within(line()).getByRole('button', { name: 'Only changes' })).toHaveAttribute('aria-pressed', 'false');
+    expect(item('$.secret')).toBeDefined();
+  });
+
+  it('lets go of a row only the other version has when another version is chosen', async () => {
+    const gone = LATEST.replace('"legs":[', '"gone":1,"legs":[');
+    versionsOf([gone, LATEST.replace('"via JFK"', '"b"'), LATEST]);
+    renderPage(`${BASE}&with=a&field=${encodeURIComponent('$.gone')}`);
+    await waitFor(() => expect(item('$.gone')).toHaveAttribute('aria-selected', 'true'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Compare with' }));
+    fireEvent.click(document.querySelector('.ant-select-item-option[title^="version 2,"]')!);
+    await waitFor(() => expect(withTx()).toBe('b'));
+    expect(field()).toBeNull();
+    expect(screen.queryByText(/does not exist/)).toBeNull();
+  });
+
+  it('says "No differences" in words', async () => {
+    const user = userEvent.setup();
+    versionsOf([LATEST, LATEST]);
+    renderPage();
+    await loaded();
+    await ready();
+    await user.click(compareButton());
+    await waitFor(() => expect(said()).toHaveTextContent(/^No differences$/));
+    expect(said()).toHaveAttribute('aria-live', 'polite');
+  });
+
+  it('says "Comparing…" while the other version loads, never 0 changes', async () => {
+    const user = userEvent.setup();
+    versionsOf([OLD, LATEST], { a: new Promise<never>(() => {}) });
+    renderPage();
+    await loaded();
+    await ready();
+    await user.click(compareButton());
+    await waitFor(() => expect(said()).toHaveTextContent(/^Comparing…$/));
+    expect(screen.queryByText(/0 changes|No differences/)).toBeNull();
+  });
+
+  it('says when the other version could not be loaded, and tries again', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    versionsOf([OLD, LATEST]);
+    const load = gateway.load.getMockImplementation()!;
+    gateway.load.mockImplementation(async (id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === 'a' && fail) throw new Error('down');
+      return load(id, o);
+    });
+    renderPage(`${BASE}&with=a`);
+    await loaded();
+    await waitFor(() => expect(said()).toHaveTextContent('Version 1 could not be loaded.'));
+    fail = false;
+    await user.click(within(line()).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(said()).toHaveTextContent(/^3 changes$/));
+  });
+
+  it('shows removed elements and fields as rows "only in version 1", selectable, without Copy path', async () => {
+    const user = userEvent.setup();
+    const before = LATEST.replace('"legs":[', '"gone":1,"legs":[').replace('"to":"SFO"}]', '"to":"SFO"},{"from":"SFO","to":"LAX"}]');
+    versionsOf([before, LATEST]);
+    renderPage(`${BASE}&with=a`);
+    await loaded();
+    await waitFor(() => expect(said()).toHaveTextContent(/^2 changes$/));
+    expect(item('$.gone')).toHaveTextContent('only in version 1');
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(item('$.gone')).toHaveAttribute('aria-selected', 'true');
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(item('$.legs[-3]')).toHaveTextContent('only in version 1');
+    expect(field()).toBe('$.legs[-3]');
+    expect(screen.getByText('This field is only in version 1.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy path' })).toBeNull();
+    expect(screen.queryByText(/does not exist/)).toBeNull();
+    // No row action on it either.
+    expect(within(item('$.legs[-3]')!).queryByRole('button', { name: 'Path', hidden: true })).toBeNull();
+    // Compare off lets go of it.
+    await user.click(compareButton());
+    await waitFor(() => expect(field()).toBeNull());
+    expect(screen.queryByText(/does not exist/)).toBeNull();
+  });
+
+  it('selects a removed row named in the address once the comparison is there', async () => {
+    const before = LATEST.replace('"to":"SFO"}]', '"to":"SFO"},{"from":"SFO","to":"LAX"}]');
+    versionsOf([before, LATEST]);
+    const notices: string[] = [];
+    const watch = new MutationObserver(() => {
+      if (document.body.textContent?.includes('does not exist')) notices.push('seen');
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    renderPage(`${BASE}&with=a&field=${encodeURIComponent('$.legs[-3]')}`);
+    await waitFor(() => expect(item('$.legs[-3]')).toHaveAttribute('aria-selected', 'true'));
+    watch.disconnect();
+    expect(notices).toEqual([]);
+    expect(screen.getByText('This field is only in version 1.')).toBeInTheDocument();
+  });
+
+  it('opens what only the other version has with Expand all', async () => {
+    const user = userEvent.setup();
+    const before = LATEST.replace('"to":"SFO"}]', '"to":"SFO"},{"from":"SFO","to":"LAX"}]');
+    versionsOf([before, LATEST]);
+    renderPage(`${BASE}&with=a`);
+    await loaded();
+    await waitFor(() => expect(said()).toHaveTextContent(/^1 change$/));
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+    expect(item('$.legs[-3].to')).toHaveTextContent('only in version 1');
+  });
+
+  it('says why Compare is off when the versions could not be loaded', async () => {
+    gateway.loadChanges.mockRejectedValue(new Error('down'));
+    renderPage();
+    await loaded();
+    await waitFor(() =>
+      expect(compareButton()).toHaveAccessibleDescription('Compare needs the list of versions, which could not be loaded.'),
+    );
+    expect(compareButton()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('does not show Compare in the JSON view; back in the tree it is still on', async () => {
+    const user = userEvent.setup();
+    versionsOf([OLD, LATEST]);
+    renderPage(`${BASE}&with=a`);
+    await loaded();
+    await waitFor(() => expect(said()).toHaveTextContent(/^3 changes$/));
+    await user.click(screen.getByRole('radio', { name: 'JSON' }).closest('label')!);
+    await screen.findByRole('textbox', { name: 'JSON of the entity' });
+    expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Comparison' })).toBeNull();
+    expect(withTx()).toBe('a');
+    await user.click(screen.getByRole('radio', { name: 'Tree' }).closest('label')!);
+    await loaded();
+    expect(compareButton()).toHaveAttribute('aria-pressed', 'true');
+    expect(said()).toHaveTextContent(/^3 changes$/);
+  });
+});

@@ -17,7 +17,7 @@ The routes are in `apps/saas-app/src/routes/index.tsx`; the menu is in
 | `/workflow/:entityName/:modelVersion/:workflowName` | `WorkflowReadOnly` | One workflow, read-only, as a graph or as JSON, with Export |
 | `/workflow/:entityName/:modelVersion/new` | `WorkflowReadOnly` | The address of the former new-workflow page: shows a workflow named `new` if the model has one, and otherwise leads to the model's list of workflows |
 | `/instances` | `Instances` | The entities of a model; search by id, and an advanced search by condition |
-| `/instances/:instanceId` | `InstanceDetail` | One entity in four tabs, Details, Workflow, Audit and Data Lineage: its data, which can be changed, its transitions, which can be fired, its history, the state machine audit and the data lineage |
+| `/instances/:instanceId` | `InstanceDetail`, with `EntityPage` in its first tab | One entity in five tabs. Data, open at first, is the entity viewer for reading ([design](./superpowers/specs/2026-12-16-entity-viewer-design.md)): the data as a tree with the model's types, or as JSON; search, copy, unset fields, the timeline of the versions, earlier versions, the past values of a field and Compare. A deleted entity opens at its last version. Then Details, Workflow, Audit and Data Lineage: its data, which can be changed, its transitions, which can be fired, its history, the state machine audit and the data lineage |
 | anything else | | Redirects to `/workflows` |
 
 The menu has Workflow, Instances, Logout, the version of the app and the
@@ -33,16 +33,17 @@ call on to cyoda-go only if it is on its allow-list,
 | --- | --- |
 | `GET /model/` | The model picker |
 | `GET /model/{name}/{version}/workflow/export` | Listing and opening workflows |
+| `GET /model/export/SIMPLE_VIEW/{name}/{version}` | The types and unique keys of a model, for the Data tab; only this format |
 | `POST /model/{name}/{version}/workflow/import` | Every workflow action |
 | `POST /entity/stats/{name}/{version}/query` | The check before a workflow action |
 | `GET /entity/{name}/{version}` | The list of entities |
 | `POST /search/direct/{name}/{version}` | The advanced search |
-| `GET /entity/{id}`, `GET /entity/{id}/changes`, `GET /audit/entity/{id}` | One entity, its history and its audit |
+| `GET /entity/{id}`, `GET /entity/{id}/changes`, `GET /audit/entity/{id}` | One entity, its versions (`?transactionId=`), its history and its audit |
 | `PUT /entity/JSON/{id}`, `PUT /entity/JSON/{id}/{transition}` | Changing an entity, firing a transition |
 
 Any other call answers 404 without reaching cyoda-go, among them deleting an
-entity and exporting a model. A new screen that needs another call has to add it
-to the allow-list.
+entity and exporting a model in any format other than `SIMPLE_VIEW`. A new
+screen that needs another call has to add it to the allow-list.
 
 The web build takes no settings. The page learns the environment's name and the
 provider's display name from `GET /auth/session`.

@@ -187,7 +187,7 @@ func TestNotAllowedIs404BeforeAnyToken(t *testing.T) {
 	s.cyoda.Handle(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	refused := []struct{ method, path string }{
 		{"GET", "/api"}, {"GET", "/api/"}, {"GET", "/api/clients"}, {"POST", "/api/clients"}, {"DELETE", "/api/entity/Order/1"},
-		{"DELETE", "/api/entity/" + anID}, {"GET", "/api/model/export/SIMPLE_VIEW/Order/1"},
+		{"DELETE", "/api/entity/" + anID}, {"GET", "/api/model/export/JSON_SCHEMA/Order/1"},
 		{"PATCH", "/api/entity/" + anID}, {"HEAD", "/api/model/"}, {"GET", "/api/entity/a%2Fb/1"},
 		// The router would answer these with a redirect.
 		{"GET", "/api//model/"}, {"GET", "/api/model//1/workflow/export"}, {"GET", "/api/x/../model/"}, {"GET", "/api/entity/%2e%2e/1"},

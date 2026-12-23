@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { DataLineageTab } from '../DataLineageTab';
-import { getInstancesGateway } from '../../gateway';
+import { getInstancesGateway } from '../../../../api/instances';
 
 const captured: any = {};
 vi.mock('@monaco-editor/react', () => ({
@@ -15,8 +15,8 @@ vi.mock('@monaco-editor/react', () => ({
   },
 }));
 
-vi.mock('../../gateway', async () => {
-  const actual = await vi.importActual<any>('../../gateway');
+vi.mock('../../../../api/instances', async () => {
+  const actual = await vi.importActual<any>('../../../../api/instances');
   return { ...actual, getInstancesGateway: vi.fn() };
 });
 

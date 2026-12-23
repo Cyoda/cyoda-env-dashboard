@@ -3,7 +3,7 @@ import { Alert, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { keepsNumbers } from '../../../api/exactJson';
 import type { ModelRef } from '../../../api/workflows';
-import { getInstancesGateway } from '../gateway';
+import { getInstancesGateway } from '../../../api/instances';
 import { JsonEditor } from '../JsonEditor';
 import { TransitionList } from '../TransitionList';
 import './DetailsTab.css';

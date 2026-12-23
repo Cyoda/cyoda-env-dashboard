@@ -1,13 +1,16 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Layout, Spin } from 'antd';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { AppHeader } from './AppHeader';
+import { AppHeader, MENU_BUTTON_ID } from './AppHeader';
 import { LeftSideMenu } from './LeftSideMenu';
 import { useAppStore } from '../stores/appStore';
 import { useSession } from '../auth/useSession';
+import { useNarrow } from './useNarrow';
 import './AppLayout.scss';
 
 const { Content } = Layout;
+
+const MENU_ID = 'app-menu';
 
 export const AppLayout: React.FC = () => {
   // Use persisted store for menu collapse state
@@ -15,6 +18,24 @@ export const AppLayout: React.FC = () => {
   const toggleMenu = useAppStore((state) => state.toggleMenu);
   const location = useLocation();
   const { session, isLoading, refetch } = useSession();
+
+  // Below 768 px the menu opens over the page from a button in the header.
+  const narrow = useNarrow();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [narrow, location.pathname, location.search]);
+  // The page under the open menu cannot be reached, by Tab or by a screen reader.
+  const contentRef = useRef<HTMLDivElement>(null);
+  const modal = narrow && menuOpen;
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    if (modal) content.setAttribute('inert', '');
+    else content.removeAttribute('inert');
+  });
+  const closeMenu = useCallback(() => {
+    setMenuOpen(false);
+    document.getElementById(MENU_BUTTON_ID)?.focus();
+  }, []);
 
   // Never render children (and their API calls) before the session is known or without one.
   if (isLoading) {
@@ -49,12 +70,21 @@ export const AppLayout: React.FC = () => {
 
   return (
     <Layout className="saas-app-layout">
-      <AppHeader />
+      <AppHeader menu={narrow ? { open: menuOpen, controls: MENU_ID, onToggle: () => setMenuOpen((open) => !open) } : undefined} />
       <Layout hasSider>
-        <LeftSideMenu collapsed={isToggledMenu} onCollapse={toggleMenu} />
+        <LeftSideMenu
+          id={MENU_ID}
+          collapsed={narrow ? false : isToggledMenu}
+          onCollapse={toggleMenu}
+          narrow={narrow}
+          open={menuOpen}
+          onClose={closeMenu}
+          buttonId={MENU_BUTTON_ID}
+        />
         <Layout
+          ref={contentRef}
           style={{
-            marginLeft: isToggledMenu ? 80 : 250,
+            marginLeft: narrow ? 0 : isToggledMenu ? 80 : 250,
             marginTop: 56,
             transition: 'margin-left 0.2s',
           }}

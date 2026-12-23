@@ -1,0 +1,124 @@
+/* The layout of the entity page. Colours come from the antd theme through the variables EntityPage sets. */
+
+.entity-page {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.entity-page__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.entity-page__notices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Live regions stay for screen readers, without taking a gap of their own. */
+.entity-page__notices:empty,
+.entity-page__line--idle {
+  margin-top: -8px;
+}
+
+.entity-page__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.entity-page__search {
+  flex: 1 1 250px;
+  max-width: 440px;
+}
+
+.entity-page__end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.entity-page__line,
+.entity-page__path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 13px;
+}
+
+.entity-page__path {
+  gap: 0 2px;
+}
+
+/*
+ * Fields: the app's borders (1.4:1) and placeholders (2.5:1) are too faint for WCAG AA;
+ * here borders reach 3:1 and placeholders 4.5:1, in light and dark.
+ */
+[data-theme] .entity-page .ant-input-affix-wrapper:not(:hover):not(:focus-within),
+[data-theme] .entity-page .ant-input:not(:hover):not(:focus),
+[data-theme] .entity-page .ant-select:not(:hover):not(.ant-select-focused) .ant-select-selector {
+  border-color: var(--entity-page-edge) !important;
+}
+
+[data-theme] .entity-page .ant-input-affix-wrapper input::placeholder,
+[data-theme] .entity-page input.ant-input::placeholder,
+[data-theme] .entity-page .ant-select .ant-select-selection-placeholder {
+  color: var(--entity-page-sub) !important;
+}
+
+/* The number of changes stands out, as in the mockup. */
+.entity-page__count {
+  font-weight: 600;
+}
+
+.entity-page__sub {
+  margin-right: 6px;
+  color: var(--entity-page-sub);
+}
+
+.entity-page__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--entity-page-sub);
+}
+
+.entity-page__step .ant-btn {
+  font-family: var(--entity-page-mono);
+}
+
+.entity-page__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+}
+
+@media (max-width: 1000px) {
+  .entity-page__main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The tree draws only the rows in view, so its box needs a height. */
+.entity-page__data {
+  height: clamp(360px, calc(100vh - 340px), 1400px);
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--entity-page-line);
+  border-radius: var(--entity-page-radius);
+}
+
+.entity-page__wait {
+  display: block;
+  padding: 12px;
+}

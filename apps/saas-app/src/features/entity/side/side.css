@@ -1,0 +1,159 @@
+/* The side panel. Colours come from the antd theme through the variables SidePanel sets. */
+
+.entity-side {
+  width: clamp(236px, 21.5vw, 310px);
+  max-height: clamp(360px, calc(100vh - 340px), 1400px);
+  overflow-y: auto;
+  padding: 8px 12px 16px;
+  border: 1px solid var(--entity-side-line);
+  border-radius: var(--entity-side-radius);
+  font-size: 13px;
+}
+
+.entity-side--hidden {
+  width: auto;
+  padding: 8px;
+}
+
+.entity-side__top {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.entity-side h2 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.entity-side h3 {
+  margin: 16px 0 6px;
+  font-size: 14px;
+}
+
+.entity-side p {
+  margin: 4px 0 8px;
+}
+
+.entity-side__sub,
+.entity-side small {
+  color: var(--entity-side-sub);
+}
+
+.entity-side__path {
+  font: 600 14px/1.5 var(--entity-side-mono);
+  overflow-wrap: anywhere;
+}
+
+.entity-side__value {
+  padding: 8px 10px;
+  margin: 0 0 8px;
+  font: 13px/1.5 var(--entity-side-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--entity-side-fill);
+  border: 1px solid var(--entity-side-line);
+  border-radius: var(--entity-side-radius);
+}
+
+/* Values in the colours the tree gives them. */
+.entity-side__value--number {
+  color: var(--entity-side-number);
+}
+
+.entity-side__value--boolean {
+  color: var(--entity-side-boolean);
+}
+
+.entity-side__value--null {
+  color: var(--entity-side-sub);
+  font-weight: 600;
+}
+
+.entity-side__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.entity-side__chip {
+  display: inline-block;
+  padding: 2px 8px;
+  font: 13px var(--entity-side-mono);
+  background: var(--entity-side-fill);
+  border: 1px solid var(--entity-side-line);
+  border-radius: var(--entity-side-radius);
+}
+
+.entity-side__plain {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.entity-side__keys {
+  display: grid;
+  gap: 5px;
+  margin: 6px 0;
+}
+
+.entity-side__keys div {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 0 8px;
+  align-items: baseline;
+}
+
+.entity-side__keys dt,
+.entity-side__keys dd {
+  margin: 0;
+}
+
+.entity-side__entries {
+  padding: 0;
+  margin: 0 0 6px;
+  list-style: none;
+}
+
+.entity-side__entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 10px;
+  width: 100%;
+  padding: 7px 4px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--entity-side-line);
+}
+
+.entity-side__entry:hover {
+  background: var(--entity-side-hover);
+}
+
+.entity-side__entry[aria-current='true'] {
+  background: var(--entity-side-selected);
+}
+
+.entity-side__entry small {
+  grid-column: 2;
+}
+
+.entity-side__no {
+  color: var(--entity-side-sub);
+}
+
+.entity-side__old {
+  overflow: hidden;
+  font-family: var(--entity-side-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1000px) {
+  .entity-side {
+    width: auto;
+    max-height: none;
+  }
+}

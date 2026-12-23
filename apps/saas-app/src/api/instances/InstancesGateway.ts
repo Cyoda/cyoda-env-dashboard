@@ -3,7 +3,7 @@
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.2
  */
-import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
+import type { ModelRef } from '../workflows/workflowDocTypes';
 
 export interface EntitySummary {
   entityId: string;
@@ -90,10 +90,13 @@ export interface InstancesGateway {
   load(entityId: string, opts?: {
     pointInTime?: string;
     transactionId?: string;
+    /** The caller shows a failure itself: no global notice. */
+    muteErrors?: boolean;
   }): Promise<EntityEnvelopeResponse>;
 
   loadChanges(entityId: string, opts?: {
     pointInTime?: string;
+    muteErrors?: boolean;
   }): Promise<EntityChange[]>;
 
   loadAuditEvents(entityId: string, opts?: {
@@ -104,6 +107,7 @@ export interface InstancesGateway {
     transactionId?: string;
     /** Restrict events to one kind; without it, cyoda answers both kinds. */
     eventType?: AuditEvent['auditEventType'];
+    muteErrors?: boolean;
   }): Promise<AuditEventsPage>;
 
   /**

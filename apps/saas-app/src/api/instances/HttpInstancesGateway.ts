@@ -3,10 +3,10 @@
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.3
  */
-import { axios, extractCyodaEntityData, extractCyodaEntityMeta, type CyodaEntityEnvelope } from '../../../api';
-import { exactResponse } from '../../../api/exactJson';
+import { axios, extractCyodaEntityData, extractCyodaEntityMeta, type CyodaEntityEnvelope } from '..';
+import { exactResponse } from '../exactJson';
 import { TooManyEntityIdsError } from './errors';
-import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
+import type { ModelRef } from '../workflows/workflowDocTypes';
 import type {
   AuditEvent,
   AuditEventsPage,
@@ -33,6 +33,14 @@ function readEntityLines(body: unknown): CyodaEntityEnvelope[] {
 /** A save that only goes through on the version that was loaded; the caller shows a failure. */
 function saving(ifMatch: string): Parameters<typeof axios.put>[2] {
   return { headers: { 'If-Match': ifMatch }, muteErrors: true } as unknown as Parameters<typeof axios.put>[2];
+}
+
+/** Params and the mute flag, or nothing when neither is set. */
+function requestConfig(params: Record<string, unknown>, muteErrors?: boolean): Parameters<typeof axios.get>[1] {
+  const config: Record<string, unknown> = {};
+  if (Object.keys(params).length > 0) config.params = params;
+  if (muteErrors) config.muteErrors = true;
+  return Object.keys(config).length > 0 ? (config as Parameters<typeof axios.get>[1]) : undefined;
 }
 
 export class HttpInstancesGateway implements InstancesGateway {
@@ -100,7 +108,7 @@ export class HttpInstancesGateway implements InstancesGateway {
       hasMore: opts.limit !== undefined && items.length === opts.limit,
     };
   }
-  async load(entityId: string, opts: { pointInTime?: string; transactionId?: string } = {}): Promise<EntityEnvelopeResponse> {
+  async load(entityId: string, opts: { pointInTime?: string; transactionId?: string; muteErrors?: boolean } = {}): Promise<EntityEnvelopeResponse> {
     const url = `/entity/${encodeURIComponent(entityId)}`;
     const lparams: Record<string, unknown> = {};
     if (opts.pointInTime !== undefined) lparams.pointInTime = opts.pointInTime;
@@ -109,17 +117,18 @@ export class HttpInstancesGateway implements InstancesGateway {
     const response = await axios.get<CyodaEntityEnvelope>(url, {
       ...exactResponse,
       ...(Object.keys(lparams).length > 0 ? { params: lparams } : {}),
-    });
+      ...(opts.muteErrors ? { muteErrors: true } : {}),
+    } as Parameters<typeof axios.get>[1]);
     return {
       data: extractCyodaEntityData(response.data),
       meta: extractCyodaEntityMeta(response.data),
     };
   }
-  async loadChanges(entityId: string, opts: { pointInTime?: string } = {}): Promise<EntityChange[]> {
+  async loadChanges(entityId: string, opts: { pointInTime?: string; muteErrors?: boolean } = {}): Promise<EntityChange[]> {
     const url = `/entity/${encodeURIComponent(entityId)}/changes`;
     const params: Record<string, unknown> = {};
     if (opts.pointInTime !== undefined) params.pointInTime = opts.pointInTime;
-    const response = await axios.get<any[]>(url, Object.keys(params).length > 0 ? { params } : undefined);
+    const response = await axios.get<any[]>(url, requestConfig(params, opts.muteErrors));
     return (response.data ?? []).map((c) => ({
       transactionId: String(c.transactionId ?? ''),
       timestamp: String(c.timeOfChange ?? ''),
@@ -128,7 +137,7 @@ export class HttpInstancesGateway implements InstancesGateway {
       fieldsChangedCount: typeof c.fieldsChangedCount === 'number' ? c.fieldsChangedCount : undefined,
     }));
   }
-  async loadAuditEvents(entityId: string, opts: { cursor?: string; limit?: number; severity?: string; transactionId?: string; eventType?: string } = {}): Promise<AuditEventsPage> {
+  async loadAuditEvents(entityId: string, opts: { cursor?: string; limit?: number; severity?: string; transactionId?: string; eventType?: string; muteErrors?: boolean } = {}): Promise<AuditEventsPage> {
     const url = `/audit/entity/${encodeURIComponent(entityId)}`;
     const params: Record<string, unknown> = {};
     if (opts.eventType !== undefined) params.eventType = opts.eventType;
@@ -137,7 +146,7 @@ export class HttpInstancesGateway implements InstancesGateway {
     if (opts.severity !== undefined) params.severity = opts.severity;
     if (opts.transactionId !== undefined) params.transactionId = opts.transactionId;
     const response = await axios.get<{ items: AuditEvent[]; pagination?: { hasNext?: boolean; nextCursor?: string } }>(
-      url, Object.keys(params).length > 0 ? { params } : undefined,
+      url, requestConfig(params, opts.muteErrors),
     );
     return {
       items: response.data?.items ?? [],
