@@ -19,6 +19,7 @@ export default tseslint.config(
       'vitest.config.ts',
       'vitest.setup.ts',
       'e2e/**',
+      '.old_project/**',
     ],
   },
   js.configs.recommended,

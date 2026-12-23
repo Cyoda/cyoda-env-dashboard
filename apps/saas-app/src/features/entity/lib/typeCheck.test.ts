@@ -14,7 +14,7 @@ const n = (text: string) => new ExactNumber(text);
 
 describe('checkInput numbers', () => {
   it('INTEGER', () => {
-    for (const t of ['5', '5.0', '-2147483648', '2147483647', '1e3', '0', '-0', '5.000']) expect(fits(t, 'INTEGER'), t).toBe(true);
+    for (const t of ['5', '5.0', '-2147483648', '2147483647', '1e3', '0', '-0', '5.000', '10e-1', '1E3', '1e+3']) expect(fits(t, 'INTEGER'), t).toBe(true);
     for (const t of ['5.5', '2147483648', '-2147483649', '', '5a', '1e10', '1e999999999']) expect(fits(t, 'INTEGER'), t).toBe(false);
     expect(problem('5.5', 'INTEGER')).toBe('INTEGER takes whole numbers from -2147483648 to 2147483647.');
     expect(problem('', 'INTEGER')).toBe('A number is needed here.');
@@ -116,6 +116,10 @@ describe('checkInput other types', () => {
     expect(fits('2024-01-02T10:00:00', 'ZONED_DATE_TIME')).toBe(false);
     expect(fits('2024-01-02T10:00:00+0100', 'ZONED_DATE_TIME')).toBe(false);
     expect(fits('2023-02-29T10:00:00Z', 'ZONED_DATE_TIME')).toBe(false);
+    expect(fits('2024-01-02T10:00:00+14:00', 'ZONED_DATE_TIME')).toBe(true);
+    expect(fits('2024-01-02T10:00:00-00:00', 'ZONED_DATE_TIME')).toBe(true);
+    expect(fits('2024-01-02T10:00:00+24:00', 'ZONED_DATE_TIME')).toBe(false);
+    expect(fits('2024-01-02T10:00:00+01:60', 'ZONED_DATE_TIME')).toBe(false);
     expect(problem('x', 'ZONED_DATE_TIME')).toBe('ZONED_DATE_TIME takes a date and time with zone, such as 2024-01-02T10:00:00Z or 2024-01-02T10:00:00+01:00.');
   });
   it('LOCAL_TIME, YEAR, YEAR_MONTH', () => {

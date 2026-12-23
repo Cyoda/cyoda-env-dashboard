@@ -151,6 +151,19 @@ describe('useSave', () => {
     expect(result).toEqual({ kind: 'refused', code: 'BAD_REQUEST', detail: 'empty body' });
   });
 
+  // Each was answered before anything was stored: refused, with cyoda-go's reason, and the person can save again.
+  it.each([
+    [409, 'EPOCH_MISMATCH', 'EPOCH_MISMATCH: the shard changed owner'],
+    [404, 'ENTITY_NOT_FOUND', 'ENTITY_NOT_FOUND: entity id=e1 not found'],
+    [408, 'REQUEST_TIMEOUT', 'the request was not read in time'],
+  ])('takes %i %s for refused, not stale or unknown', async (status, code, detail) => {
+    gateway.save.mockRejectedValue(problem(status, code, detail));
+    const { save } = setup();
+    await expect(save({ data: DATA, loaded: 'tx-1', changesModel: false })).resolves.toEqual({ kind: 'refused', detail, code });
+    expect(gateway.save).toHaveBeenCalledTimes(1);
+    expect(gateway.loadChanges).not.toHaveBeenCalled();
+  });
+
   it.each([[undefined], [500], [502], [503], [504]])('takes %s for unknown, sends nothing again and leaves the page as it is', async (status) => {
     gateway.save.mockRejectedValue(problem(status, status === undefined ? undefined : 'X', 'gone'));
     const { save, invalidate } = setup();

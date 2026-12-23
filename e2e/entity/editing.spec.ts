@@ -34,7 +34,8 @@ async function review(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Review changes' }).click();
   const dialog = page.getByRole('dialog', { name: /to save$/ });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(/^(The data fits the model\.|This data does not fit the model of .*)$/)).toBeVisible();
+  // The words are also in a live region that only a screen reader sees: the visible ones are the last.
+  await expect(dialog.getByText(/^(The data fits the model\.|This data does not fit the model of .*)$/).last()).toBeVisible();
   return dialog;
 }
 
@@ -55,6 +56,19 @@ async function tabTo(page: Page, target: Locator, backwards = false): Promise<vo
   }
   throw new Error(`Tab never reached ${target}`);
 }
+
+test('counts the changes on the second line while editing, and steps to them', async ({ page, cyoda, model }) => {
+  const id = await storeEntity(cyoda, model, DATA);
+  await openEntity(page, id);
+  await startEditing(page);
+  const line = page.getByRole('group', { name: 'Your changes' });
+  await expect(line).toContainText('No changes yet');
+  await box(page, '$.note').fill('one');
+  await expect(line).toContainText('1 change');
+  await line.getByRole('button', { name: 'Next change' }).click();
+  await expect(line).toContainText('1 of 1 change');
+  await expect(page).toHaveURL(/field=%24\.note/);
+});
 
 test('edits, reviews and saves; the new version is shown compared with the one before', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
@@ -158,7 +172,7 @@ for (const misfit of MISFITS) {
       await startEditing(page);
       await writeJson(page, misfit.data);
       const dialog = await review(page);
-      await expect(dialog.getByText(`This data does not fit the model of ${model.entityName}.${model.modelVersion}.`)).toBeVisible();
+      await expect(dialog.getByRole('status').filter({ hasText: `This data does not fit the model of ${model.entityName}.${model.modelVersion}.` })).toBeAttached();
       const save = dialog.getByRole('button', { name: 'Save' });
       await expect(save).toHaveAttribute('aria-disabled', 'true');
       await dialog.getByRole('checkbox', { name: 'Save anyway, and let it change the model' }).check();
@@ -266,9 +280,8 @@ test('edits and saves by keyboard alone', async ({ page, cyoda, model }) => {
   expect(await stored(cyoda, id)).toEqual({ code: 'A12', note: 'via JFK and back' });
 });
 
-/** What axe finds on the whole page, by rule and element. */
-async function axeFindings(page: Page): Promise<{ rule: string; targets: string[] }[]> {
-  // Colours are measured where they end: a dialog fading in, or a button changing colour, is not done yet.
+/** Waits until what moves or changes colour on the page now has ended; endless ones, such as a spinner, are not waited for. */
+async function settled(page: Page): Promise<void> {
   await page.evaluate(() =>
     Promise.all(
       document
@@ -277,6 +290,12 @@ async function axeFindings(page: Page): Promise<{ rule: string; targets: string[
         .map((a) => a.finished.catch(() => undefined)),
     ),
   );
+}
+
+/** What axe finds on the whole page, by rule and element. */
+async function axeFindings(page: Page): Promise<{ rule: string; targets: string[] }[]> {
+  // Colours are measured where they end: a dialog fading in, or a button changing colour, is not done yet.
+  await settled(page);
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
   return result.violations.map((v) => ({ rule: v.id, targets: v.nodes.map((n) => n.target.join(' ')) }));
 }
@@ -287,7 +306,7 @@ for (const mode of ['light', 'dark'] as const) {
     await openEntity(page, id);
     await useTheme(page, mode);
     // The app's colours change over 300 ms after the switch: axe must see where they end.
-    await page.waitForTimeout(600);
+    await settled(page);
 
     await startEditing(page);
     await box(page, '$.count').fill('many');

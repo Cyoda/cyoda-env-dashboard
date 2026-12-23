@@ -35,15 +35,15 @@ describe('setAt', () => {
     expect(setAt({ l: [{}] } as Json, ['l', 0, 'p', 'q'], true)).toEqual({ l: [{ p: { q: true } }] });
   });
   it('throws for list positions that do not exist', () => {
-    expect(() => setAt({ l: [1] } as Json, ['l', 1], 'x')).toThrow();
-    expect(() => setAt({ l: [1] } as Json, ['l', -1], 'x')).toThrow();
-    expect(() => setAt({} as Json, ['l', 0], 'x')).toThrow();
-    expect(() => setAt({} as Json, ['l', 0, 'a'], 'x')).toThrow();
+    expect(() => setAt({ l: [1] } as Json, ['l', 1], 'x')).toThrow(/^Cannot change \$\.l\[1\]: /);
+    expect(() => setAt({ l: [1] } as Json, ['l', -1], 'x')).toThrow(/^Cannot change \$\.l\[-1\]: /);
+    expect(() => setAt({} as Json, ['l', 0], 'x')).toThrow(/^Cannot change \$\.l\[0\]: /);
+    expect(() => setAt({} as Json, ['l', 0, 'a'], 'x')).toThrow(/^Cannot change \$\.l\[0\]: /);
   });
   it('throws when a step does not fit what is there', () => {
-    expect(() => setAt({ a: 'text' } as Json, ['a', 'b'], 1)).toThrow();
-    expect(() => setAt({ a: [] } as Json, ['a', 'b'], 1)).toThrow();
-    expect(() => setAt({ a: {} } as Json, ['a', 0], 1)).toThrow();
+    expect(() => setAt({ a: 'text' } as Json, ['a', 'b'], 1)).toThrow(/^Cannot change \$\.a\.b: /);
+    expect(() => setAt({ a: [] } as Json, ['a', 'b'], 1)).toThrow(/^Cannot change \$\.a\.b: /);
+    expect(() => setAt({ a: {} } as Json, ['a', 0], 1)).toThrow(/^Cannot change \$\.a\[0\]: /);
   });
   it('keeps __proto__ as a plain own field', () => {
     const next = setAt({} as Json, ['__proto__', 'x'], 1) as Record<string, Json>;
@@ -75,8 +75,8 @@ describe('removeAt', () => {
     expect(removeAt(data, ['toString'])).toBe(data);
   });
   it('throws for a list element and for the root', () => {
-    expect(() => removeAt({ l: [1, 2] } as Json, ['l', 0])).toThrow();
-    expect(() => removeAt({ a: 1 } as Json, [])).toThrow();
+    expect(() => removeAt({ l: [1, 2] } as Json, ['l', 0])).toThrow('Cannot remove $.l[0]: list elements are removed in the JSON editor');
+    expect(() => removeAt({ a: 1 } as Json, [])).toThrow('Cannot remove the whole entity');
   });
   it('removes a field inside a list element', () => {
     expect(removeAt({ l: [{ a: 1, b: 2 }] } as Json, ['l', 0, 'a'])).toEqual({ l: [{ b: 2 }] });
@@ -94,6 +94,6 @@ describe('emptyOf', () => {
     expect(emptyOf('ARRAY')).not.toBe(emptyOf('ARRAY'));
   });
   it('throws for other types', () => {
-    expect(() => emptyOf('STRING')).toThrow();
+    expect(() => emptyOf('STRING')).toThrow('There is no empty value of STRING');
   });
 });
