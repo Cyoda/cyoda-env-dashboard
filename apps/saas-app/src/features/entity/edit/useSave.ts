@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { getInstancesGateway, type AuditEvent, type EntityChange } from '../../../api/instances';
+import { getInstancesGateway, type AuditEvent } from '../../../api/instances';
 import { isStale, problemOf, type CyodaProblem } from '../../../api/cyodaProblem';
 import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
 import { SESSION_QUERY_KEY, type SessionInfo } from '../../../auth/session';
@@ -23,8 +23,16 @@ export type SaveResult =
   | { kind: 'refused'; detail: string; path?: Path; code?: string }
   /** No answer, or one that does not tell whether it was saved. */
   | { kind: 'unknown'; detail?: string }
-  /** The check before a save that may change the model failed; nothing was sent. */
-  | { kind: 'not sent'; reason: 'newer version' | 'transition gone' };
+  /**
+   * Before a save that may change the model: nothing was sent, because there
+   * is a newer version, the transition is no longer offered, or the check
+   * itself failed (`detail`: why, as cyoda-go or the browser said).
+   */
+  | { kind: 'not sent'; reason: 'newer version' | 'transition gone' }
+  | { kind: 'not sent'; reason: 'check failed'; detail?: string };
+
+/** After an unknown outcome: is there a newer version, and by whom? */
+export type SavedCheck = { kind: 'none' } | { kind: 'mine' | 'other'; version: Version };
 
 export interface SaveHow {
   data: Json;
@@ -65,26 +73,54 @@ function mine(person: string | undefined, session: SessionInfo | undefined): boo
   return person === me.displayName || person === me.id;
 }
 
-/** Who saved since the loaded version, from the versions as they are now. */
-async function staleness(client: QueryClient, entityId: string, loaded: string): Promise<SaveResult> {
-  let changes: EntityChange[];
-  try {
-    changes = await client.fetchQuery({
-      queryKey: ['entity', entityId, 'changes'],
-      queryFn: () => getInstancesGateway().loadChanges(entityId, { muteErrors: true }),
-      staleTime: 0,
-    });
-  } catch {
-    return { kind: 'stale', partly: true };
-  }
+/**
+ * The versions after the loaded one, read afresh. Throws when they cannot be
+ * read, or the loaded one is not among them.
+ */
+async function newerThan(client: QueryClient, entityId: string, loaded: string): Promise<Version[]> {
+  const changes = await client.fetchQuery({
+    queryKey: ['entity', entityId, 'changes'],
+    queryFn: () => getInstancesGateway().loadChanges(entityId, { muteErrors: true }),
+    staleTime: 0,
+  });
   const events = client.getQueryData<AuditEvent[]>(['entity', entityId, 'events']) ?? [];
   const versions = buildVersions(changes, events);
   const at = versions.findIndex((v) => v.transactionId === loaded);
-  const newer = at === -1 ? versions : versions.slice(at + 1);
+  if (at === -1) throw new Error('The version the edit started from is not among the versions.');
+  return versions.slice(at + 1);
+}
+
+/** Who saved since the loaded version, from the versions as they are now. */
+async function staleness(client: QueryClient, entityId: string, loaded: string): Promise<SaveResult> {
+  let newer: Version[];
+  try {
+    newer = await newerThan(client, entityId, loaded);
+  } catch {
+    return { kind: 'stale', partly: true };
+  }
   const session = client.getQueryData<SessionInfo>(SESSION_QUERY_KEY);
-  const partly = at === -1 || newer.length === 0 || newer.some((v) => mine(v.person, session) !== false);
+  const partly = newer.length === 0 || newer.some((v) => mine(v.person, session) !== false);
   const by = newer[newer.length - 1];
   return by === undefined ? { kind: 'stale', partly } : { kind: 'stale', by, partly };
+}
+
+/**
+ * After a save whose outcome is unknown: the newest version after the loaded
+ * one, and whether this session's person saved it. It reads; it never saves.
+ * Throws when the versions cannot be read.
+ */
+export function useCheckSaved(entityId: string): (loaded: string) => Promise<SavedCheck> {
+  const client = useQueryClient();
+  return useCallback(
+    async (loaded: string): Promise<SavedCheck> => {
+      const newer = await newerThan(client, entityId, loaded);
+      const newest = newer[newer.length - 1];
+      if (newest === undefined) return { kind: 'none' };
+      const session = client.getQueryData<SessionInfo>(SESSION_QUERY_KEY);
+      return { kind: mine(newest.person, session) === true ? 'mine' : 'other', version: newest };
+    },
+    [client, entityId],
+  );
 }
 
 /**
@@ -103,8 +139,8 @@ async function checkFirst(entityId: string, how: SaveHow): Promise<SaveResult | 
     return undefined;
   } catch (error) {
     // Not sent: what stopped the check is the reason.
-    const { detail, code } = problemOf(error);
-    return code === undefined ? { kind: 'refused', detail: detail ?? '' } : { kind: 'refused', detail: detail ?? '', code };
+    const { detail } = problemOf(error);
+    return detail === undefined ? { kind: 'not sent', reason: 'check failed' } : { kind: 'not sent', reason: 'check failed', detail };
   }
 }
 

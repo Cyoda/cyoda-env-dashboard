@@ -46,6 +46,15 @@ function changesQuery(entityId: string) {
   };
 }
 
+/** The model of an entity, as the page and the review load it. */
+export function modelQuery(ref: ModelRef) {
+  return {
+    queryKey: ['entity', 'model', ref.entityName, ref.modelVersion] as const,
+    queryFn: async (): Promise<Model> => parseSimpleView(await loadSimpleView(ref)),
+    staleTime: MODEL_STALE,
+  };
+}
+
 function versionQuery(entityId: string, transactionId: string) {
   return {
     queryKey: ['entity', entityId, 'version', transactionId] as const,
@@ -144,11 +153,9 @@ export function useEntity(entityId: string, ref: ModelRef | undefined): {
   // The entity's own model, once it is known; the link's only until then, so that the model loads early.
   const resolvedRef = modelRefOf(latest.data?.meta) ?? ref;
   const model = useQuery({
-    queryKey: ['entity', 'model', resolvedRef?.entityName, resolvedRef?.modelVersion],
+    ...modelQuery(resolvedRef ?? { entityName: '', modelVersion: 0 }),
     enabled: resolvedRef !== undefined,
-    staleTime: MODEL_STALE,
     retry,
-    queryFn: async () => parseSimpleView(await loadSimpleView(resolvedRef as ModelRef)),
   });
 
   const versions = useMemo(

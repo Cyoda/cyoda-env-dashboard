@@ -14,15 +14,20 @@ import { formatJson, type Json } from './lib/json';
 import { whenText } from './timeline/format';
 import { fakeLayout } from './tree/testLayout';
 
-const gateway = { load: vi.fn(), loadChanges: vi.fn(), loadAuditEvents: vi.fn() };
+const gateway = { load: vi.fn(), loadChanges: vi.fn(), loadAuditEvents: vi.fn(), save: vi.fn(), loadTransitionNames: vi.fn() };
 vi.mock('../../api/instances', () => ({ getInstancesGateway: () => gateway }));
-const models = { loadSimpleView: vi.fn() };
+const models = { loadSimpleView: vi.fn(), validateData: vi.fn() };
+const workflows = { read: vi.fn() };
+vi.mock('../../api/workflows/HttpWorkflowGateway', () => ({ readStoredWorkflows: (...a: unknown[]) => workflows.read(...a) }));
 const browser = vi.hoisted(() => ({ keeps: true }));
 vi.mock('../../api/exactJson', async (orig) => ({
   ...(await orig<typeof import('../../api/exactJson')>()),
   keepsNumbers: () => browser.keeps,
 }));
-vi.mock('../../api/models', () => ({ loadSimpleView: (...a: unknown[]) => models.loadSimpleView(...a) }));
+vi.mock('../../api/models', () => ({
+  loadSimpleView: (...a: unknown[]) => models.loadSimpleView(...a),
+  validateData: (...a: unknown[]) => models.validateData(...a),
+}));
 
 import { EntityPage } from './EntityPage';
 
@@ -106,6 +111,9 @@ beforeEach(() => {
     throw notFound;
   });
   models.loadSimpleView.mockResolvedValue(MODEL);
+  models.validateData.mockResolvedValue({ fits: true, message: '' });
+  gateway.loadTransitionNames.mockResolvedValue([]);
+  workflows.read.mockResolvedValue([]);
 });
 
 describe('EntityPage', () => {
@@ -1290,9 +1298,8 @@ describe('EntityPage editing', () => {
     await user.type(box('$.amount'), '7');
     const reviewButton = screen.getByRole('button', { name: 'Review changes' });
     expect(reviewButton).not.toHaveAttribute('aria-disabled');
-    // The review itself comes with saving; the page knows it is asked for.
     await user.click(reviewButton);
-    expect(document.querySelector('.entity-page')).toHaveAttribute('data-reviewing', 'true');
+    expect(await screen.findByRole('dialog', { name: '1 change to save' })).toBeInTheDocument();
   });
 
   it('asks before Cancel throws changes away', async () => {
@@ -1397,7 +1404,7 @@ describe('EntityPage editing as JSON', () => {
     expect(reviewButton()).toHaveAttribute('aria-disabled', 'true');
     expect(reviewButton()).toHaveAccessibleDescription('Fix the JSON first (line 3).');
     await user.click(reviewButton());
-    expect(document.querySelector('.entity-page')).not.toHaveAttribute('data-reviewing');
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(textOf()).toBe('{"amount": 1,\n"note": "x"\n"secret": "y"}');
     expect(jsonBox()).toBeInTheDocument();
   });
@@ -1439,7 +1446,9 @@ describe('EntityPage editing as JSON', () => {
     setText('{"amount": 7, "note": "via JFK"}');
     await waitFor(() => expect(treeRadio()).not.toHaveAttribute('aria-disabled'));
     await user.click(screen.getByRole('button', { name: 'Review changes' }));
-    expect(document.querySelector('.entity-page')).toHaveAttribute('data-reviewing', 'true');
+    const review = await screen.findByRole('dialog', { name: '4 changes to save' });
+    await user.click(within(review).getByRole('button', { name: 'Back to editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.click(treeRadio().closest('label')!);
     await loaded();
     expect(screen.getByRole('textbox', { name: 'Value of $.amount' })).toHaveValue('7');
@@ -1521,5 +1530,96 @@ describe('EntityPage editing as JSON', () => {
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
     await loaded();
     expect(screen.getByRole('textbox', { name: 'Value of $.amount' })).toHaveValue('12345678901234567890');
+  });
+});
+
+describe('EntityPage review', () => {
+  const editButton = () => screen.getByRole('button', { name: 'Edit' });
+  const box = (id: string) => screen.getByRole('textbox', { name: `Value of ${id}` });
+  const params = () => new URLSearchParams(seen.location!.search);
+  const SAVED = LATEST.replace('"note":"via JFK"', '"note":"via JFK!"');
+  const T3 = '2026-12-03T08:00:00Z';
+
+  async function reviewNote() {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
+    await user.click(editButton());
+    await user.type(await screen.findByRole('textbox', { name: 'Value of $.note' }), '!');
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    const dialog = await screen.findByRole('dialog', { name: '1 change to save' });
+    await within(dialog).findByText('The data fits the model.');
+    return { user, dialog };
+  }
+
+  /** After the save, cyoda-go has version 3. */
+  function third(text: string, user = 'ada') {
+    gateway.loadChanges.mockResolvedValue([change('c', 'UPDATE', T3, user), change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === 'a') return envelope('a', OLDER, 'NEW');
+      if (o?.transactionId === 'b') return envelope('b', LATEST);
+      return envelope('c', text);
+    });
+  }
+
+  it('is a dialog: nothing behind it can be edited, and Back to editing returns the focus to Review changes', async () => {
+    const { user, dialog } = await reviewNote();
+    expect(within(dialog).getByRole('list', { name: 'Changes' })).toHaveTextContent('"via JFK" → now "via JFK!"');
+    expect(document.querySelector('.entity-page')).toHaveAttribute('inert');
+    await user.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(document.querySelector('.entity-page')).not.toHaveAttribute('inert');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Review changes' })).toHaveFocus());
+    expect(box('$.note')).toHaveValue('via JFK!');
+  });
+
+  it('keeps the JSON editor read-only while the review is open', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
+    await user.click(editButton());
+    await screen.findByRole('button', { name: 'Cancel' });
+    await user.click(screen.getByRole('radio', { name: 'JSON' }).closest('label')!);
+    const json = await screen.findByRole('textbox', { name: 'JSON of the entity' });
+    const view = EditorView.findFromDOM(json.closest('.cm-editor') as HTMLElement)!;
+    act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '{"amount": 7}' } }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Review changes' })).not.toHaveAttribute('aria-disabled'));
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await screen.findByRole('dialog');
+    expect(screen.getByRole('textbox', { name: 'JSON of the entity' })).toHaveAttribute('aria-readonly', 'true');
+  });
+
+  it('after saving ends the edit, shows the new version compared with the one before, and says so', async () => {
+    gateway.save.mockResolvedValue({ transactionId: 'c' });
+    const { user, dialog } = await reviewNote();
+    third(SAVED);
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(gateway.save).toHaveBeenCalledWith('e1', expect.objectContaining({ note: 'via JFK!' }), 'b', undefined);
+    await waitFor(() => expect(screen.getAllByRole('status')[0]).toHaveTextContent('Saved as version 3.'));
+    expect(editButton()).toBeInTheDocument();
+    await waitFor(() => expect(params().get('with')).toBe('b'));
+    expect(params().get('v')).toBeNull();
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"via JFK!"'));
+    expect(screen.getByRole('button', { name: 'Compare' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('moves the changes onto the version somebody else saved, and keeps them', async () => {
+    gateway.save.mockRejectedValue({ isAxiosError: true, response: { status: 412, data: { properties: { errorCode: 'ENTITY_MODIFIED' } } } });
+    const { user, dialog } = await reviewNote();
+    third(LATEST.replace('"city":"Leeds"', '"city":"York"'), 'bob');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText(/^bob saved version 3 at .*, after you opened this one\. Your changes are kept\./)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Review against version 3' }));
+    expect(await within(dialog).findByText('Your changes are on version 3 now. Check them before you save.')).toBeInTheDocument();
+    expect(dialog).toHaveAccessibleName('1 change to save');
+    await user.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(box('$.note')).toHaveValue('via JFK!');
+    await user.click(within(item('$.customer')!).getByTestId('name'));
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(box('$.customer.city')).toHaveValue('York'));
   });
 });

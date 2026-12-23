@@ -182,3 +182,55 @@ export function uniqueKeysOf(model: Model, path: Path): string[] {
   };
   return model.uniqueKeys.filter((k) => k.fields.some(same)).map((k) => k.id);
 }
+
+/** A model path as SIMPLE_VIEW writes it: `[*]` for any list element. */
+function modelPath(steps: Step[]): string {
+  let text = '$';
+  for (const step of steps) {
+    if (step === null) text += '[*]';
+    else if (/^[A-Za-z0-9_-]+$/.test(step)) text += `.${step}`;
+    else text += `[${JSON.stringify(step)}]`;
+  }
+  return text;
+}
+
+const byName = (node: ModelNode) => [...(node.fields ?? new Map<string, ModelNode>())].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+/** A place that is new: its types where it holds values, then what is inside it. */
+function newPlace(node: ModelNode, path: Step[], out: string[]): void {
+  const types = [...node.types];
+  if (node.fields && node.fields.size === 0) types.push('OBJECT');
+  const element = node.element;
+  // A list of values is one place; a list of objects is named by its fields.
+  if (element && !element.fields) types.push(`ARRAY of ${typesLabel(element)}`);
+  if (types.length > 0) out.push(`${modelPath(path)}, ${types.join(' | ')}, is new`);
+  for (const [name, child] of byName(node)) newPlace(child, [...path, name], out);
+  if (element?.fields) newPlace(element, [...path, null], out);
+}
+
+function comparePlace(before: ModelNode, after: ModelNode, path: Step[], out: string[]): void {
+  const more = after.types.filter((t) => !before.types.includes(t));
+  if (after.fields && !before.fields) more.push('OBJECT');
+  if (after.element && !before.element) more.push(after.element.fields ? 'ARRAY' : `ARRAY of ${typesLabel(after.element)}`);
+  if (more.length > 0) out.push(`${modelPath(path)} now also takes ${more.join(' and ')}`);
+  for (const [name, child] of byName(after)) {
+    const was = before.fields?.get(name);
+    if (was) comparePlace(was, child, [...path, name], out);
+    else newPlace(child, [...path, name], out);
+  }
+  if (after.element) {
+    if (before.element) comparePlace(before.element, after.element, [...path, null], out);
+    else if (after.element.fields) newPlace(after.element, [...path, null], out);
+  }
+}
+
+/**
+ * What a model gained, as short phrases: "$.zz, INTEGER, is new" and
+ * "$.a now also takes STRING". A save can only add to a model, so nothing
+ * is said about what it lost. Empty when nothing changed.
+ */
+export function modelChanges(before: Model, after: Model): string[] {
+  const out: string[] = [];
+  comparePlace(before.root, after.root, [], out);
+  return out;
+}

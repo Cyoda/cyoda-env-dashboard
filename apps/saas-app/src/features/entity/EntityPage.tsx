@@ -1,9 +1,10 @@
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { App, Button, theme, Typography, type InputRef } from 'antd';
 import { Link } from 'react-router-dom';
 import { keepsNumbers } from '../../api/exactJson';
 import { readJson } from '../../api/readJson';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
+import { Review } from './edit/Review';
 import { editsOf, useDraft } from './edit/useDraft';
 import { changesOf, compare } from './lib/compare';
 import { formatJson, kindOf, type Json } from './lib/json';
@@ -11,7 +12,8 @@ import { inDialog, inHiddenTab, inTextField } from './lib/keys';
 import { formatPath, getAt, isInside, parsePath, type Path } from './lib/path';
 import { ancestorIds, changedRows, copyText, hasFieldHistory, visibleRows, type Row } from './lib/rows';
 import { findInEntity, parentsOf, type Found } from './lib/search';
-import { markOf, type Mark } from './lib/versions';
+import type { Rebased } from './lib/rebase';
+import { markOf, type Mark, type Version } from './lib/versions';
 import { SidePanel } from './side/SidePanel';
 import { Timeline, type TimelineLayout } from './timeline/Timeline';
 import { Tree } from './tree/Tree';
@@ -112,6 +114,10 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   else if (model === undefined) editOff = modelFailed ? { reason: EDIT_NO_MODEL } : {};
   else if (latestData === undefined) editOff = {};
   const [reviewing, setReviewing] = useState(false);
+  // The changes moved onto a newer version: what overlapped and what could not be placed. Kept until the edit ends.
+  const [rebased, setRebased] = useState<Rebased>();
+  // The save just made, and the version it was made on: the page shows the one compared with the other.
+  const [saved, setSaved] = useState<{ tx: string; before: string; note?: string; shown?: boolean }>();
   // The row whose input gets the focus.
   const [focusRequest, setFocusRequest] = useState<{ id: string }>();
   const [unsetWanted, setUnsetWanted] = useState(false);
@@ -149,6 +155,19 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     if (view.compareWith === undefined || !listKnown) return;
     if (withVersion === undefined || view.compareWith === shownTx) setView({ compareWith: undefined }, 'replace');
   }, [view.compareWith, listKnown, withVersion, shownTx, setView]);
+  // After a save: once the latest is a newer version, it is compared with the one the edit started from.
+  useEffect(() => {
+    if (saved === undefined || saved.shown || latestTx === undefined || latestTx === saved.before) return;
+    setView({ compareWith: saved.before }, 'replace');
+    setSaved({ ...saved, shown: true });
+  }, [saved, latestTx, setView]);
+  const savedNumber = saved === undefined ? undefined : versions.find((v) => v.transactionId === saved.tx)?.number;
+  let savedText: string | undefined;
+  if (saved !== undefined && (savedNumber !== undefined || entity.versionsFailed)) {
+    const first = savedNumber === undefined ? 'Saved.' : `Saved as version ${savedNumber}.`;
+    savedText = saved.note === undefined ? first : `${first} ${saved.note}`;
+  }
+
   // An edit is compared with the version it started from, not with another.
   const comparing = !editing && withVersion !== undefined && shownTx !== undefined && withVersion.transactionId !== shownTx;
   const otherTx = comparing ? withVersion.transactionId : undefined;
@@ -366,10 +385,17 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   // Focus goes somewhere sensible when the control that had it goes away.
   const searchRef = useRef<InputRef>(null);
   const dataRef = useRef<HTMLDivElement>(null);
-  const [focusTo, setFocusTo] = useState<'search' | 'data'>();
+  const [focusTo, setFocusTo] = useState<'search' | 'data' | 'review'>();
+  // The control that opened the review gets the focus back when it closes.
+  const reviewFrom = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (focusTo === 'search') searchRef.current?.focus();
     else if (focusTo === 'data') dataRef.current?.querySelector<HTMLElement>('[role="tree"], .cm-content')?.focus();
+    else if (focusTo === 'review') {
+      const from = reviewFrom.current;
+      if (from?.isConnected) from.focus();
+      else dataRef.current?.querySelector<HTMLElement>('[role="tree"], .cm-content')?.focus();
+    }
     if (focusTo) setFocusTo(undefined);
   }, [focusTo]);
 
@@ -455,6 +481,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         void message.info(FINISH_FIRST);
         return;
       }
+      setSaved(undefined);
       setView({ version: transactionId === latestTx ? undefined : transactionId });
     },
     [setView, latestTx, editing, message],
@@ -547,6 +574,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   const startEditing = () => {
     if (editOff !== undefined) return;
     draft.start();
+    setSaved(undefined);
     setOnlyChanges(false);
     if (view.compareWith !== undefined) setView({ compareWith: undefined }, 'replace');
     // The focus goes to the input of the selected row, else to the first input.
@@ -559,7 +587,25 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     draft.discard();
     setTypedJson(undefined);
     setReviewing(false);
+    setRebased(undefined);
     setFocusTo('data');
+  };
+  const openReview = () => {
+    reviewFrom.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setReviewing(true);
+  };
+  const closeReview = () => {
+    setReviewing(false);
+    setFocusTo('review');
+  };
+  // Saved: the edit ends, and once the page has the new version it is compared with the one the edit started from.
+  const onSaved = (transactionId: string, note?: string) => {
+    const before = draft.loadedTx;
+    endEditing();
+    if (before !== undefined) setSaved({ tx: transactionId, before, note });
+  };
+  const onRebased = (theirs: Json, transactionId: string) => {
+    setRebased(draft.rebaseOnto({ data: theirs, transactionId }));
   };
   const cancelEditing = () => {
     const lost = new Set(draft.changes.map((c) => formatPath(c.path)));
@@ -586,11 +632,11 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
       }
       draft.replace(read.value);
       setTypedJson(undefined);
-      if (draft.loaded !== undefined && changesOf(compare(draft.loaded, read.value)).length > 0) setReviewing(true);
+      if (draft.loaded !== undefined && changesOf(compare(draft.loaded, read.value)).length > 0) openReview();
       return;
     }
     if (draft.problems.size === 0) {
-      if (draft.changes.length > 0) setReviewing(true);
+      if (draft.changes.length > 0) openReview();
       return;
     }
     if (data === undefined) return;
@@ -614,6 +660,24 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     onCancel: cancelEditing,
     onReview: review,
   };
+
+  // The version the edit started from, with its state from the entity when the audit has none.
+  const loadedTx = draft.loadedTx;
+  const loadedVersion = useMemo((): Version | undefined => {
+    if (loadedTx === undefined) return undefined;
+    const listed = versions.find((v) => v.transactionId === loadedTx);
+    const state = listed?.state ?? (loadedTx === latestTx ? latestState : undefined);
+    if (listed) return state === listed.state ? listed : { ...listed, state };
+    // Not listed (the versions could not be loaded): 0, its number is not known.
+    return { number: 0, transactionId: loadedTx, time: '', kind: 'saved', transitions: [], state };
+  }, [loadedTx, versions, latestTx, latestState]);
+
+  // Behind the review nothing can be used, the JSON editor included.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const reviewOpen = reviewing && editing;
+  useLayoutEffect(() => {
+    pageRef.current?.toggleAttribute('inert', reviewOpen);
+  }, [reviewOpen]);
 
   const jsonText = useMemo(() => (!tree && part !== undefined ? formatJson(part) : ''), [tree, part]);
 
@@ -641,7 +705,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
               <CodeView
                 text={typedJson ?? draftText}
                 label="JSON of the entity"
-                onChange={onJsonChange}
+                onChange={reviewOpen ? undefined : onJsonChange}
                 problems={jsonProblem ? [jsonProblem] : undefined}
                 goTo={jumpTo}
                 invalid={jsonProblem ? { describedBy: jsonMessageId } : undefined}
@@ -705,8 +769,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   } as CSSProperties;
 
   return (
-    // `data-reviewing` until the review is there (it comes with saving).
-    <div className="entity-page" style={colours} data-reviewing={reviewing || undefined}>
+    <div ref={pageRef} className="entity-page" style={colours}>
       {embedded ? (
         // The screen around has the model and the id: here only the header's actions.
         <div className="entity-page__header">
@@ -740,6 +803,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
             : undefined
         }
         deleted={deleted}
+        saved={savedText}
         onLatest={() => {
           setView({ version: undefined });
           setFocusTo('data');
@@ -848,6 +912,21 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
           />
         )}
       </div>
+      {reviewOpen && draft.loaded !== undefined && loadedVersion !== undefined && model !== undefined && entity.ref !== undefined && (
+        <Review
+          entityId={entityId}
+          loaded={draft.loaded}
+          data={draft.data}
+          version={loadedVersion}
+          modelRef={entity.ref}
+          model={model}
+          rebased={rebased}
+          onSaved={onSaved}
+          onBack={closeReview}
+          onRebased={onRebased}
+          onChange={draft.replace}
+        />
+      )}
     </div>
   );
 }

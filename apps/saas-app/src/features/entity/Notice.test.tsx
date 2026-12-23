@@ -20,6 +20,11 @@ beforeEach(() => {
 });
 
 describe('Notice', () => {
+  it('says what a save just did', () => {
+    render(<Notice missingVersion={false} saved="Saved as version 9. The model is unchanged." onLatest={onLatest} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Saved as version 9. The model is unchanged.');
+  });
+
   it('warns when the browser cannot keep long numbers exact', () => {
     browser.keeps = false;
     render(<Notice missingVersion={false} onLatest={onLatest} />);
