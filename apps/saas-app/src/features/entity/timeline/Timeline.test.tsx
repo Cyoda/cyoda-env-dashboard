@@ -81,8 +81,12 @@ describe('Timeline layout', () => {
   });
 
   it('counts the deletion as an entry', () => {
-    render(<Harness versions={many(8)} shown="t8" />);
+    // 8 versions fit in 900 px (832 px); with the deletion, 9 do not (936 px).
+    const { unmount } = render(<Harness versions={many(8)} shown="t8" />);
     expect(box()).toHaveAttribute('aria-orientation', 'horizontal');
+    unmount();
+    render(<Harness versions={many(8)} shown="t8" deleted={DELETED} />);
+    expect(box()).toHaveAttribute('aria-orientation', 'vertical');
   });
 
   it('follows the pick of Line or List over the width', async () => {
@@ -319,6 +323,34 @@ describe('Timeline keys', () => {
     box().focus();
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
     expect(onOpen).toHaveBeenCalledWith('t18');
+  });
+});
+
+describe('Timeline steps', () => {
+  it('keeps the focus on › when the next version is the last one', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness shown="t2" />);
+    const next = screen.getByRole('button', { name: 'Next version' });
+    next.focus();
+    await user.keyboard('{Enter}');
+    expect(onOpen).toHaveBeenLastCalledWith('t3');
+    rerender(<Harness shown="t3" />);
+    const after = screen.getByRole('button', { name: 'Next version' });
+    expect(after).toHaveAttribute('aria-disabled', 'true');
+    expect(after).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+    await user.keyboard('{Enter}');
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the focus on ‹ at the first version, and does nothing there', async () => {
+    const user = userEvent.setup();
+    render(<Harness shown="t1" />);
+    const previous = screen.getByRole('button', { name: 'Previous version' });
+    expect(previous).toHaveAttribute('aria-disabled', 'true');
+    await user.click(previous);
+    expect(previous).toHaveFocus();
+    expect(onOpen).not.toHaveBeenCalled();
   });
 });
 

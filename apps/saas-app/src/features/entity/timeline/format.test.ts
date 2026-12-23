@@ -58,6 +58,21 @@ describe('matchesFilter', () => {
     for (const text of ['bob', 'PAY', '15 Dec', '2026-12-15']) expect(matchesFilter(v, text, BERLIN), text).toBe(false);
   });
 
+  it('matches a date from its start only: 4 Dec is not 14 or 24 Dec, 1 Dec is not 11, 21 or 31 Dec', () => {
+    const on = (day: number) => version({ time: `2026-12-${String(day).padStart(2, '0')}T12:00:00Z` });
+    expect(matchesFilter(on(4), '4 Dec', BERLIN)).toBe(true);
+    for (const day of [14, 24]) expect(matchesFilter(on(day), '4 Dec', BERLIN), `${day}`).toBe(false);
+    expect(matchesFilter(on(1), '1 Dec', BERLIN)).toBe(true);
+    for (const day of [11, 21, 31]) expect(matchesFilter(on(day), '1 Dec', BERLIN), `${day}`).toBe(false);
+    expect(matchesFilter(on(14), '2026-12', BERLIN)).toBe(true);
+    expect(matchesFilter(on(14), '12-14', BERLIN)).toBe(false);
+  });
+
+  it('matches person, transition and state anywhere in them', () => {
+    const v = version({ person: 'grace', transitions: ['RESEND'], state: 'UNSENT' });
+    for (const text of ['ace', 'send', 'nse']) expect(matchesFilter(v, text, BERLIN), text).toBe(true);
+  });
+
   it('matches Created, Saved and Deleted', () => {
     expect(matchesFilter(version({ kind: 'created', transitions: [] }), 'created', BERLIN)).toBe(true);
     expect(matchesFilter(version({ transitions: [] }), 'saved', BERLIN)).toBe(true);

@@ -121,16 +121,18 @@ export function zoneName(): string | undefined {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
 }
 
-/** The filter of the list: person, transition, state, or the date as "14 Dec" or "2026-12-14". */
+/**
+ * The filter of the list: person, transition or state anywhere in them, or the date from its start, as
+ * "14 Dec" or "2026-12-14" (so "4 Dec" is not the 14th).
+ */
 export function matchesFilter(version: Version, filter: string, options: TimeOptions = {}): boolean {
   const wanted = filter.trim().toLowerCase();
   if (wanted === '') return true;
+  const words = [version.person ?? '', versionLabel(version), version.state ?? ''];
+  if (words.some((word) => word.toLowerCase().includes(wanted))) return true;
   const date = read(version.time);
-  const days: string[] = [];
-  if (date) {
-    const p = partsOf(date, options.timeZone);
-    days.push(`${p.day} ${MONTHS[p.month - 1]} ${p.year}`, dayKey(version.time, options));
-  }
-  const text = [version.person ?? '', versionLabel(version), version.state ?? '', ...days].join('\n').toLowerCase();
-  return text.includes(wanted);
+  if (!date) return false;
+  const p = partsOf(date, options.timeZone);
+  const days = [`${p.day} ${MONTHS[p.month - 1]} ${p.year}`, dayKey(version.time, options)];
+  return days.some((day) => day.toLowerCase().startsWith(wanted));
 }

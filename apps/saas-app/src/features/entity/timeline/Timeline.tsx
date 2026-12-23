@@ -235,6 +235,8 @@ export function Timeline(props: TimelineProps) {
   if (!drawn) return null;
 
   const zone = zoneName();
+  // A step that goes nowhere looks off and stays focusable.
+  const off: CSSProperties = { color: token.colorTextDisabled, background: token.colorBgContainerDisabled, cursor: 'not-allowed' };
   const domId = (index: number) => `${domPrefix}-version-${index}`;
   const shownVersion = at < 0 ? undefined : versions[at];
 
@@ -242,11 +244,13 @@ export function Timeline(props: TimelineProps) {
     <section ref={rootRef} className="entity-timeline" style={colours} aria-label="Timeline">
       <div className="entity-timeline__head">
         <span className="entity-timeline__step">
+          {/* aria-disabled, not disabled: a disabled button would drop the focus to the page. */}
           <Button
             size="small"
             aria-label="Previous version"
             title="Previous version ( [ )"
-            disabled={previous === undefined}
+            aria-disabled={previous === undefined || undefined}
+            style={previous === undefined ? off : undefined}
             onClick={() => previous?.transactionId !== undefined && onOpen(previous.transactionId)}
           >
             ‹
@@ -256,7 +260,8 @@ export function Timeline(props: TimelineProps) {
             size="small"
             aria-label="Next version"
             title="Next version ( ] )"
-            disabled={next === undefined}
+            aria-disabled={next === undefined || undefined}
+            style={next === undefined ? off : undefined}
             onClick={() => next?.transactionId !== undefined && onOpen(next.transactionId)}
           >
             ›
