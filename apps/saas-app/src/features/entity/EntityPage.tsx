@@ -2,9 +2,10 @@ import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useR
 import { App, Button, theme, Typography, type InputRef } from 'antd';
 import { Link } from 'react-router-dom';
 import { keepsNumbers } from '../../api/exactJson';
+import { readJson } from '../../api/readJson';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
 import { editsOf, useDraft } from './edit/useDraft';
-import { compare } from './lib/compare';
+import { changesOf, compare } from './lib/compare';
 import { formatJson, kindOf, type Json } from './lib/json';
 import { inDialog, inHiddenTab, inTextField } from './lib/keys';
 import { formatPath, getAt, isInside, parsePath, type Path } from './lib/path';
@@ -30,6 +31,8 @@ const EDIT_EARLIER = 'Editing works on the latest version.';
 const EDIT_NUMBERS = 'This browser cannot keep every digit of a number, so editing is off.';
 const EDIT_NO_MODEL = 'Without the model, values cannot be checked, so editing is off.';
 const FINISH_FIRST = 'Finish or cancel the edit first.';
+const NO_SEARCH_IN_JSON = 'Search works in the tree while you edit';
+const fixValues = (n: number) => `Fix ${n} ${n === 1 ? 'value' : 'values'} first`;
 const NONE: ReadonlySet<string> = new Set();
 const NOTHING: Found = { here: [], outside: 0, unset: 0 };
 
@@ -213,6 +216,44 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   }, [view.field]);
 
   const tree = view.view === 'tree';
+
+  // Editing as JSON. The text typed there stays until it is taken over by the draft, which happens
+  // when the JSON view is left or Review changes is pressed. Undefined: the text is the draft's.
+  const [typedJson, setTypedJson] = useState<string>();
+  const [jumpTo, setJumpTo] = useState<{ line: number; at: number }>();
+  const jsonEditing = editing && !tree;
+  const draftText = useMemo(() => (jsonEditing ? formatJson(draft.data) : ''), [jsonEditing, draft.data]);
+  const slowJson = useDeferredValue(typedJson);
+  const readTyped = useMemo(() => (editing && slowJson !== undefined ? readJson(slowJson) : undefined), [editing, slowJson]);
+  const jsonProblem = typedJson !== undefined && readTyped !== undefined && 'line' in readTyped ? readTyped : undefined;
+  const pendingChanges = useMemo(
+    () =>
+      typedJson !== undefined && readTyped !== undefined && 'value' in readTyped && draft.loaded !== undefined
+        ? changesOf(compare(draft.loaded, readTyped.value)).length
+        : undefined,
+    [typedJson, readTyped, draft.loaded],
+  );
+  const reviewOff = jsonProblem ? `Fix the JSON first (line ${jsonProblem.line}).` : undefined;
+  const onJsonChange = useCallback((text: string) => setTypedJson(text === draftText ? undefined : text), [draftText]);
+  // The typed text goes to the draft. Without a value it stays, and the cursor goes to the problem.
+  const takeJson = (): boolean => {
+    if (typedJson === undefined) return true;
+    const read = readJson(typedJson);
+    if (!('value' in read)) {
+      setJumpTo({ line: read.line, at: Date.now() });
+      return false;
+    }
+    draft.replace(read.value);
+    setTypedJson(undefined);
+    return true;
+  };
+  // The address can lead back to the tree (Back) without the button: valid text is taken over then.
+  const takeJsonAgain = useRef(takeJson);
+  takeJsonAgain.current = takeJson;
+  useEffect(() => {
+    if (editing && tree && typedJson !== undefined) takeJsonAgain.current();
+  }, [editing, tree, typedJson]);
+  const searchOff = jsonEditing ? NO_SEARCH_IN_JSON : undefined;
   // Only matches and Only changes keep the rows that pass both, and open what is needed to show them.
   // While editing, the row being edited stays although its value stops matching: its input keeps the focus.
   // An input that takes the focus selects its row.
@@ -478,18 +519,19 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   };
   const endEditing = () => {
     draft.discard();
+    setTypedJson(undefined);
     setReviewing(false);
     setFocusTo('data');
   };
   const cancelEditing = () => {
     const lost = new Set(draft.changes.map((c) => formatPath(c.path)));
     for (const id of draft.problems.keys()) lost.add(id);
-    if (lost.size === 0) {
+    if (lost.size === 0 && typedJson === undefined) {
       endEditing();
       return;
     }
     modal.confirm({
-      title: `Discard ${lost.size} ${lost.size === 1 ? 'change' : 'changes'}?`,
+      title: typedJson !== undefined ? 'Discard your changes?' : `Discard ${lost.size} ${lost.size === 1 ? 'change' : 'changes'}?`,
       content: 'Nothing has been saved yet.',
       okText: 'Discard',
       cancelText: 'Keep editing',
@@ -498,6 +540,17 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   };
   // With problems, Review leads to the first one in the order of the rows; else it opens the review.
   const review = () => {
+    if (typedJson !== undefined) {
+      const read = readJson(typedJson);
+      if (!('value' in read)) {
+        setJumpTo({ line: read.line, at: Date.now() });
+        return;
+      }
+      draft.replace(read.value);
+      setTypedJson(undefined);
+      if (draft.loaded !== undefined && changesOf(compare(draft.loaded, read.value)).length > 0) setReviewing(true);
+      return;
+    }
     if (draft.problems.size === 0) {
       if (draft.changes.length > 0) setReviewing(true);
       return;
@@ -517,7 +570,8 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     editing,
     editOff,
     problems: draft.problems.size,
-    changes: draft.changes.length,
+    changes: pendingChanges ?? draft.changes.length,
+    reviewOff,
     onEdit: startEditing,
     onCancel: cancelEditing,
     onReview: review,
@@ -543,13 +597,37 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
       />
     ) : (
       <Suspense fallback={<Typography.Text className="entity-page__wait">Loading…</Typography.Text>}>
-        <CodeView
-          text={jsonText}
-          label={root.length === 0 ? 'JSON of the entity' : `JSON of ${formatPath(root)}`}
-          query={q}
-          hit={hit}
-          onHits={setJsonHits}
-        />
+        {editing ? (
+          <div className="entity-page__json">
+            <div className="entity-page__code">
+              <CodeView
+                text={typedJson ?? draftText}
+                label="JSON of the entity"
+                onChange={onJsonChange}
+                problems={jsonProblem ? [jsonProblem] : undefined}
+                goTo={jumpTo}
+              />
+            </div>
+            <div role="alert" className="entity-page__json-error">
+              {jsonProblem && (
+                <>
+                  <Typography.Text type="danger">{`Line ${jsonProblem.line}: ${jsonProblem.message}`}</Typography.Text>
+                  <Button size="small" type="link" onClick={() => setJumpTo({ line: jsonProblem.line, at: Date.now() })}>
+                    {`Go to line ${jsonProblem.line}`}
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <CodeView
+            text={jsonText}
+            label={root.length === 0 ? 'JSON of the entity' : `JSON of ${formatPath(root)}`}
+            query={q}
+            hit={hit}
+            onHits={setJsonHits}
+          />
+        )}
       </Suspense>
     );
   } else if (latest.isError) {
@@ -641,7 +719,19 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         onQuery={setQuery}
         onStep={step}
         view={view.view}
+        searchOff={searchOff}
+        viewOff={
+          editing && !tree && reviewOff !== undefined
+            ? { tree: reviewOff }
+            : editing && tree && draft.problems.size > 0
+              ? { json: fixValues(draft.problems.size) }
+              : undefined
+        }
         onView={(next) => {
+          if (editing && next !== view.view) {
+            if (next === 'tree' && !takeJson()) return;
+            if (next === 'json' && draft.problems.size > 0) return;
+          }
           setHit(-1);
           setView({ view: next }, 'replace');
         }}
@@ -656,7 +746,8 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         onExpandAll={expandAll}
         onCollapseAll={() => setOpen(NONE)}
         onCopyJson={() => {
-          if (part !== undefined) void copy(formatJson(part));
+          if (jsonEditing) void copy(typedJson ?? draftText);
+          else if (part !== undefined) void copy(formatJson(part));
         }}
       />
       <CompareWith
@@ -674,7 +765,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         onOnly={() => setOnlyChanges((on) => !on)}
       />
       <SearchLine
-        active={query.trim() !== ''}
+        active={query.trim() !== '' && searchOff === undefined}
         hit={hit}
         count={count}
         onStep={step}
@@ -686,7 +777,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         outside={tree ? found.outside : 0}
         onOutside={showOutside}
       />
-      {root.length > 0 && <PathBack root={root} onOpen={openLevel} />}
+      {root.length > 0 && !jsonEditing && <PathBack root={root} onOpen={openLevel} />}
       <div className="entity-page__main">
         <div ref={dataRef} className="entity-page__data">
           {body}

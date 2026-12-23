@@ -11,6 +11,8 @@ export interface EditActionsProps {
   problems: number;
   /** Changes made. */
   changes: number;
+  /** Review cannot be taken, e.g. while the JSON text is invalid; the reason. */
+  reviewOff?: string;
   onEdit(): void;
   onCancel(): void;
   /** With problems: leads to the first one. */
@@ -30,20 +32,21 @@ export interface HeaderProps {
 const fixLabel = (n: number) => `Fix ${n} ${n === 1 ? 'value' : 'values'} first`;
 
 /** The header's actions: Edit, or Cancel and Review changes while editing. */
-export function EditActions({ editing, editOff, problems, changes, onEdit, onCancel, onReview }: EditActionsProps) {
+export function EditActions({ editing, editOff, problems, changes, reviewOff, onEdit, onCancel, onReview }: EditActionsProps) {
   if (!editing) {
     return <OffButton label="Edit" off={editOff !== undefined} reason={editOff?.reason} onClick={onEdit} />;
   }
-  const nothing = problems === 0 && changes === 0;
+  const nothing = reviewOff === undefined && problems === 0 && changes === 0;
+  const off = nothing || reviewOff !== undefined;
   return (
     <>
       <Typography.Text strong>Editing the latest version</Typography.Text>
       <OffButton label="Cancel" onClick={onCancel} />
       <OffButton
-        label={problems > 0 ? fixLabel(problems) : 'Review changes'}
+        label={problems > 0 && reviewOff === undefined ? fixLabel(problems) : 'Review changes'}
         primary
-        off={nothing}
-        reason={nothing ? 'Nothing is changed yet.' : undefined}
+        off={off}
+        reason={reviewOff ?? (nothing ? 'Nothing is changed yet.' : undefined)}
         onClick={onReview}
       />
     </>

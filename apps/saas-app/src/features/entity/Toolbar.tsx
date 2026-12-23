@@ -29,6 +29,10 @@ export interface ToolbarProps {
   onExpandAll(): void;
   onCollapseAll(): void;
   onCopyJson(): void;
+  /** Search cannot be used here; the reason is its placeholder. */
+  searchOff?: string;
+  /** A view cannot be entered, with the reason as its title. */
+  viewOff?: Partial<Record<'tree' | 'json', string>>;
 }
 
 /** Search; Show unset fields, Compare, Expand all, Collapse all; on the right Copy JSON and Tree | JSON. */
@@ -54,7 +58,9 @@ export function Toolbar(props: ToolbarProps) {
         type="search"
         className="entity-page__search"
         aria-label="Search names, values and paths"
-        placeholder="Search names, values and paths  ( / )"
+        placeholder={props.searchOff ?? 'Search names, values and paths  ( / )'}
+        disabled={props.searchOff !== undefined}
+        title={props.searchOff}
         value={query}
         onChange={(e) => onQuery(e.target.value)}
         onKeyDown={onKeyDown}
@@ -80,8 +86,8 @@ export function Toolbar(props: ToolbarProps) {
           value={view}
           onChange={(value) => onView(value as 'tree' | 'json')}
           options={[
-            { label: 'Tree', value: 'tree' },
-            { label: 'JSON', value: 'json' },
+            { label: 'Tree', value: 'tree', disabled: props.viewOff?.tree !== undefined, title: props.viewOff?.tree },
+            { label: 'JSON', value: 'json', disabled: props.viewOff?.json !== undefined, title: props.viewOff?.json },
           ]}
         />
       </span>

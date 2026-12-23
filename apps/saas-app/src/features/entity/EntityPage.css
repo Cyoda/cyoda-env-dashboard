@@ -122,3 +122,23 @@
   display: block;
   padding: 12px;
 }
+
+.entity-page__json {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.entity-page__code {
+  flex: 1;
+  min-height: 0;
+}
+
+.entity-page__json-error {
+  padding: 0 12px;
+}
+
+.entity-page__json-error:not(:empty) {
+  padding: 6px 12px;
+  border-top: 1px solid var(--entity-page-line);
+}

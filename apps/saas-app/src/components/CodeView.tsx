@@ -23,6 +23,8 @@ export interface CodeViewProps {
   onChange?(text: string): void;
   /** Shown at their lines. */
   problems?: { line: number; message: string }[];
+  /** Puts the cursor at the start of a line and the focus in the text; a new `at` does it again. */
+  goTo?: { line: number; at: number };
 }
 
 interface Search {
@@ -69,7 +71,7 @@ const found = StateField.define<Found>({
 });
 
 /** JSON with line numbers, in the colours of the antd theme. CodeMirror 6. */
-export function CodeView({ text, label, query = '', hit = -1, onHits, onChange, problems }: CodeViewProps) {
+export function CodeView({ text, label, query = '', hit = -1, onHits, onChange, problems, goTo }: CodeViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>();
   const look = useRef(new Compartment());
@@ -145,6 +147,18 @@ export function CodeView({ text, label, query = '', hit = -1, onHits, onChange, 
       });
     v.dispatch(setDiagnostics(v.state, diagnostics));
   }, [problems, text]);
+
+  useEffect(() => {
+    const v = view.current;
+    if (!v || !goTo || goTo.line < 1 || goTo.line > v.state.doc.lines) return;
+    v.dispatch({
+      selection: { anchor: v.state.doc.line(goTo.line).from },
+      effects: EditorView.scrollIntoView(v.state.doc.line(goTo.line).from, { y: 'center' }),
+    });
+    v.focus();
+    // Only a new request moves the cursor.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goTo?.at]);
 
   return <div ref={host} className="code-view" style={{ height: '100%', minHeight: 0 }} />;
 }
