@@ -169,7 +169,8 @@ describe('Tree', () => {
       />,
     );
     expect(item('$.amount')).toHaveTextContent('version 5: 240');
-    expect(item('$.new')).toHaveTextContent('not in version 5');
+    expect(item('$.new')).toHaveTextContent('only in this version');
+    expect(item('$.new')).not.toHaveTextContent('version 5');
     expect(item('$.gone')).toHaveTextContent('only in version 5');
     expect(item('$.tags[-2]')).toHaveTextContent('only in version 5');
     expect(screen.getByRole('tree')).not.toHaveTextContent(/\bwas\b/);

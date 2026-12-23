@@ -60,7 +60,7 @@ function noteOf(row: Row, otherVersion: string): string | undefined {
     case 'changed':
       return `${otherVersion}: ${row.other === undefined ? '' : brief(row.other)}`;
     case 'added':
-      return `not in ${otherVersion}`;
+      return 'only in this version';
     case 'removed':
       return `only in ${otherVersion}`;
   }

@@ -17,6 +17,8 @@ export interface SidePanelProps {
   versions: Version[];
   /** The versions loaded for the selected field; the page loads them once, for the timeline too. */
   history: ReturnType<typeof useVersionData>;
+  /** How the other version of a comparison is named, e.g. 'version 4'. */
+  otherVersion?: string;
   onSelect(id?: string): void;
   onOpenVersion(transactionId: string): void;
   onCopy(text: string): void;
@@ -133,7 +135,7 @@ function Siblings({ row, data, onSelect }: { row: Row; data: Json; onSelect(id: 
 }
 
 /** The whole entity, or the selected field with its history. Can be hidden. */
-export function SidePanel({ row, data, model, versions, history, onSelect, onOpenVersion, onCopy }: SidePanelProps) {
+export function SidePanel({ row, data, model, versions, history, otherVersion, onSelect, onOpenVersion, onCopy }: SidePanelProps) {
   const { token } = theme.useToken();
   const [shown, setShown] = useState(true);
   const bodyId = useId();
@@ -200,13 +202,14 @@ export function SidePanel({ row, data, model, versions, history, onSelect, onOpe
     );
   } else if (shown && row !== undefined) {
     const value = row.set || removed ? copyText(row, 'value') : undefined;
-    const name = removed ? `the other version's ${String(row.name)}` : row.id;
+    const other = otherVersion ?? 'the other version';
+    const name = removed ? `${String(row.name)} in ${other}` : row.id;
     const inList = row.path.some((s) => typeof s === 'number');
     body = (
       <>
         <h2>Field</h2>
         {removed ? (
-          <p className="entity-side__sub">This field is only in the other version.</p>
+          <p className="entity-side__sub">{`This field is only in ${other}.`}</p>
         ) : (
           <p className="entity-side__path">{row.id}</p>
         )}

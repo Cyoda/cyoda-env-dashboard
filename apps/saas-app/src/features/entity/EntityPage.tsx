@@ -1,15 +1,17 @@
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { App, Button, theme, Typography, type InputRef } from 'antd';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
+import { compare } from './lib/compare';
 import { formatJson, kindOf, type Json } from './lib/json';
 import { inDialog, inHiddenTab, inTextField } from './lib/keys';
 import { formatPath, getAt, parsePath, type Path } from './lib/path';
-import { ancestorIds, copyText, hasFieldHistory, visibleRows, type Row } from './lib/rows';
+import { ancestorIds, changedRows, copyText, hasFieldHistory, visibleRows, type Row } from './lib/rows';
 import { findInEntity, parentsOf, type Found } from './lib/search';
 import { markOf, type Mark } from './lib/versions';
 import { SidePanel } from './side/SidePanel';
 import { Timeline, type TimelineLayout } from './timeline/Timeline';
 import { Tree } from './tree/Tree';
+import { CompareWith } from './CompareWith';
 import { Header } from './Header';
 import { Notice } from './Notice';
 import { PathBack, SearchLine, Toolbar } from './Toolbar';
@@ -83,6 +85,45 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   }, [view.alone, data]);
   const part = useMemo(() => (data === undefined ? undefined : getAt(data, root)), [data, root]);
 
+  // Comparing with the version in the address, when it is listed, has data and is not the one shown.
+  const comparable = useMemo(
+    () => versions.filter((v) => v.kind !== 'deleted' && v.transactionId !== undefined),
+    [versions],
+  );
+  const withVersion = view.compareWith === undefined ? undefined : comparable.find((v) => v.transactionId === view.compareWith);
+  const listKnown = versions.length > 0;
+  useEffect(() => {
+    if (view.compareWith === undefined || !listKnown) return;
+    if (withVersion === undefined || view.compareWith === shownTx) setView({ compareWith: undefined }, 'replace');
+  }, [view.compareWith, listKnown, withVersion, shownTx, setView]);
+  const comparing = withVersion !== undefined && shownTx !== undefined && withVersion.transactionId !== shownTx;
+  const otherTx = comparing ? withVersion.transactionId : undefined;
+  const otherQuery = useVersion(entityId, otherTx !== latestTx ? otherTx : undefined);
+  const otherEnvelope = otherTx === undefined ? undefined : otherTx === latestTx ? latest.data : otherQuery.data;
+  const otherData = useMemo<Json | undefined>(
+    () => (otherEnvelope ? ((otherEnvelope.data ?? {}) as Json) : undefined),
+    [otherEnvelope],
+  );
+  // The other version is before, the shown one after: an addition is only in the shown version.
+  const diff = useMemo(
+    () => (comparing && otherData !== undefined && data !== undefined && otherData !== data ? compare(otherData, data) : undefined),
+    [comparing, otherData, data],
+  );
+  const compareState = diff !== undefined ? 'ready' : otherTx !== latestTx && otherQuery.isError ? 'failed' : 'loading';
+  const otherName = withVersion === undefined ? undefined : `version ${withVersion.number}`;
+  // The version Compare takes: the one before the shown one, on the first the next one.
+  const shownAt = comparable.findIndex((v) => v.transactionId === shownTx);
+  const defaultOther = shownAt < 0 || comparable.length < 2 ? undefined : comparable[shownAt > 0 ? shownAt - 1 : 1];
+  const compareReason =
+    comparable.length === 1 ? 'There is only one version.' : entity.versionsFailed ? 'Compare needs the list of versions, which could not be loaded.' : undefined;
+  const changes = useMemo(
+    () => (diff === undefined || data === undefined ? undefined : changedRows({ data, root, open: NONE, showUnset: false, diff })),
+    [diff, data, root],
+  );
+  const [changeAt, setChangeAt] = useState(-1);
+  const [onlyChanges, setOnlyChanges] = useState(false);
+  useEffect(() => setChangeAt(-1), [changes]);
+
   const [open, setOpen] = useState<ReadonlySet<string>>(NONE);
   const [selected, setSelected] = useState<string | undefined>(view.field);
 
@@ -114,23 +155,41 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   }, [view.field]);
 
   const tree = view.view === 'tree';
-  const onlyIds = useMemo(
-    () => (only && tree && q !== '' ? new Set(found.here) : undefined),
-    [only, tree, q, found],
-  );
-  const shownOpen = useMemo(() => (onlyIds ? withAll(open, parentsOf(found.here)) : open), [onlyIds, open, found]);
+  // Only matches and Only changes keep the rows that pass both, and open what is needed to show them.
+  const matchesOnly = only && tree && q !== '' ? found.here : undefined;
+  const changesOnly = onlyChanges && tree ? changes : undefined;
+  const [onlyIds, openFor] = useMemo((): [ReadonlySet<string> | undefined, string[] | undefined] => {
+    if (matchesOnly && changesOnly) {
+      const changed = new Set(changesOnly.all);
+      const both = matchesOnly.filter((id) => changed.has(id));
+      return [new Set(both), both];
+    }
+    if (matchesOnly) return [new Set(matchesOnly), matchesOnly];
+    if (changesOnly) return [new Set(changesOnly.all), changesOnly.top];
+    return [undefined, undefined];
+  }, [matchesOnly, changesOnly]);
+  const shownOpen = useMemo(() => (openFor ? withAll(open, parentsOf(openFor)) : open), [openFor, open]);
+  const treeDiff = tree ? diff : undefined;
   const rows = useMemo(
-    () => (data === undefined ? [] : visibleRows({ data, model, root, open: shownOpen, showUnset, only: onlyIds })),
-    [data, model, root, shownOpen, showUnset, onlyIds],
+    () =>
+      data === undefined ? [] : visibleRows({ data, model, root, open: shownOpen, showUnset, only: onlyIds, diff: treeDiff }),
+    [data, model, root, shownOpen, showUnset, onlyIds, treeDiff],
   );
 
-  // Every place of the shown version, set or in the model: tells whether the field in the address exists.
+  // Every place of the shown version, set or in the model, and what only the other version has:
+  // tells whether the field in the address exists.
   const places = useMemo(() => {
     if (view.field === undefined || data === undefined) return undefined;
-    return new Map(visibleRows({ data, model, root: [], open: NONE, openAll: true, showUnset: true }).map((r) => [r.id, r]));
-  }, [view.field, data, model]);
+    const all = visibleRows({ data, model, root: [], open: NONE, openAll: true, showUnset: true, diff });
+    return new Map(all.map((r) => [r.id, r]));
+  }, [view.field, data, model, diff]);
+  // A row only the other version has exists once the comparison is there.
+  const compareSettling =
+    view.compareWith !== undefined && diff === undefined && compareState !== 'failed' && !entity.versionsFailed;
   const missingField =
-    view.field !== undefined && places && !entity.model.isLoading && !places.has(view.field) ? view.field : undefined;
+    view.field !== undefined && places && !entity.model.isLoading && !compareSettling && !places.has(view.field)
+      ? view.field
+      : undefined;
   const selectedRow = view.field === undefined ? undefined : places?.get(view.field);
 
   // One loader of the versions' data for the page: the side panel's history and the timeline's marks.
@@ -252,9 +311,30 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     }
   };
 
+  const stepChange = (direction: 1 | -1) => {
+    const list = changes?.top ?? [];
+    const n = list.length;
+    if (n === 0) return;
+    const next = changeAt < 0 || changeAt >= n ? (direction > 0 ? 0 : n - 1) : (changeAt + direction + n) % n;
+    setChangeAt(next);
+    setOpen((now) => withAll(now, ancestorIds(list[next])));
+    onSelect(list[next], 'keyboard');
+  };
+
+  const toggleCompare = () => {
+    if (comparing) {
+      setOnlyChanges(false);
+      // A row only the other version has goes with it.
+      const gone = selectedRow?.change === 'removed';
+      setView(gone ? { compareWith: undefined, field: undefined } : { compareWith: undefined });
+    } else if (defaultOther !== undefined) {
+      setView({ compareWith: defaultOther.transactionId });
+    }
+  };
+
   const expandAll = () => {
     if (data === undefined) return;
-    const all = visibleRows({ data, model, root, open: NONE, openAll: true, showUnset });
+    const all = visibleRows({ data, model, root, open: NONE, openAll: true, showUnset, diff: treeDiff });
     setOpen(new Set(all.filter((r) => r.shape !== 'leaf').map((r) => r.id)));
   };
 
@@ -290,6 +370,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         rows={rows}
         typed={model !== undefined}
         selected={selected}
+        otherVersion={otherName}
         query={q}
         onSelect={onSelect}
         onToggle={onToggle}
@@ -387,11 +468,29 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         unsetOff={model === undefined}
         unsetReason={model === undefined && modelFailed ? NO_MODEL : undefined}
         onShowUnset={() => setUnsetWanted((on) => !on)}
+        comparing={comparing}
+        compareOff={!comparing && defaultOther === undefined}
+        compareReason={comparing ? undefined : compareReason}
+        onCompare={toggleCompare}
         onExpandAll={expandAll}
         onCollapseAll={() => setOpen(NONE)}
         onCopyJson={() => {
           if (part !== undefined) void copy(formatJson(part));
         }}
+      />
+      <CompareWith
+        active={comparing && tree}
+        versions={versions}
+        shown={shownTx}
+        other={withVersion}
+        onChoose={(transactionId) => setView({ compareWith: transactionId })}
+        state={compareState}
+        onRetry={() => void otherQuery.refetch()}
+        at={changeAt}
+        count={changes?.top.length ?? 0}
+        onStep={stepChange}
+        only={onlyChanges}
+        onOnly={() => setOnlyChanges((on) => !on)}
       />
       <SearchLine
         active={query.trim() !== ''}
@@ -418,6 +517,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
             model={model}
             versions={versions}
             history={history}
+            otherVersion={otherName}
             onSelect={onPick}
             onOpenVersion={onOpenVersion}
             onCopy={(text) => void copy(text)}

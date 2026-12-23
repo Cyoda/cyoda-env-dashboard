@@ -168,6 +168,25 @@ describe('SidePanel with a field', () => {
     expect(screen.queryByRole('button', { name: 'Copy path' })).toBeNull();
     expect(screen.queryByText('$.legs[-2]')).toBeNull();
   });
+
+  it('names the version a removed row is only in', () => {
+    const removed = { ...rowOf(parse(WHOLE), '$.k0'), change: 'removed' as const, id: '$.legs[-2]' };
+    render(
+      <SidePanel
+        row={removed}
+        data={parse(WHOLE)}
+        versions={VERSIONS}
+        history={loader as Loader}
+        otherVersion="version 4"
+        onSelect={onSelect}
+        onOpenVersion={onOpenVersion}
+        onCopy={onCopy}
+      />,
+    );
+    expect(screen.getByText('This field is only in version 4.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Value of k0 in version 4' })).toHaveTextContent('v');
+    expect(screen.queryByRole('button', { name: 'Copy value' })).toBeNull();
+  });
 });
 
 describe('SidePanel field in a list', () => {

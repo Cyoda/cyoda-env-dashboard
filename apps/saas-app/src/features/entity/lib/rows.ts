@@ -201,6 +201,23 @@ function comparedAt(diff: DiffNode | undefined, root: Path): Compared {
   return compared;
 }
 
+/**
+ * The rows a comparison marks, in row order. `top` has one row per change, as
+ * `changesOf` counts them; `all` adds the rows inside an added, removed or
+ * changed one. `open`, `only` and `showUnset` have no influence.
+ */
+export function changedRows(input: RowsInput & { diff: DiffNode }): { top: string[]; all: string[] } {
+  const rows = visibleRows({ ...input, open: new Set(), openAll: true, only: undefined, showUnset: false });
+  const marked = new Set<string>();
+  const top: string[] = [];
+  for (const row of rows) {
+    if (!row.change) continue;
+    marked.add(row.id);
+    if (row.parent === undefined || !marked.has(row.parent)) top.push(row.id);
+  }
+  return { top, all: [...marked] };
+}
+
 /** The ids of the rows above a row, outermost first (without `$`). */
 export function ancestorIds(id: string): string[] {
   const out: string[] = [];

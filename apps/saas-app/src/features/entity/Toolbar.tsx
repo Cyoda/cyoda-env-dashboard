@@ -1,19 +1,9 @@
-import { useId, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
-import { Button, Input, Segmented, theme, Tooltip, type InputRef } from 'antd';
+import { useId, type KeyboardEvent, type RefObject } from 'react';
+import { Button, Input, Segmented, Tooltip, type InputRef } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons';
 import type { Path } from './lib/path';
 import { formatPath } from './lib/path';
-
-/** A pressed toggle in the colours of a selected row. */
-function usePressed(): (on: boolean, off?: boolean) => CSSProperties | undefined {
-  const { token } = theme.useToken();
-  return (on, off) => {
-    if (off) {
-      return { color: token.colorTextDisabled, background: token.colorBgContainerDisabled, cursor: 'not-allowed' };
-    }
-    return on ? { background: token.controlItemBgActive, borderColor: token.colorPrimary, fontWeight: 600 } : undefined;
-  };
-}
+import { usePressed } from './usePressed';
 
 export interface ToolbarProps {
   searchRef: RefObject<InputRef>;
@@ -28,16 +18,51 @@ export interface ToolbarProps {
   /** Why it cannot, when that is known. */
   unsetReason?: string;
   onShowUnset(): void;
+  /** Comparing with another version. */
+  comparing: boolean;
+  /** Compare cannot be turned on, e.g. with one version only. */
+  compareOff: boolean;
+  /** Why it cannot, when that is known. */
+  compareReason?: string;
+  onCompare(): void;
   onExpandAll(): void;
   onCollapseAll(): void;
   onCopyJson(): void;
 }
 
-/** Search; Show unset fields, Expand all, Collapse all; on the right Copy JSON and Tree | JSON. */
-export function Toolbar(props: ToolbarProps) {
-  const { searchRef, query, onQuery, onStep, view, onView, showUnset, unsetOff, unsetReason } = props;
+/** A toggle that may be off, with the reason as its description and tooltip. */
+function Toggle(props: { label: string; on: boolean; off: boolean; reason?: string; onClick(): void }) {
+  const { label, on, off, reason } = props;
   const reasonId = useId();
   const pressed = usePressed();
+  return (
+    <>
+      {/* The tooltip names its own popup on its child: the span keeps the button's description. */}
+      <Tooltip title={reason} trigger={['hover', 'focus']}>
+        <span>
+          <Button
+            aria-pressed={on}
+            aria-disabled={off || undefined}
+            aria-describedby={reason ? reasonId : undefined}
+            style={pressed(on, off)}
+            onClick={off ? undefined : props.onClick}
+          >
+            {label}
+          </Button>
+        </span>
+      </Tooltip>
+      {reason && (
+        <span id={reasonId} hidden>
+          {reason}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Search; Show unset fields, Compare, Expand all, Collapse all; on the right Copy JSON and Tree | JSON. */
+export function Toolbar(props: ToolbarProps) {
+  const { searchRef, query, onQuery, onStep, view, onView, showUnset, unsetOff, unsetReason } = props;
   const tree = view === 'tree';
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -65,25 +90,14 @@ export function Toolbar(props: ToolbarProps) {
       />
       {tree && (
         <>
-          {/* The tooltip names its own popup on its child: the span keeps the button's description. */}
-          <Tooltip title={unsetReason} trigger={['hover', 'focus']}>
-            <span>
-              <Button
-                aria-pressed={showUnset}
-                aria-disabled={unsetOff || undefined}
-                aria-describedby={unsetReason ? reasonId : undefined}
-                style={pressed(showUnset, unsetOff)}
-                onClick={unsetOff ? undefined : props.onShowUnset}
-              >
-                Show unset fields
-              </Button>
-            </span>
-          </Tooltip>
-          {unsetReason && (
-            <span id={reasonId} hidden>
-              {unsetReason}
-            </span>
-          )}
+          <Toggle label="Show unset fields" on={showUnset} off={unsetOff} reason={unsetReason} onClick={props.onShowUnset} />
+          <Toggle
+            label="Compare"
+            on={props.comparing}
+            off={props.compareOff}
+            reason={props.compareReason}
+            onClick={props.onCompare}
+          />
           <Button onClick={props.onExpandAll}>Expand all</Button>
           <Button onClick={props.onCollapseAll}>Collapse all</Button>
         </>

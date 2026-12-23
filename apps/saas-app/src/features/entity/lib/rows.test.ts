@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { parseExact } from '../../../api/exactJson';
-import { compare } from './compare';
+import { changesOf, compare } from './compare';
 import type { Json } from './json';
 import { parseSimpleView } from './model';
-import { ancestorIds, copyText, preview, visibleRows, type Row, type RowsInput } from './rows';
+import { ancestorIds, changedRows, copyText, preview, visibleRows, type Row, type RowsInput } from './rows';
 
 const parse = (text: string) => parseExact(text) as Json;
 
@@ -196,6 +196,29 @@ describe('copyText', () => {
     const removed = list.find((r) => r.change === 'removed')!;
     expect(removed.id).toBe('$.legs[-2]');
     expect(copyText(removed, 'path')).toBe('');
+  });
+});
+
+describe('changedRows', () => {
+  const before = parse('{"a":{"b":1,"c":2},"gone":{"x":1},"legs":[{"m":"a"},{"m":"b"},{"m":"c"}],"n":1}');
+  const after = parse('{"a":{"b":2,"c":2,"d":{"e":1}},"legs":[{"m":"a"},{"m":"c"}],"n":{"k":1}}');
+  const diff = compare(before, after);
+
+  it('gives one row per change, in the order of changesOf, with the ids of the tree', () => {
+    const { top } = changedRows({ data: after, root: [], open: new Set(), showUnset: false, diff });
+    expect(top).toEqual(['$.a.b', '$.a.d', '$.gone', '$.legs[-2]', '$.n']);
+    expect(top).toHaveLength(changesOf(diff).length);
+    expect(changesOf(diff).map((c) => c.kind)).toEqual(['changed', 'added', 'removed', 'removed', 'changed']);
+  });
+
+  it('lists every marked row too, also those inside an added, removed or changed one', () => {
+    const { all } = changedRows({ data: after, root: [], open: new Set(), showUnset: false, diff });
+    expect(all).toEqual(['$.a.b', '$.a.d', '$.a.d.e', '$.gone', '$.gone.x', '$.legs[-2]', '$.legs[-2].m', '$.n', '$.n.k']);
+  });
+
+  it('keeps to the part open alone', () => {
+    const { top } = changedRows({ data: after, root: ['a'], open: new Set(), showUnset: false, diff });
+    expect(top).toEqual(['$.a.b', '$.a.d']);
   });
 });
 

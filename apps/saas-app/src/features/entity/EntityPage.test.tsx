@@ -681,3 +681,269 @@ describe('EntityPage timeline', () => {
     await waitFor(() => expect(screen.queryByText('The versions could not be loaded.', { exact: false })).toBeNull());
   });
 });
+
+describe('EntityPage compare', () => {
+  // Against LATEST: amount and customer.city changed, legs[0].m added.
+  const OLD =
+    '{"amount":1,"customer":{"city":"York","name":"Ada"},"legs":[{"from":"LHR","to":"JFK"},{"from":"JFK","to":"SFO"}],"note":"via JFK","secret":"private-note-value"}';
+  const TX = ['a', 'b', 'c'];
+  const day = (i: number) => `2026-12-0${i + 1}T10:00:00Z`;
+  /** The versions, oldest first, as a, b and c; the last one is the latest. */
+  function versionsOf(texts: string[], hold: Partial<Record<string, Promise<never>>> = {}) {
+    const txs = TX.slice(0, texts.length);
+    gateway.loadChanges.mockResolvedValue(txs.map((tx, i) => change(tx, i === 0 ? 'CREATE' : 'UPDATE', day(i))).reverse());
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      const tx = o?.transactionId ?? txs[txs.length - 1];
+      if (o?.transactionId !== undefined && hold[tx]) return hold[tx];
+      const i = txs.indexOf(tx);
+      if (i < 0) throw notFound;
+      return envelope(tx, texts[i]);
+    });
+  }
+  const compareButton = () => screen.getByRole('button', { name: 'Compare' });
+  const ready = () => waitFor(() => expect(compareButton()).not.toHaveAttribute('aria-disabled'));
+  const withTx = () => new URLSearchParams(seen.location!.search).get('with');
+  const line = () => screen.getByRole('group', { name: 'Comparison' });
+  const said = () => line().querySelector('[aria-live="polite"]')!;
+
+  it('takes the version before the shown one; Compare again turns it off, Back on', async () => {
+    const user = userEvent.setup();
+    versionsOf([OLD, OLDER, LATEST]);
+    renderPage();
+    await loaded();
+    await ready();
+    expect(compareButton()).toHaveAttribute('aria-pressed', 'false');
+    await user.click(compareButton());
+    expect(withTx()).toBe('b');
+    expect(compareButton()).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(item('$.note')).toHaveTextContent('version 2: "old"'));
+    expect(item('$.customer')).toHaveTextContent('only in this version');
+    expect(screen.getByRole('tree')).not.toHaveTextContent(/\bwas\b/);
+    await user.click(compareButton());
+    expect(withTx()).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Comparison' })).toBeNull();
+    seen.back!();
+    await waitFor(() => expect(withTx()).toBe('b'));
+  });
+
+  it('on version 1 takes the next one', async () => {
+    const user = userEvent.setup();
+    versionsOf([OLD, OLDER, LATEST]);
+    renderPage(`${BASE}&v=a`);
+    await loaded();
+    await ready();
+    await user.click(compareButton());
+    expect(withTx()).toBe('b');
+    expect(new URLSearchParams(seen.location!.search).get('v')).toBe('a');
+  });
+
+  it('with one version only, is off with the reason', async () => {
+    versionsOf([LATEST]);
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(compareButton()).toHaveAccessibleDescription('There is only one version.'));
+    expect(compareButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(compareButton());
+    expect(withTx()).toBeNull();
+  });
+
+  it('lists the other versions without the shown one; choosing one is a new place in the history', async () => {
+    versionsOf([OLD, OLDER, LATEST]);
+    renderPage(`${BASE}&with=b`);
+    await loaded();
+    await waitFor(() => expect(said()).toHaveTextContent(/^\d+ changes$/));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Compare with' }));
+    const listed = [...document.querySelectorAll('.ant-select-item-option')].map((el) => el.textContent);
+    expect(listed).toHaveLength(2);
+    expect(listed[0]).toMatch(/^version 2, /);
+    expect(listed[1]).toMatch(/^version 1, Created, /);
+    fireEvent.click(document.querySelector('.ant-select-item-option[title^="version 1,"]')!);
+    await waitFor(() => expect(withTx()).toBe('a'));
+    await waitFor(() => expect(said()).toHaveTextContent(/^3 changes$/));
+    seen.back!();
+    await waitFor(() => expect(withTx()).toBe('b'));
+  });
+
+  it('switches comparing off when ?with= is the shown version, unknown, or the deletion', async () => {
+    versionsOf([OLD, OLDER, LATEST]);
+    const first = renderPage(`${BASE}&v=b&with=b`);
+    await loaded();
+    await waitFor(() => expect(withTx()).toBeNull());
+    expect(new URLSearchParams(seen.location!.search).get('v')).toBe('b');
+    await ready();
+    expect(compareButton()).toHaveAttribute('aria-pressed', 'false');
+    // Replaced: Back does not bring it back.
+    seen.back!();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(withTx()).toBeNull();
+
+    first.unmount();
+    versionsOf([OLD, OLDER, LATEST]);
+    const second = renderPage(`${BASE}&with=zzz`);
+    await loaded();
+    await waitFor(() => expect(withTx()).toBeNull());
+
+    second.unmount();
+    versionsOf([OLD, LATEST]);
+    gateway.loadChanges.mockResolvedValue([change('d', 'DELETE', day(2)), change('b', 'UPDATE', day(1)), change('a', 'CREATE', day(0))]);
+    renderPage(`${BASE}&with=d`);
+    await loaded();
+    await waitFor(() => expect(withTx()).toBeNull());
+  });
+
+  it('counts the changes, steps through them opening closed parents, and keeps only the changes', async () => {
+    const user = userEvent.setup();
+    versionsOf([OLD, LATEST]);
+    renderPage();
+    await loaded();
+    await ready();
+    await user.click(compareButton());
+    await waitFor(() => expect(said()).toHaveTextContent(/^3 changes$/));
+    expect(item('$.customer')).toHaveTextContent('1 change inside');
+    expect(item('$.customer.city')).toBeUndefined();
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(item('$.amount')).toHaveAttribute('aria-selected', 'true');
+    expect(said()).toHaveTextContent(/^1 of 3 changes$/);
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(item('$.customer.city')).toHaveAttribute('aria-selected', 'true');
+    expect(item('$.customer.city')).toHaveTextContent('version 1: "York"');
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(item('$.legs[0].m')).toHaveAttribute('aria-selected', 'true');
+    expect(item('$.legs[0].m')).toHaveTextContent('only in this version');
+    expect(field()).toBe('$.legs[0].m');
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(item('$.amount')).toHaveAttribute('aria-selected', 'true');
+    await user.click(within(line()).getByRole('button', { name: 'Previous change' }));
+    expect(field()).toBe('$.legs[0].m');
+
+    await user.click(within(line()).getByRole('button', { name: 'Only changes' }));
+    expect(within(line()).getByRole('button', { name: 'Only changes' })).toHaveAttribute('aria-pressed', 'true');
+    expect(ids()).toEqual(['$.amount', '$.customer', '$.customer.city', '$.legs', '$.legs[0]', '$.legs[0].m']);
+
+    // With Only matches as well, the rows that pass both.
+    await user.type(search(), 'leeds');
+    await user.click(await screen.findByRole('button', { name: 'Only matches' }));
+    await waitFor(() => expect(ids()).toEqual(['$.customer', '$.customer.city']));
+
+    // Stepping replaced the field: Back goes to the page before Compare.
+    seen.back!();
+    await waitFor(() => expect(withTx()).toBeNull());
+    expect(field()).toBeNull();
+  });
+
+  it('says "No differences" in words', async () => {
+    const user = userEvent.setup();
+    versionsOf([LATEST, LATEST]);
+    renderPage();
+    await loaded();
+    await ready();
+    await user.click(compareButton());
+    await waitFor(() => expect(said()).toHaveTextContent(/^No differences$/));
+    expect(said()).toHaveAttribute('aria-live', 'polite');
+  });
+
+  it('says "Comparing…" while the other version loads, never 0 changes', async () => {
+    const user = userEvent.setup();
+    versionsOf([OLD, LATEST], { a: new Promise<never>(() => {}) });
+    renderPage();
+    await loaded();
+    await ready();
+    await user.click(compareButton());
+    await waitFor(() => expect(said()).toHaveTextContent(/^Comparing…$/));
+    expect(screen.queryByText(/0 changes|No differences/)).toBeNull();
+  });
+
+  it('says when the other version could not be loaded, and tries again', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    versionsOf([OLD, LATEST]);
+    const load = gateway.load.getMockImplementation()!;
+    gateway.load.mockImplementation(async (id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === 'a' && fail) throw new Error('down');
+      return load(id, o);
+    });
+    renderPage(`${BASE}&with=a`);
+    await loaded();
+    await waitFor(() => expect(said()).toHaveTextContent('Version 1 could not be loaded.'));
+    fail = false;
+    await user.click(within(line()).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(said()).toHaveTextContent(/^3 changes$/));
+  });
+
+  it('shows removed elements and fields as rows "only in version 1", selectable, without Copy path', async () => {
+    const user = userEvent.setup();
+    const before = LATEST.replace('"legs":[', '"gone":1,"legs":[').replace('"to":"SFO"}]', '"to":"SFO"},{"from":"SFO","to":"LAX"}]');
+    versionsOf([before, LATEST]);
+    renderPage(`${BASE}&with=a`);
+    await loaded();
+    await waitFor(() => expect(said()).toHaveTextContent(/^2 changes$/));
+    expect(item('$.gone')).toHaveTextContent('only in version 1');
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(item('$.gone')).toHaveAttribute('aria-selected', 'true');
+    await user.click(within(line()).getByRole('button', { name: 'Next change' }));
+    expect(item('$.legs[-3]')).toHaveTextContent('only in version 1');
+    expect(field()).toBe('$.legs[-3]');
+    expect(screen.getByText('This field is only in version 1.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy path' })).toBeNull();
+    expect(screen.queryByText(/does not exist/)).toBeNull();
+    // No row action on it either.
+    expect(within(item('$.legs[-3]')!).queryByRole('button', { name: 'Path', hidden: true })).toBeNull();
+    // Compare off lets go of it.
+    await user.click(compareButton());
+    await waitFor(() => expect(field()).toBeNull());
+    expect(screen.queryByText(/does not exist/)).toBeNull();
+  });
+
+  it('selects a removed row named in the address once the comparison is there', async () => {
+    const before = LATEST.replace('"to":"SFO"}]', '"to":"SFO"},{"from":"SFO","to":"LAX"}]');
+    versionsOf([before, LATEST]);
+    const notices: string[] = [];
+    const watch = new MutationObserver(() => {
+      if (document.body.textContent?.includes('does not exist')) notices.push('seen');
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    renderPage(`${BASE}&with=a&field=${encodeURIComponent('$.legs[-3]')}`);
+    await waitFor(() => expect(item('$.legs[-3]')).toHaveAttribute('aria-selected', 'true'));
+    watch.disconnect();
+    expect(notices).toEqual([]);
+    expect(screen.getByText('This field is only in version 1.')).toBeInTheDocument();
+  });
+
+  it('opens what only the other version has with Expand all', async () => {
+    const user = userEvent.setup();
+    const before = LATEST.replace('"to":"SFO"}]', '"to":"SFO"},{"from":"SFO","to":"LAX"}]');
+    versionsOf([before, LATEST]);
+    renderPage(`${BASE}&with=a`);
+    await loaded();
+    await waitFor(() => expect(said()).toHaveTextContent(/^1 change$/));
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+    expect(item('$.legs[-3].to')).toHaveTextContent('only in version 1');
+  });
+
+  it('says why Compare is off when the versions could not be loaded', async () => {
+    gateway.loadChanges.mockRejectedValue(new Error('down'));
+    renderPage();
+    await loaded();
+    await waitFor(() =>
+      expect(compareButton()).toHaveAccessibleDescription('Compare needs the list of versions, which could not be loaded.'),
+    );
+    expect(compareButton()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('does not show Compare in the JSON view; back in the tree it is still on', async () => {
+    const user = userEvent.setup();
+    versionsOf([OLD, LATEST]);
+    renderPage(`${BASE}&with=a`);
+    await loaded();
+    await waitFor(() => expect(said()).toHaveTextContent(/^3 changes$/));
+    await user.click(screen.getByRole('radio', { name: 'JSON' }).closest('label')!);
+    await screen.findByRole('textbox', { name: 'JSON of the entity' });
+    expect(screen.queryByRole('button', { name: 'Compare' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Comparison' })).toBeNull();
+    expect(withTx()).toBe('a');
+    await user.click(screen.getByRole('radio', { name: 'Tree' }).closest('label')!);
+    await loaded();
+    expect(compareButton()).toHaveAttribute('aria-pressed', 'true');
+    expect(said()).toHaveTextContent(/^3 changes$/);
+  });
+});
