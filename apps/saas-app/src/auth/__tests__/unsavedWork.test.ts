@@ -21,7 +21,7 @@ describe('unsaved work', () => {
       'You have 1 unsaved change to shipment.1 e1. Logging out discards it.',
     );
     expect(unsavedWorkText({ count: 0, json: true, of: 'shipment.1 e1' })).toBe(
-      'You have your unsaved changes to shipment.1 e1. Logging out discards them.',
+      'You have unsaved changes to shipment.1 e1. Logging out discards them.',
     );
   });
 });

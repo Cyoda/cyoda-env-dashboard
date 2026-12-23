@@ -34,7 +34,7 @@ export function unsavedWork(): UnsavedWork[] {
 
 /** What the logout confirmation says about it. */
 export function unsavedWorkText(work: UnsavedWork): string {
-  if (work.json) return `You have your unsaved changes to ${work.of}. Logging out discards them.`;
+  if (work.json) return `You have unsaved changes to ${work.of}. Logging out discards them.`;
   const one = work.count === 1;
   return `You have ${work.count} unsaved ${one ? 'change' : 'changes'} to ${work.of}. Logging out discards ${one ? 'it' : 'them'}.`;
 }
