@@ -59,6 +59,27 @@
   gap: 0 2px;
 }
 
+/*
+ * Fields: the app's borders (1.4:1) and placeholders (2.5:1) are too faint for WCAG AA;
+ * here borders reach 3:1 and placeholders 4.5:1, in light and dark.
+ */
+[data-theme] .entity-page .ant-input-affix-wrapper:not(:hover):not(:focus-within),
+[data-theme] .entity-page .ant-input:not(:hover):not(:focus),
+[data-theme] .entity-page .ant-select:not(:hover):not(.ant-select-focused) .ant-select-selector {
+  border-color: var(--entity-page-edge) !important;
+}
+
+[data-theme] .entity-page .ant-input-affix-wrapper input::placeholder,
+[data-theme] .entity-page input.ant-input::placeholder,
+[data-theme] .entity-page .ant-select .ant-select-selection-placeholder {
+  color: var(--entity-page-sub) !important;
+}
+
+/* The number of changes stands out, as in the mockup. */
+.entity-page__count {
+  font-weight: 600;
+}
+
 .entity-page__sub {
   margin-right: 6px;
   color: var(--entity-page-sub);

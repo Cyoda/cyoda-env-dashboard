@@ -433,6 +433,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   const colours = {
     '--entity-page-line': token.colorBorderSecondary,
     '--entity-page-sub': token.colorTextSecondary,
+    '--entity-page-edge': token.colorTextTertiary,
     '--entity-page-radius': `${token.borderRadius}px`,
     '--entity-page-mono': token.fontFamilyCode,
   } as CSSProperties;

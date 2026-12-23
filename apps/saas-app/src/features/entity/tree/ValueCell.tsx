@@ -50,7 +50,11 @@ export function ValueCell({ row, otherVersion, query }: ValueCellProps) {
   return (
     <span className="entity-tree__value">
       {value}
-      {note && <span className="entity-tree__note">{note}</span>}
+      {note && (
+        <span className="entity-tree__note" title={note}>
+          {note}
+        </span>
+      )}
     </span>
   );
 }

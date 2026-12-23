@@ -74,7 +74,7 @@ export function CompareWith(props: CompareWithProps) {
           />
         </>
       )}
-      <span aria-live="polite">
+      <span aria-live="polite" className={ready ? 'entity-page__count' : undefined}>
         {active && state === 'loading' && 'Comparing…'}
         {active && state === 'failed' && `Version ${other?.number ?? ''} could not be loaded.`}
         {ready && countText(at, count)}
