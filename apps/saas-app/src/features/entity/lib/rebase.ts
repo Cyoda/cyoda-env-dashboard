@@ -216,15 +216,32 @@ export function exactPlace(change: Change, theirs: Json, data: Json): Path | und
   return isObject(getAt(theirs, parent)) && isObject(getAt(data, parent)) ? target : undefined;
 }
 
-/** The changes left to redo after another rebase: those before, then the new ones, one per path. */
+/** Whether the data holds my value of a change at a place: my value, or nothing there for a removal. */
+export function mineAt(change: Change, at: Path, data: Json): boolean {
+  const now = getAt(data, at);
+  const mine = change.kind === 'removed' ? undefined : change.after;
+  return mine === undefined ? now === undefined : now !== undefined && sameValue(now, mine);
+}
+
+/**
+ * The overlapping changes whose value of mine the data does not hold: theirs
+ * is there, or the change has no exact place any more. Ending the edit would
+ * lose them.
+ */
+export function undecided(overlapping: readonly Change[], theirs: Json, data: Json): Change[] {
+  return overlapping.filter((c) => {
+    const at = exactPlace(c, theirs, data);
+    return at === undefined || !mineAt(c, at, data);
+  });
+}
+
+/** The changes left to redo after another rebase, one per path: the newest entry of a path wins. */
 export function keepRedo(before: Change[], added: Change[]): Change[] {
-  const seen = new Set(before.map((c) => JSON.stringify(c.path)));
-  const out = [...before];
-  for (const change of added) {
+  const out = new Map<string, Change>();
+  for (const change of [...before, ...added]) {
     const key = JSON.stringify(change.path);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(change);
+    // A later entry replaces the earlier one in its place.
+    out.set(key, change);
   }
-  return out;
+  return [...out.values()];
 }

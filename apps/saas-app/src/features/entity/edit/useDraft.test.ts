@@ -153,6 +153,30 @@ describe('useDraft', () => {
   });
 });
 
+describe('useDraft, the loaded data', () => {
+  const freeze = (value: Json): Json => {
+    if (typeof value === 'object' && value !== null) {
+      for (const inner of Object.values(value)) freeze(inner as Json);
+      Object.freeze(value);
+    }
+    return value;
+  };
+
+  it('is never changed by an edit', () => {
+    const loaded = freeze(parse(LOADED));
+    const hook = renderHook(() => useDraft(loaded, MODEL));
+    act(() => hook.result.current.start());
+    act(() => hook.result.current.tree.setText(row(hook, '$.s'), 'y'));
+    act(() => hook.result.current.tree.setText(row(hook, '$.legs[0].m'), 'z'));
+    act(() => hook.result.current.tree.setText(row(hook, '$.o.q'), '3'));
+    act(() => hook.result.current.tree.setNull(row(hook, '$.n')));
+    act(() => hook.result.current.tree.remove(row(hook, '$.p')));
+    expect(formatJson(loaded)).toBe(formatJson(parse(LOADED)));
+    expect(hook.result.current.loaded).toBe(loaded);
+    expect(hook.result.current.changes.length).toBe(5);
+  });
+});
+
 describe('useDraft, the version it started from', () => {
   it('keeps the transaction id it started from while a newer one arrives', () => {
     const loaded = parse(LOADED);
@@ -185,6 +209,19 @@ describe('useDraft, the version it started from', () => {
     expect(formatJson(d.data)).toContain('"n": 7');
     // The changes are now against the newer version.
     expect(d.changes.map((c) => c.path)).toEqual([['p'], ['s']]);
+  });
+});
+
+describe('useDraft, moving onto a newer version from a callback made before', () => {
+  it('moves the draft as it is now, not as it was when the callback was made', () => {
+    const { hook } = setup();
+    const early = hook.result.current.rebaseOnto;
+    act(() => hook.result.current.tree.setText(row(hook, '$.s'), 'mine'));
+    const latest = parse('{"big":12345678901234567890,"legs":[{"m":"a"},{"m":"b"}],"n":5,"p":7,"s":"x"}');
+    act(() => {
+      early({ data: latest, transactionId: 'tx-2' });
+    });
+    expect(formatJson(hook.result.current.data)).toContain('"s": "mine"');
   });
 });
 
@@ -256,6 +293,11 @@ describe('toLose', () => {
 
   it('says when there is JSON text not taken over yet', () => {
     expect(toLose([], none, [], '{')).toEqual({ count: 0, json: true });
+  });
+
+  it('counts an overlapping change whose value of mine is not in the draft, once with a change at its place', () => {
+    expect(toLose([], none, [], undefined, [change('a')])).toEqual({ count: 1, json: false });
+    expect(toLose([change('a'), change('b')], none, [], undefined, [change('a'), change('c')])).toEqual({ count: 3, json: false });
   });
 });
 

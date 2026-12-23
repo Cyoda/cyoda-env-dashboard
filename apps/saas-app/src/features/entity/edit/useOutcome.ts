@@ -75,6 +75,8 @@ export function useOutcome(entityId: string) {
   const [outcome, setOutcome] = useState<Outcome>();
   const [checked, setChecked] = useState<Checked>();
   const [latestFailed, setLatestFailed] = useState(false);
+  // The newest version is on its way: nothing is sent meanwhile.
+  const [loadingLatest, setLoadingLatest] = useState(false);
 
   const clear = useCallback(() => {
     setOutcome(undefined);
@@ -104,6 +106,7 @@ export function useOutcome(entityId: string) {
   /** The newest version, also for the page. Undefined when it cannot be loaded; the outcome then says so. */
   const loadLatest = async (): Promise<Latest | undefined> => {
     setLatestFailed(false);
+    setLoadingLatest(true);
     try {
       const latest = await getInstancesGateway().load(entityId, { muteErrors: true });
       const transactionId = latest.meta?.transactionId;
@@ -116,14 +119,25 @@ export function useOutcome(entityId: string) {
     } catch {
       if (live.current) setLatestFailed(true);
       return undefined;
+    } finally {
+      if (live.current) setLoadingLatest(false);
     }
   };
 
   // Unknown, and no check has found that nothing newer is there: sending again could do it twice.
   const unknownUnchecked = outcome?.result.kind === 'unknown' && !(checked?.state === 'done' && checked.kind === 'none');
-  // Somebody saved first: the newest version comes before trying again.
+  // Somebody saved first, or a check found a newer version: the newest version comes before trying again.
+  const found = checked?.state === 'done' && checked.kind !== 'none' ? checked.version : undefined;
   const behind =
-    outcome?.result.kind === 'stale' || (outcome?.result.kind === 'not sent' && outcome.result.reason === 'newer version');
+    outcome?.result.kind === 'stale' ||
+    (outcome?.result.kind === 'not sent' && outcome.result.reason === 'newer version') ||
+    found !== undefined;
+  // Why sending is off until then: the version to review against, as its button names it.
+  let behindText: string | undefined;
+  if (behind || loadingLatest) {
+    const by = outcome?.result.kind === 'stale' ? outcome.result.by : found;
+    behindText = by === undefined ? 'Review against the newest version first.' : `Review against version ${by.number} first.`;
+  }
 
-  return { live, outcome, setOutcome, checked, latestFailed, clear, check, loadLatest, unknownUnchecked, behind };
+  return { live, outcome, setOutcome, checked, latestFailed, loadingLatest, clear, check, loadLatest, unknownUnchecked, behind, behindText };
 }

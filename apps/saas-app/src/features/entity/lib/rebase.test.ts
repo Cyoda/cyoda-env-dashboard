@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseExact } from '../../../api/exactJson';
 import { changesOf, compare } from './compare';
 import { formatJson, showValue, type Json } from './json';
-import { exactPlace, keepRedo, rebase } from './rebase';
+import { exactPlace, keepRedo, mineAt, rebase, undecided } from './rebase';
 
 const parse = (text: string) => parseExact(text) as Json;
 const changes = (before: Json, after: Json) => changesOf(compare(before, after));
@@ -179,5 +179,31 @@ describe('keepRedo', () => {
     ];
     expect(keepRedo(first, second)).toEqual([...first, second[1]]);
     expect(keepRedo([], second)).toEqual(second);
+  });
+
+  it('keeps the newest entry of a path', () => {
+    const first = [{ kind: 'changed' as const, path: ['a'], before: 1, after: 2 }];
+    const newer = { kind: 'changed' as const, path: ['a'], before: 1, after: 5 };
+    expect(keepRedo(first, [newer])).toEqual([newer]);
+  });
+});
+
+describe('mineAt and undecided', () => {
+  const theirs = parseExact('{"a":1,"b":2,"o":{"x":1}}') as Json;
+  const changed = { kind: 'changed' as const, path: ['a'], before: 0, after: 7 };
+  const removed = { kind: 'removed' as const, path: ['b'], before: 0 };
+
+  it('tells whether the data holds my value at a place', () => {
+    expect(mineAt(changed, ['a'], theirs)).toBe(false);
+    expect(mineAt(changed, ['a'], parseExact('{"a":7}') as Json)).toBe(true);
+    expect(mineAt(removed, ['b'], theirs)).toBe(false);
+    expect(mineAt(removed, ['b'], parseExact('{"a":1}') as Json)).toBe(true);
+  });
+
+  it('gives the overlapping changes whose value of mine the data does not hold, or that have no exact place', () => {
+    const inList = { kind: 'changed' as const, path: ['l', 0], before: 0, after: 1 };
+    expect(undecided([changed, removed, inList], theirs, theirs)).toEqual([changed, removed, inList]);
+    const mine = parseExact('{"a":7,"o":{"x":1}}') as Json;
+    expect(undecided([changed, removed], theirs, mine)).toEqual([]);
   });
 });

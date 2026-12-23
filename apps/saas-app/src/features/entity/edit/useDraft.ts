@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { parseExact } from '../../../api/exactJson';
 import { ENTITY_DRAFT_KEY } from '../../../auth/session';
 import { changesOf, compare, type Change, type DiffNode } from '../lib/compare';
@@ -157,6 +157,19 @@ export function onlyNull(row: Row): boolean {
   return node !== undefined && !node.fields && !node.element && node.types.length > 0 && node.types.every((t) => t === 'NULL');
 }
 
+/**
+ * A value whose shape the model does not have here: an object or a list where
+ * it has none, or a simple value where it has only objects or lists. The tree
+ * has no input for it; the JSON editor can change it.
+ */
+export function misfitShape(row: Row): boolean {
+  if (!row.node || !row.set || row.value === undefined || row.value === null || forEveryElement(row)) return false;
+  const kinds = choices(row.node);
+  if (row.shape === 'object') return !kinds.includes('OBJECT');
+  if (row.shape === 'list') return !kinds.includes('ARRAY');
+  return !onlyNull(row) && !kinds.some((t) => t !== 'NULL' && !isContainer(t));
+}
+
 /** What can be done with a row while editing. */
 export function editsOf(row: Row, editor: TreeEditor): { value: boolean; setNull: boolean; remove: boolean; undo: boolean } {
   if (row.change === 'removed') {
@@ -184,6 +197,9 @@ export function editsOf(row: Row, editor: TreeEditor): { value: boolean; setNull
  */
 export function useDraft(loaded: Json | undefined, model: Model | undefined, loadedTx?: string): Draft {
   const [state, setState] = useState<State>();
+  // The state as last drawn: a callback made before, such as one waiting for a newer version, reads it now.
+  const now = useRef(state);
+  now.current = state;
 
   const start = useCallback(() => {
     if (loaded === undefined || model === undefined) return;
@@ -264,15 +280,15 @@ export function useDraft(loaded: Json | undefined, model: Model | undefined, loa
     return out.size === 0 ? NO_PROBLEMS : out;
   }, [inputs]);
 
-  const rebaseOnto = useCallback(
-    (latest: { data: Json; transactionId: string }): Rebased => {
-      if (!state) return { data: latest.data, overlapping: [], unplaced: [] };
-      const rebased = rebase(changes, state.base, latest.data);
-      setState({ base: latest.data, tx: latest.transactionId, draft: rebased.data, inputs: NO_INPUTS });
-      return rebased;
-    },
-    [state, changes],
-  );
+  const rebaseOnto = useCallback((latest: { data: Json; transactionId: string }): Rebased => {
+    const s = now.current;
+    if (!s) return { data: latest.data, overlapping: [], unplaced: [] };
+    const rebased = rebase(changesOf(compare(s.base, s.draft)), s.base, latest.data);
+    const next = { base: latest.data, tx: latest.transactionId, draft: rebased.data, inputs: NO_INPUTS };
+    now.current = next;
+    setState(next);
+    return rebased;
+  }, []);
 
   const kept = useCallback((): KeptEdit | undefined => {
     if (!state) return undefined;
@@ -307,7 +323,7 @@ export function useDraft(loaded: Json | undefined, model: Model | undefined, loa
 
 /** What would be lost by ending the edit now. */
 export interface Loss {
-  /** Fields changed or with invalid input, each once, and changes left to redo. */
+  /** Fields changed or with invalid input, each once, changes left to redo, and overlapping ones not decided for mine. */
   count: number;
   /** JSON text that was not taken over yet. */
   json: boolean;
@@ -322,9 +338,12 @@ export function toLose(
   problems: ReadonlyMap<string, string>,
   redo: readonly Change[],
   typedJson: string | undefined,
+  /** Changes that overlapped theirs, whose value of mine the draft does not hold. */
+  overlapping: readonly Change[] = [],
 ): Loss | undefined {
   const lost = new Set(changes.map((c) => formatPath(c.path)));
   for (const id of problems.keys()) lost.add(id);
+  for (const c of overlapping) lost.add(formatPath(c.path));
   for (const c of redo) lost.add(`redo ${formatPath(c.path)}`);
   const json = typedJson !== undefined;
   return lost.size === 0 && !json ? undefined : { count: lost.size, json };
