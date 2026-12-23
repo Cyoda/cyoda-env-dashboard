@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Mark, Version } from '../lib/versions';
 import { fakeLayout } from '../tree/testLayout';
-import { zoneName } from './format';
+import type { TimeOptions } from './format';
 import { Timeline, type TimelineProps } from './Timeline';
 
 // Every element is 900 px wide and 600 px tall here: 8 versions fit on the line.
@@ -31,6 +31,8 @@ const THREE = [
 const many = (count: number) => Array.from({ length: count }, (_, i) => version(i + 1, { time: at(1 + (i % 28)) }));
 const DELETED: Version = { number: 4, kind: 'deleted', time: at(16, 8), person: 'bob', transitions: [] };
 
+// Times in UTC, so that the days and hours do not depend on where the tests run.
+const UTC: TimeOptions = { timeZone: 'UTC' };
 const onOpen = vi.fn();
 const onRetry = vi.fn();
 const onOpenEvents = vi.fn();
@@ -46,6 +48,7 @@ function Harness(props: Partial<TimelineProps>) {
       onOpen={onOpen}
       layout={layout}
       onLayout={setLayout}
+      time={UTC}
       {...props}
     />
   );
@@ -219,6 +222,10 @@ describe('Timeline list', () => {
     await user.type(filter()!, 'nobody');
     expect(within(box()).queryAllByRole('option')).toHaveLength(0);
     expect(screen.getByText('No version matches.')).toBeInTheDocument();
+    // Nothing to move to: no Tab stop.
+    expect(box()).not.toHaveAttribute('tabindex');
+    await user.clear(filter()!);
+    expect(box()).toHaveAttribute('tabindex', '0');
   });
 
   it('draws fewer than 100 entries of 5,000 versions', () => {
@@ -233,7 +240,7 @@ describe('Timeline list', () => {
 describe('Timeline times', () => {
   it('names the zone once and gives UTC in the tooltip', () => {
     render(<Harness />);
-    expect(screen.getAllByText(new RegExp(`Times in ${zoneName()}`))).toHaveLength(1);
+    expect(screen.getAllByText('Times in UTC')).toHaveLength(1);
     expect(option(/^Version 2,/)).toHaveAttribute('title', expect.stringMatching(new RegExp(`^Version 2, ${Y}-12-14 11:00 UTC`)));
   });
 
@@ -268,6 +275,15 @@ describe('Timeline keys', () => {
     await user.type(filter()!, '[[]');
     expect(filter()).toHaveValue('[]');
     expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('opens with [ and ] while Line or List has the focus', async () => {
+    const user = userEvent.setup();
+    render(<Harness shown="t2" />);
+    screen.getByRole('radio', { name: 'Line' }).focus();
+    // `[[` is one `[` in user-event.
+    await user.keyboard('[[');
+    expect(onOpen).toHaveBeenLastCalledWith('t1');
   });
 
   it('ignores [ and ] in a dialog and in a hidden tab', async () => {

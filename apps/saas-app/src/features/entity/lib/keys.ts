@@ -1,6 +1,8 @@
 /** Where a page-wide key must be left alone. */
 
-const TEXT_FIELDS = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+/** A radio button or a check box takes no text: the page keys still work there. */
+const TEXT_FIELDS =
+  'input:not([type="radio"]):not([type="checkbox"]), textarea, select, [contenteditable=""], [contenteditable="true"]';
 
 /** The key goes to a field that takes text. */
 export function inTextField(target: EventTarget | null): boolean {

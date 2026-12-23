@@ -14,6 +14,8 @@ interface RowViewProps extends Pick<TreeProps, 'onSelect' | 'onToggle' | 'onCopy
   /** Pixels from the top of the tree. */
   top: number;
   selected: boolean;
+  /** The row the arrow keys are on: the selected one, or the nearest shown row above it. */
+  active: boolean;
   typed: boolean;
   otherVersion: string;
   query?: string;
@@ -25,6 +27,7 @@ export const RowView = memo(function RowView({
   domId,
   top,
   selected,
+  active,
   typed,
   otherVersion,
   query,
@@ -33,7 +36,8 @@ export const RowView = memo(function RowView({
   onCopy,
   onOpenAlone,
 }: RowViewProps) {
-  const container = row.shape !== 'leaf';
+  // An empty object or list opens to nothing: no twisty.
+  const container = row.shape !== 'leaf' && !row.empty;
   const each = isEachElement(row);
   // Actions act on a value of the shown version.
   const actions = row.set && row.change !== 'removed';
@@ -41,6 +45,7 @@ export const RowView = memo(function RowView({
   if (row.change) classes.push(`entity-tree__row--${row.change}`);
   if (!row.set) classes.push('entity-tree__row--unset');
   if (selected) classes.push('entity-tree__row--selected');
+  if (active) classes.push('entity-tree__row--active');
 
   // An action keeps the focus on the tree and does not select the row.
   const act = (event: MouseEvent, run: () => void) => {

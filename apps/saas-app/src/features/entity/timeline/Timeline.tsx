@@ -4,7 +4,7 @@ import { Button, Input, Segmented, theme } from 'antd';
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import { inDialog, inHiddenTab, inTextField } from '../lib/keys';
 import { versionLabel, type Mark, type Version } from '../lib/versions';
-import { clockText, dayHeading, dayKey, fitsLine, LINE_ENTRY, matchesFilter, utcText, whenText, zoneName } from './format';
+import { clockText, dayHeading, dayKey, fitsLine, LINE_ENTRY, matchesFilter, utcText, whenText, zoneName, type TimeOptions } from './format';
 import './timeline.css';
 
 export type TimelineLayout = 'line' | 'list';
@@ -27,7 +27,11 @@ export interface TimelineProps {
   /** The person's pick; none: by the width. */
   layout?: TimelineLayout;
   onLayout(layout: TimelineLayout): void;
+  /** The zone to write times in; none for the browser's. For tests. */
+  time?: TimeOptions;
 }
+
+const BROWSER_TIME: TimeOptions = {};
 
 const MARK_TEXT: Record<Mark, string> = {
   changed: 'changed this field',
@@ -50,9 +54,9 @@ type Item = { kind: 'day'; key: string; label: string } | { kind: 'entry'; key: 
 const DELETED_KEY = 'deleted';
 const keyOf = (v: Version) => v.transactionId ?? `version-${v.number}`;
 
-function nameOf(entry: Entry, mark: Mark | undefined): string {
+function nameOf(entry: Entry, mark: Mark | undefined, time: TimeOptions): string {
   const v = entry.version;
-  const when = whenText(v.time);
+  const when = whenText(v.time, time);
   const parts =
     entry.key === DELETED_KEY
       ? ['Deleted', when, v.person]
@@ -75,6 +79,7 @@ function titleOf(entry: Entry): string {
  */
 export function Timeline(props: TimelineProps) {
   const { versions, shown, marks, deleted, failed, onRetry, onOpen, onOpenEvents, onLayout } = props;
+  const time = props.time ?? BROWSER_TIME;
   const { token } = theme.useToken();
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -114,16 +119,16 @@ export function Timeline(props: TimelineProps) {
     let day = '';
     for (let i = entries.length - 1; i >= 0; i--) {
       const entry = entries[i];
-      if (!matchesFilter(entry.version, filter)) continue;
-      const key = dayKey(entry.version.time);
+      if (!matchesFilter(entry.version, filter, time)) continue;
+      const key = dayKey(entry.version.time, time);
       if (key !== day) {
         day = key;
-        out.push({ kind: 'day', key: `day-${key}`, label: dayHeading(entry.version.time) });
+        out.push({ kind: 'day', key: `day-${key}`, label: dayHeading(entry.version.time, time) });
       }
       out.push({ kind: 'entry', key: entry.key, entry });
     }
     return out;
-  }, [list, entries, filter]);
+  }, [list, entries, filter, time]);
 
   // The entry the arrow keys are on; the version shown until they move.
   const shownKey = useMemo(() => entries.find((e) => e.opens !== undefined && e.opens === shown)?.key, [entries, shown]);
@@ -234,7 +239,7 @@ export function Timeline(props: TimelineProps) {
 
   if (!drawn) return null;
 
-  const zone = zoneName();
+  const zone = time.timeZone ?? zoneName();
   // A step that goes nowhere looks off and stays focusable.
   const off: CSSProperties = { color: token.colorTextDisabled, background: token.colorBgContainerDisabled, cursor: 'not-allowed' };
   const domId = (index: number) => `${domPrefix}-version-${index}`;
@@ -323,7 +328,8 @@ export function Timeline(props: TimelineProps) {
         role="listbox"
         aria-label="Versions"
         aria-orientation={list ? 'vertical' : 'horizontal'}
-        tabIndex={0}
+        // No Tab stop while it has no entry to move to.
+        tabIndex={options.length > 0 ? 0 : undefined}
         aria-activedescendant={active >= 0 ? domId(active) : undefined}
         onKeyDown={onKeyDown}
       >
@@ -373,7 +379,7 @@ export function Timeline(props: TimelineProps) {
                 role="option"
                 aria-selected={entry.key === shownKey}
                 aria-disabled={entry.opens === undefined ? true : undefined}
-                aria-label={nameOf(entry, mark)}
+                aria-label={nameOf(entry, mark, time)}
                 title={titleOf(entry)}
                 className={classes}
                 style={place}
@@ -387,7 +393,7 @@ export function Timeline(props: TimelineProps) {
                       {v.state !== undefined && <span className="entity-timeline__sub"> {v.state}</span>}
                     </span>
                     <span className="entity-timeline__sub">
-                      {clockText(v.time)}
+                      {clockText(v.time, time)}
                       {v.person !== undefined && ` · ${v.person}`}
                     </span>
                   </>
@@ -395,7 +401,7 @@ export function Timeline(props: TimelineProps) {
                   <>
                     <span className="entity-timeline__name">{name}</span>
                     {v.state !== undefined && <span className="entity-timeline__sub">{v.state}</span>}
-                    <span className="entity-timeline__sub">{whenText(v.time)}</span>
+                    <span className="entity-timeline__sub">{whenText(v.time, time)}</span>
                     {v.person !== undefined && <span className="entity-timeline__sub">{v.person}</span>}
                   </>
                 )}

@@ -144,6 +144,42 @@ describe('Tree', () => {
     expect(screen.getByRole('button', { name: 'after' })).toHaveFocus();
   });
 
+  it('gives an empty object or list no twisty, and opens it not', async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    render(<Harness data='{"e":{},"l":[],"o":{"x":1}}' onToggle={onToggle} />);
+    for (const id of ['$.e', '$.l']) {
+      expect(item(id)).not.toHaveAttribute('aria-expanded');
+      expect(item(id)!.querySelector('.entity-tree__twisty')!.childElementCount).toBe(0);
+    }
+    expect(item('$.o')).toHaveAttribute('aria-expanded', 'false');
+    await user.click(within(item('$.e')!).getByTestId('name'));
+    await user.keyboard('{ArrowRight}{Enter}');
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it('opens an empty object the model has fields for, while unset fields are shown', () => {
+    const withFields = parseSimpleView({ model: { $: { '#.e': 'OBJECT' }, '$.e': { '.q': 'STRING' } } });
+    render(<Harness data='{"e":{}}' model={withFields} showUnset />);
+    expect(item('$.e')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('keeps the keys on the nearest shown row above a selected row that is no longer shown', async () => {
+    const user = userEvent.setup();
+    const data = parse('{"a":1,"b":{"y":2},"c":3}');
+    const rowsOf = (open: string[]) => visibleRows({ data, root: [], open: new Set(open), showUnset: false });
+    const onSelect = vi.fn();
+    const props = { typed: false, selected: '$.b.y', onSelect, onToggle: vi.fn(), onCopy: vi.fn(), onOpenAlone: vi.fn() };
+    const { rerender } = render(<Tree rows={rowsOf(['$.b'])} {...props} />);
+    expect(active()).toBe('$.b.y');
+    rerender(<Tree rows={rowsOf([])} {...props} />);
+    expect(active()).toBe('$.b');
+    expect(item('$.b')).toHaveAttribute('aria-selected', 'false');
+    screen.getByRole('tree').focus();
+    await user.keyboard('{ArrowDown}');
+    expect(onSelect).toHaveBeenLastCalledWith('$.c', 'keyboard');
+  });
+
   it('draws only the visible rows of 10,000, and End shows the last one', async () => {
     const user = userEvent.setup();
     const data = JSON.stringify({ items: Array.from({ length: 10_000 }, (_, i) => i) });
@@ -272,6 +308,10 @@ describe('Tree', () => {
     await user.keyboard('{Home}');
     expect(separator).toHaveAttribute('aria-valuenow', '238');
     expect(width()).toBe('238px');
+    // Alt+← is the browser's Back: left alone.
+    const back = fireEvent.keyDown(separator, { key: 'ArrowLeft', altKey: true });
+    expect(back).toBe(true);
+    expect(separator).toHaveAttribute('aria-valuenow', '238');
     await user.tab();
     expect(screen.getByRole('tree')).toHaveFocus();
   });

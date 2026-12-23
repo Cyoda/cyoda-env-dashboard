@@ -30,6 +30,8 @@ export interface Row {
   /** The id of the parent row; none at the top. */
   parent?: string;
   shape: 'leaf' | 'object' | 'list';
+  /** An object or list that opens to nothing: no twisty, never open. */
+  empty: boolean;
   /** False for a place only the model has. */
   set: boolean;
   /** The value here; for a removed row the value in the other version. */
@@ -65,7 +67,7 @@ export function visibleRows(input: RowsInput): Row[] {
 
   const walk = (place: Place, depth: number, parent: string | undefined): void => {
     for (const child of children(place, showUnset)) {
-      const row = makeRow(child, depth, parent, open);
+      const row = makeRow(child, depth, parent, open, showUnset);
       out.push(row);
       if (row.open) walk(child, depth + 1, row.id);
     }
@@ -85,11 +87,19 @@ interface Place {
   compared: Compared;
 }
 
-function makeRow(place: Place, depth: number, parent: string | undefined, isOpen: (id: string) => boolean): Row {
+function makeRow(
+  place: Place,
+  depth: number,
+  parent: string | undefined,
+  isOpen: (id: string) => boolean,
+  showUnset: boolean,
+): Row {
   const { id, path, value, node, compared } = place;
   const set = value !== undefined;
   const shape = set ? shapeOf(value) : node?.fields ? 'object' : node?.element ? 'list' : 'leaf';
   const change = compared.all ?? (compared.diff && compared.diff.state !== 'same' ? compared.diff.state : undefined);
+  // Only an empty or unset one can open to nothing; its children are few to find.
+  const empty = shape !== 'leaf' && sizeOf(value) === 0 && children(place, showUnset).length === 0;
   const row: Row = {
     id,
     path,
@@ -97,10 +107,11 @@ function makeRow(place: Place, depth: number, parent: string | undefined, isOpen
     name: place.name!,
     parent,
     shape,
+    empty,
     set,
     value,
     node,
-    open: shape !== 'leaf' && isOpen(id),
+    open: shape !== 'leaf' && !empty && isOpen(id),
     change,
     inside: compared.all ? 0 : (compared.diff?.inside ?? 0),
     position: 0,
@@ -108,6 +119,12 @@ function makeRow(place: Place, depth: number, parent: string | undefined, isOpen
   };
   if (change === 'changed' && !compared.all) row.other = compared.diff!.before;
   return row;
+}
+
+/** The number of fields or elements; 0 for a place without a value. */
+function sizeOf(value: Json | undefined): number {
+  if (value === undefined || value === null || typeof value !== 'object') return 0;
+  return Array.isArray(value) ? value.length : Object.keys(value).length;
 }
 
 function shapeOf(value: Json): Row['shape'] {
@@ -302,7 +319,10 @@ export function copyText(row: Row, what: 'value' | 'path'): string {
   return typeof value === 'string' ? value : formatJson(value);
 }
 
-/** A field has a history unless it is only in the other version or stands for every element of a list. */
+/**
+ * A field has a history unless it is only in the other version or stands for every element of a list
+ * (its id then differs from its path; a field named `*` keeps its history).
+ */
 export function hasFieldHistory(row: Row | undefined): row is Row {
-  return row !== undefined && row.change !== 'removed' && !row.path.includes('*');
+  return row !== undefined && row.change !== 'removed' && formatPath(row.path) === row.id;
 }

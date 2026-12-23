@@ -142,7 +142,7 @@
   background: var(--entity-tree-row);
 }
 
-.entity-tree__scroll:focus-visible .entity-tree__row--selected {
+.entity-tree__scroll:focus-visible .entity-tree__row--active {
   outline: 2px solid var(--entity-tree-focus);
   outline-offset: -2px;
 }
@@ -290,16 +290,21 @@
   background: var(--entity-tree-selected);
 }
 
-/* Not so wide: a narrower types column, as in the mockup. */
+/* Not so wide, as beside the side panel at 1100 px: narrower types and name columns, as in the mockup. */
 @container (max-width: 720px) {
   .entity-tree__head,
   .entity-tree__row {
     --entity-tree-types: 128px;
   }
+
+  .entity-tree--typed .entity-tree__head,
+  .entity-tree--typed .entity-tree__row {
+    grid-template-columns: min(var(--entity-tree-name), 40%) minmax(0, 1fr) var(--entity-tree-types);
+  }
 }
 
-/* Narrow: no types column; the side panel shows them. */
-@container (max-width: 640px) {
+/* Narrow, as on a phone: no types column; the side panel shows them. */
+@container (max-width: 440px) {
   .entity-tree--typed .entity-tree__head,
   .entity-tree--typed .entity-tree__row {
     grid-template-columns: min(var(--entity-tree-name), 45%) minmax(0, 1fr);

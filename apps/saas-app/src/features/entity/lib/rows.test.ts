@@ -3,7 +3,7 @@ import { parseExact } from '../../../api/exactJson';
 import { changesOf, compare } from './compare';
 import type { Json } from './json';
 import { parseSimpleView } from './model';
-import { ancestorIds, changedRows, copyText, preview, visibleRows, type Row, type RowsInput } from './rows';
+import { ancestorIds, changedRows, copyText, hasFieldHistory, preview, visibleRows, type Row, type RowsInput } from './rows';
 
 const parse = (text: string) => parseExact(text) as Json;
 
@@ -222,6 +222,24 @@ describe('changedRows', () => {
   });
 });
 
+describe('empty', () => {
+  it('marks an object or list that opens to nothing, and never opens it', () => {
+    const list = rows('{"e":{},"l":[],"o":{"x":1},"n":null}', { open: new Set(['$.e', '$.l']) });
+    expect(byId(list, '$.e')).toMatchObject({ shape: 'object', empty: true, open: false });
+    expect(byId(list, '$.l')).toMatchObject({ shape: 'list', empty: true, open: false });
+    expect(byId(list, '$.o').empty).toBe(false);
+    expect(byId(list, '$.n').empty).toBe(false);
+  });
+
+  it('does not mark one with unset fields or each element on show, or with removed children', () => {
+    const shown = rows('{"o":{},"legs":[]}', { model, showUnset: true });
+    expect(byId(shown, '$.o').empty).toBe(false);
+    expect(byId(shown, '$.legs').empty).toBe(false);
+    const diff = compare(parse('{"o":{"q":1}}'), parse('{"o":{}}'));
+    expect(byId(rows('{"o":{}}', { diff }), '$.o').empty).toBe(false);
+  });
+});
+
 describe('ancestorIds', () => {
   it('lists the rows above, outermost first', () => {
     expect(ancestorIds('$.a')).toEqual([]);
@@ -237,5 +255,18 @@ describe('openAll', () => {
     expect(ids(rows(data, { openAll: true }))).toEqual(['$.a', '$.a.x', '$.a.x.y', '$.b', '$.b[0]']);
     expect(byId(rows(data, { openAll: true }), '$.a').open).toBe(true);
     expect(ids(rows(data, { openAll: true, open: new Set(['$.b']) }))).toHaveLength(5);
+  });
+});
+
+describe('hasFieldHistory', () => {
+  it('has one for a field named *, none under each element of an empty list or for a removed row', () => {
+    const star = rows('{"*":{"m":1}}', { openAll: true });
+    expect(hasFieldHistory(byId(star, '$["*"]'))).toBe(true);
+    expect(hasFieldHistory(byId(star, '$["*"].m'))).toBe(true);
+    const each = rows('{"legs":[]}', { model, showUnset: true, openAll: true });
+    expect(hasFieldHistory(byId(each, '$.legs[*]'))).toBe(false);
+    expect(hasFieldHistory(byId(each, '$.legs[*].m'))).toBe(false);
+    expect(hasFieldHistory({ ...byId(star, '$["*"]'), change: 'removed' })).toBe(false);
+    expect(hasFieldHistory(undefined)).toBe(false);
   });
 });

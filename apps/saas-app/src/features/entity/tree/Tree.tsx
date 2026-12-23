@@ -3,7 +3,7 @@ import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import { theme } from 'antd';
 import { useValueColours } from '../../../components/themeMode';
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
-import type { Row } from '../lib/rows';
+import { ancestorIds, type Row } from '../lib/rows';
 import { isEachElement, nameWidth, ROW_HEIGHT } from './layout';
 import { RowView } from './Row';
 import './tree.css';
@@ -40,7 +40,13 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
   const style = useTreeColours();
 
   const indexOf = useMemo(() => new Map(rows.map((row, i) => [row.id, i])), [rows]);
-  const current = selected === undefined ? -1 : (indexOf.get(selected) ?? -1);
+  const selectedAt = selected === undefined ? -1 : (indexOf.get(selected) ?? -1);
+  // The row the keys are on: the selected one, or when it is not shown, the nearest row above it that is.
+  const current = useMemo(() => {
+    if (selected === undefined || selectedAt >= 0) return selectedAt;
+    const above = ancestorIds(selected).reverse().find((id) => indexOf.has(id));
+    return above === undefined ? -1 : indexOf.get(above)!;
+  }, [selected, selectedAt, indexOf]);
 
   // The active row is always drawn, so that aria-activedescendant names an element.
   const rangeExtractor = useCallback(
@@ -73,10 +79,12 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
   // The name column: computed from the depth until changed by drag, click or keys.
   const [dragged, setDragged] = useState<number>();
   const treeWidth = virtualizer.scrollRect?.width ?? 0;
-  // Wider than half the tree would not show (tree.css).
-  const widest = treeWidth > 0 ? Math.max(NARROWEST, Math.floor(treeWidth / 2)) : WIDEST;
+  // Wider would not show (tree.css): half the tree, 40% beside the types when the tree is 441 to 720 px wide.
+  const share = typed && treeWidth > 440 && treeWidth <= 720 ? 0.4 : 0.5;
+  const widest = treeWidth > 0 ? Math.max(NARROWEST, Math.floor(treeWidth * share)) : WIDEST;
   const fit = (value: number) => Math.max(NARROWEST, Math.min(widest, value));
-  const width = fit(dragged ?? nameWidth(rows));
+  const byDepth = useMemo(() => nameWidth(rows), [rows]);
+  const width = fit(dragged ?? byDepth);
   const drag = useRef<{ x: number; width: number; moved: boolean }>();
   const onResizeStart = (event: PointerEvent<HTMLSpanElement>) => {
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -102,6 +110,8 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
     setDragged(width >= widest ? NARROWEST : fit(width + STEP));
   };
   const onResizeKey = (event: KeyboardEvent<HTMLSpanElement>) => {
+    // Alt+← is the browser's Back.
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === 'ArrowLeft') setDragged(fit(width - STEP));
     else if (event.key === 'ArrowRight') setDragged(fit(width + STEP));
     else if (event.key === 'Home') setDragged(undefined);
@@ -116,7 +126,7 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
     const row = current >= 0 ? rows[current] : undefined;
-    const container = row !== undefined && row.shape !== 'leaf';
+    const container = row !== undefined && row.shape !== 'leaf' && !row.empty;
     switch (event.key) {
       case 'ArrowDown':
         select(current < 0 ? 0 : Math.min(current + 1, rows.length - 1));
@@ -235,7 +245,8 @@ export function Tree({ rows, typed, selected, otherVersion, onSelect, onToggle, 
                   row={row}
                   domId={domId(item.index)}
                   top={item.start}
-                  selected={item.index === current}
+                  selected={item.index === selectedAt}
+                  active={item.index === current}
                   typed={typed}
                   otherVersion={label}
                   query={query}
