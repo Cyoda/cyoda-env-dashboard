@@ -343,14 +343,18 @@ li a {
 }
 
 // Light theme: the accent is 1.9:1 on white, too light for the text of a link; the darker teal is 5:1 (WCAG AA).
+// Only links of the text: pagination, menus, tabs and steps use <a> for controls with colours of their own.
+// Hovered, focused or pressed, a link is underlined: a change that does not rely on colour.
 [data-theme="light"] {
-  #root a:not(.ant-btn),
-  .ant-modal a:not(.ant-btn) {
-    &,
+  #root a:not(.ant-btn):not(:is(.ant-pagination, .ant-menu, .ant-dropdown-menu, .ant-tabs, .ant-steps) a),
+  .ant-modal a:not(.ant-btn):not(:is(.ant-pagination, .ant-menu, .ant-dropdown-menu, .ant-tabs, .ant-steps) a) {
+    color: var(--refine-primary-text) !important;
+
     &:hover,
-    &:focus,
+    &:focus-visible,
     &:active {
       color: var(--refine-primary-text) !important;
+      text-decoration: underline !important;
     }
   }
 }

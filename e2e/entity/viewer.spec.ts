@@ -228,6 +228,24 @@ test('an unknown entity says so plainly and leads back to Instances', async ({ p
   await expect(page).toHaveURL('/instances');
 });
 
+test('a link in the light theme is underlined while hovered or focused, in its readable teal', async ({ page, cyoda, model }) => {
+  const id = await storeEntity(cyoda, model, DATA);
+  await openEntity(page, id);
+  await useTheme(page, 'light');
+  const back = page.getByRole('link', { name: 'Back to Instances' });
+  const look = () => back.evaluate((el) => ({ color: getComputedStyle(el).color, line: getComputedStyle(el).textDecorationLine }));
+  await page.mouse.move(0, 0);
+  // #007A66, 5:1 on white.
+  await expect.poll(look).toEqual({ color: 'rgb(0, 122, 102)', line: 'none' });
+  await back.hover();
+  await expect.poll(look).toEqual({ color: 'rgb(0, 122, 102)', line: 'underline' });
+  await page.mouse.move(0, 0);
+  await back.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect.poll(look).toEqual({ color: 'rgb(0, 122, 102)', line: 'underline' });
+});
+
 test('works by keyboard alone', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
   await cyoda.updateEntity(id, withNote('second'));
