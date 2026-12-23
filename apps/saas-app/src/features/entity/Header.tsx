@@ -1,7 +1,6 @@
-import { useId } from 'react';
-import { Button, Tag, Tooltip, Typography } from 'antd';
+import { Button, Tag, Typography } from 'antd';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
-import { usePressed } from './usePressed';
+import { OffButton } from './OffButton';
 
 /** Edit, or while editing Cancel and Review changes. */
 export interface EditActionsProps {
@@ -28,49 +27,19 @@ export interface HeaderProps {
   edit: EditActionsProps;
 }
 
-/** A button that may be off, with the reason as its description and tooltip. It keeps the focus when off. */
-function ActionButton(props: { label: string; primary?: boolean; off?: boolean; reason?: string; onClick(): void }) {
-  const { label, primary, off, reason } = props;
-  const reasonId = useId();
-  const pressed = usePressed();
-  return (
-    <>
-      {/* The tooltip names its own popup on its child: the span keeps the button's description. */}
-      <Tooltip title={reason} trigger={['hover', 'focus']}>
-        <span>
-          <Button
-            type={primary && !off ? 'primary' : 'default'}
-            aria-disabled={off || undefined}
-            aria-describedby={reason ? reasonId : undefined}
-            style={pressed(false, off)}
-            onClick={off ? undefined : props.onClick}
-          >
-            {label}
-          </Button>
-        </span>
-      </Tooltip>
-      {reason && (
-        <span id={reasonId} hidden>
-          {reason}
-        </span>
-      )}
-    </>
-  );
-}
-
 const fixLabel = (n: number) => `Fix ${n} ${n === 1 ? 'value' : 'values'} first`;
 
 /** The header's actions: Edit, or Cancel and Review changes while editing. */
 export function EditActions({ editing, editOff, problems, changes, onEdit, onCancel, onReview }: EditActionsProps) {
   if (!editing) {
-    return <ActionButton label="Edit" off={editOff !== undefined} reason={editOff?.reason} onClick={onEdit} />;
+    return <OffButton label="Edit" off={editOff !== undefined} reason={editOff?.reason} onClick={onEdit} />;
   }
   const nothing = problems === 0 && changes === 0;
   return (
     <>
       <Typography.Text strong>Editing the latest version</Typography.Text>
-      <ActionButton label="Cancel" onClick={onCancel} />
-      <ActionButton
+      <OffButton label="Cancel" onClick={onCancel} />
+      <OffButton
         label={problems > 0 ? fixLabel(problems) : 'Review changes'}
         primary
         off={nothing}

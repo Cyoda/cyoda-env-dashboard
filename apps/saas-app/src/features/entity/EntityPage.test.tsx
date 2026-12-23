@@ -1318,6 +1318,20 @@ describe('EntityPage editing', () => {
     expect(screen.queryByRole('textbox', { name: 'Value of $.note' })).toBeNull();
   });
 
+  it('keeps the row being edited under Only matches when it stops matching', async () => {
+    const user = await startEditing();
+    await user.type(search(), 'JFK');
+    await user.click(await screen.findByRole('button', { name: 'Only matches' }));
+    await waitFor(() => expect(item('$.secret')).toBeUndefined());
+    const input = box('$.note');
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, 'via LHR');
+    expect(box('$.note')).toBe(input);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('via LHR');
+  });
+
   it('offers the row actions in the side panel while editing', async () => {
     const user = await startEditing();
     await user.click(within(item('$.note')!).getByTestId('name'));

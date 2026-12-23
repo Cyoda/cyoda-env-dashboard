@@ -391,6 +391,12 @@ describe('SidePanel while editing', () => {
     expect(screen.queryByRole('button', { name: 'Remove field' })).toBeNull();
   });
 
+  it('says why a field the model has only seen null in cannot be set', () => {
+    editing(rowOf(parse(WHOLE), '$.nul'));
+    expect(screen.getByText('The model has only seen null here.')).toBeInTheDocument();
+    expect(screen.getByText('A first value here needs a change of the model.')).toBeInTheDocument();
+  });
+
   it('says that a removed field is removed in this edit, not in another version', () => {
     const removed = { ...rowOf(parse(WHOLE), '$.k0'), change: 'removed' as const };
     editing(removed);

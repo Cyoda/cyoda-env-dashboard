@@ -171,6 +171,17 @@ describe('editsOf', () => {
     expect(editsOf(row(hook, '$.n'), hook.result.current.tree).undo).toBe(true);
   });
 
+  it('edits no field the model has only seen null in, and no value where the model has only objects', () => {
+    const odd = parseSimpleView({ model: { $: { '.nul': 'NULL', '#.obj': 'OBJECT' }, '$.obj': { '.q': 'INTEGER' } } });
+    const loaded = parse('{"obj":5}');
+    const hook = renderHook(() => useDraft(loaded, odd));
+    act(() => hook.result.current.start());
+    const rows = visibleRows({ data: hook.result.current.data, model: odd, root: [], open: new Set(), openAll: true, showUnset: true });
+    const of = (id: string) => editsOf(rows.find((r) => r.id === id)!, hook.result.current.tree);
+    expect(of('$.nul')).toMatchObject({ value: false, setNull: true });
+    expect(of('$.obj')).toMatchObject({ value: false, remove: true });
+  });
+
   it('edits no field the model does not know, and no list element of a list without elements', () => {
     const { hook } = setup('{"legs":[],"zz":1}');
     expect(editsOf(row(hook, '$.zz'), hook.result.current.tree)).toMatchObject({ value: false, remove: true });

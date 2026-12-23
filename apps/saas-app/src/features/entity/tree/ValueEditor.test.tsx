@@ -62,7 +62,27 @@ const box = (id: string) => screen.getByRole('textbox', { name: `Value of ${id}`
 const draft = () => screen.getByTestId('draft').textContent;
 const changes = () => Number(screen.getByTestId('changes').textContent);
 
+const ODD = parseSimpleView({
+  model: { $: { '.a': 'INTEGER', '.nul': 'NULL', '#.obj': 'OBJECT', '.z': 'INTEGER' }, '$.obj': { '.q': 'INTEGER' } },
+});
+
 describe('Tree while editing', () => {
+  it('gives no input to a field the model has only seen null in, or an object where there is a value; Tab passes them', async () => {
+    const user = userEvent.setup();
+    // obj holds a value, though the model has only seen an object there.
+    render(<Harness data='{"a":1,"obj":5,"z":2}' model={ODD} showUnset />);
+    await user.click(await screen.findByRole('textbox', { name: 'Value of $.a' }));
+    expect(within(item('$.nul')).getByTestId('value').textContent).toBe('not set');
+    expect(within(item('$.nul')).queryByRole('textbox')).toBeNull();
+    expect(within(item('$.obj')).queryByRole('textbox')).toBeNull();
+    expect(within(item('$.obj')).queryByRole('combobox')).toBeNull();
+    expect(within(item('$.obj')).getByTestId('value').textContent).toBe('5');
+    await user.tab();
+    expect(box('$.z')).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(box('$.a')).toHaveFocus();
+  });
+
   it('gives a field with one type an input, and one with several a choice of the type to save', async () => {
     render(<Harness data='{"b":true,"n":5,"p":7,"v":1}' />);
     expect(await screen.findByRole('textbox', { name: 'Value of $.n' })).toHaveValue('5');

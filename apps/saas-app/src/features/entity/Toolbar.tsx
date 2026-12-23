@@ -1,8 +1,9 @@
-import { useId, type KeyboardEvent, type RefObject } from 'react';
-import { Button, Input, Segmented, Tooltip, type InputRef } from 'antd';
+import type { KeyboardEvent, RefObject } from 'react';
+import { Button, Input, Segmented, type InputRef } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons';
 import type { Path } from './lib/path';
 import { formatPath } from './lib/path';
+import { OffButton } from './OffButton';
 import { usePressed } from './usePressed';
 
 export interface ToolbarProps {
@@ -28,36 +29,6 @@ export interface ToolbarProps {
   onExpandAll(): void;
   onCollapseAll(): void;
   onCopyJson(): void;
-}
-
-/** A toggle that may be off, with the reason as its description and tooltip. */
-function Toggle(props: { label: string; on: boolean; off: boolean; reason?: string; onClick(): void }) {
-  const { label, on, off, reason } = props;
-  const reasonId = useId();
-  const pressed = usePressed();
-  return (
-    <>
-      {/* The tooltip names its own popup on its child: the span keeps the button's description. */}
-      <Tooltip title={reason} trigger={['hover', 'focus']}>
-        <span>
-          <Button
-            aria-pressed={on}
-            aria-disabled={off || undefined}
-            aria-describedby={reason ? reasonId : undefined}
-            style={pressed(on, off)}
-            onClick={off ? undefined : props.onClick}
-          >
-            {label}
-          </Button>
-        </span>
-      </Tooltip>
-      {reason && (
-        <span id={reasonId} hidden>
-          {reason}
-        </span>
-      )}
-    </>
-  );
 }
 
 /** Search; Show unset fields, Compare, Expand all, Collapse all; on the right Copy JSON and Tree | JSON. */
@@ -90,8 +61,8 @@ export function Toolbar(props: ToolbarProps) {
       />
       {tree && (
         <>
-          <Toggle label="Show unset fields" on={showUnset} off={unsetOff} reason={unsetReason} onClick={props.onShowUnset} />
-          <Toggle
+          <OffButton label="Show unset fields" on={showUnset} off={unsetOff} reason={unsetReason} onClick={props.onShowUnset} />
+          <OffButton
             label="Compare"
             on={props.comparing}
             off={props.compareOff}

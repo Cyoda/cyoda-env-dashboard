@@ -108,6 +108,25 @@ function prune(base: Json, draft: Json, path: Path): Json {
 const lastIsField = (path: Path) => path.length > 0 && typeof path[path.length - 1] === 'string';
 const forEveryElement = (row: Row) => row.path.includes('*');
 
+/**
+ * A row gets an input when the model has a simple type for it other than NULL,
+ * and an object or list there is one the model has seen. A field the model has
+ * only seen null in, or a value where it has only seen objects or lists, has
+ * none: the tree keeps each field to its types.
+ */
+function hasInput(row: Row, kinds: string[]): boolean {
+  if (!kinds.some((t) => t !== 'NULL' && !isContainer(t))) return false;
+  if (row.shape === 'object') return kinds.includes('OBJECT');
+  if (row.shape === 'list') return kinds.includes('ARRAY');
+  return true;
+}
+
+/** Why a first value needs another model: it has only seen null here. */
+export function onlyNull(row: Row): boolean {
+  const node = row.node;
+  return node !== undefined && !node.fields && !node.element && node.types.length > 0 && node.types.every((t) => t === 'NULL');
+}
+
 /** What can be done with a row while editing. */
 export function editsOf(row: Row, editor: TreeEditor): { value: boolean; setNull: boolean; remove: boolean; undo: boolean } {
   if (row.change === 'removed') {
@@ -120,7 +139,7 @@ export function editsOf(row: Row, editor: TreeEditor): { value: boolean; setNull
   const field = lastIsField(row.path);
   const problem = editor.inputOf(row).problem !== undefined;
   return {
-    value: kinds.length > 1 || (simple && kinds.length === 1),
+    value: hasInput(row, kinds),
     setNull: simple && field && row.value !== null,
     remove: field && row.set,
     undo: problem || row.change === 'changed' || (row.change === 'added' && field),

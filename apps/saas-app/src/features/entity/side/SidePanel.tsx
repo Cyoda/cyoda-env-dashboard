@@ -1,7 +1,7 @@
 import { useId, useMemo, useState, type CSSProperties } from 'react';
 import { Button, theme, Typography } from 'antd';
 import { useValueColours } from '../../../components/themeMode';
-import { editsOf, type TreeEditor } from '../edit/useDraft';
+import { editsOf, onlyNull, type TreeEditor } from '../edit/useDraft';
 import { formatJson, kindOf, showValue, type Json } from '../lib/json';
 import { typesLabel, uniqueKeysOf, type Model } from '../lib/model';
 import { formatPath, getAt, type Path } from '../lib/path';
@@ -289,6 +289,7 @@ export function SidePanel(props: SidePanelProps) {
           </Button>
         </div>
         {model !== undefined && <Types row={row} model={model} />}
+        {editor && onlyNull(row) && <p className="entity-side__sub">A first value here needs a change of the model.</p>}
         {hasHistory && (
           <>
             <h3>{row.shape === 'leaf' ? 'History of this field' : 'Versions that changed something inside'}</h3>

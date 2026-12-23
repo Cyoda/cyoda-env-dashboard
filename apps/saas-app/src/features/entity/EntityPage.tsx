@@ -214,7 +214,12 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
 
   const tree = view.view === 'tree';
   // Only matches and Only changes keep the rows that pass both, and open what is needed to show them.
-  const matchesOnly = only && tree && q !== '' ? found.here : undefined;
+  // While editing, the row being edited stays although its value stops matching: its input keeps the focus.
+  // An input that takes the focus selects its row.
+  const matchesOnly = useMemo(() => {
+    if (!only || !tree || q === '') return undefined;
+    return editing && selected !== undefined && !found.here.includes(selected) ? [...found.here, selected] : found.here;
+  }, [only, tree, q, editing, selected, found.here]);
   const changesOnly = onlyChanges && tree ? changes : undefined;
   const [onlyIds, openFor] = useMemo((): [ReadonlySet<string> | undefined, string[] | undefined] => {
     if (matchesOnly && changesOnly) {
