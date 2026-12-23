@@ -55,7 +55,8 @@ export function modelQuery(ref: ModelRef) {
   };
 }
 
-function versionQuery(entityId: string, transactionId: string) {
+/** One version of the entity. A version never changes once written. */
+export function versionQuery(entityId: string, transactionId: string) {
   return {
     queryKey: ['entity', entityId, 'version', transactionId] as const,
     queryFn: (): Promise<EntityEnvelopeResponse> =>

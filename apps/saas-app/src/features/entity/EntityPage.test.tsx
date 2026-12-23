@@ -1606,6 +1606,45 @@ describe('EntityPage review', () => {
     expect(screen.getByRole('button', { name: 'Compare' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('keeps what could not be placed on their version in view while editing, until the edit ends', async () => {
+    gateway.save.mockRejectedValue({ isAxiosError: true, response: { status: 412, data: { properties: { errorCode: 'ENTITY_MODIFIED' } } } });
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
+    await user.click(editButton());
+    await screen.findByRole('button', { name: 'Cancel' });
+    await user.click(screen.getByRole('radio', { name: 'JSON' }).closest('label')!);
+    const json = await screen.findByRole('textbox', { name: 'JSON of the entity' });
+    const view = EditorView.findFromDOM(json.closest('.cm-editor') as HTMLElement)!;
+    const mine = view.state.doc.toString().replace('"m": "x"', '"m": "x!"');
+    act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: mine } }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Review changes' })).not.toHaveAttribute('aria-disabled'));
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    const dialog = await screen.findByRole('dialog', { name: '1 change to save' });
+    await within(dialog).findByText('The data fits the model.');
+    // bob put a leg in front: a position in that list now names another element.
+    third(LATEST.replace('"legs":[', '"legs":[{"from":"AMS","to":"LHR"},'), 'bob');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Review against version 3' }));
+    await waitFor(() => expect(dialog).toHaveAccessibleName('Nothing to save yet'));
+    await user.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    const redo = screen.getByRole('region', { name: 'Redo this change' });
+    expect(redo).toHaveTextContent('$.legs[0].m');
+    expect(redo).toHaveTextContent('"x!"');
+    expect(screen.getByRole('button', { name: 'Review changes' })).not.toHaveAttribute('aria-disabled');
+    await user.click(within(redo).getByRole('button', { name: '$.legs[0].m' }));
+    expect(params().get('field')).toBe('$.legs[0].m');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const ask = await screen.findByRole('dialog');
+    expect(ask).toHaveTextContent('Discard 1 change?');
+    await user.click(within(ask).getByRole('button', { name: 'Discard' }));
+    await screen.findByRole('button', { name: 'Edit' });
+    expect(screen.queryByRole('region', { name: 'Redo this change' })).toBeNull();
+  });
+
   it('moves the changes onto the version somebody else saved, and keeps them', async () => {
     gateway.save.mockRejectedValue({ isAxiosError: true, response: { status: 412, data: { properties: { errorCode: 'ENTITY_MODIFIED' } } } });
     const { user, dialog } = await reviewNote();

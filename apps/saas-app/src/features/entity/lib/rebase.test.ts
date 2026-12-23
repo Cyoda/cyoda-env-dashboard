@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseExact } from '../../../api/exactJson';
 import { changesOf, compare } from './compare';
 import { formatJson, showValue, type Json } from './json';
-import { rebase } from './rebase';
+import { exactPlace, keepRedo, rebase } from './rebase';
 
 const parse = (text: string) => parseExact(text) as Json;
 const changes = (before: Json, after: Json) => changesOf(compare(before, after));
@@ -153,5 +153,31 @@ describe('rebase', () => {
   it('gives theirs when I changed nothing', () => {
     const theirs = parse('{"a":2}');
     expect(rebase([], parse('{"a":1}'), theirs).data).toBe(theirs);
+  });
+});
+
+describe('exactPlace', () => {
+  const theirs = parseExact('{"a":1,"o":{"x":1},"l":[{"m":1}]}') as Json;
+  it('places a change at a field of an object both sides have', () => {
+    expect(exactPlace({ kind: 'changed', path: ['a'], before: 0, after: 2 }, theirs, theirs)).toEqual(['a']);
+    expect(exactPlace({ kind: 'added', path: ['o', 'y'], after: 2 }, theirs, theirs)).toEqual(['o', 'y']);
+    expect(exactPlace({ kind: 'changed', path: ['o', 'x'], beforePath: ['o', 'x'], before: 0, after: 2 }, theirs, theirs)).toEqual(['o', 'x']);
+  });
+  it('does not place a change with a list position, or under an object one side lacks', () => {
+    expect(exactPlace({ kind: 'changed', path: ['l', 0, 'm'], before: 0, after: 2 }, theirs, theirs)).toBeUndefined();
+    expect(exactPlace({ kind: 'added', path: ['p', 'y'], after: 2 }, theirs, theirs)).toBeUndefined();
+    expect(exactPlace({ kind: 'added', path: ['o', 'y'], after: 2 }, theirs, { a: 1 })).toBeUndefined();
+  });
+});
+
+describe('keepRedo', () => {
+  it('adds what a second rebase could not place to what is left, once per path', () => {
+    const first = [{ kind: 'changed' as const, path: ['a'], before: 1, after: 2 }];
+    const second = [
+      { kind: 'changed' as const, path: ['a'], before: 1, after: 2 },
+      { kind: 'removed' as const, path: ['b'], before: 3 },
+    ];
+    expect(keepRedo(first, second)).toEqual([...first, second[1]]);
+    expect(keepRedo([], second)).toEqual(second);
   });
 });

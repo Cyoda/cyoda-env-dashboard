@@ -5,10 +5,12 @@ import { getInstancesGateway, type AuditEvent } from '../../../api/instances';
 import { isStale, problemOf, type CyodaProblem } from '../../../api/cyodaProblem';
 import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
 import { SESSION_QUERY_KEY, type SessionInfo } from '../../../auth/session';
+import { changesOf, compare } from '../lib/compare';
 import type { Json } from '../lib/json';
 import { parseFieldPath, parseMisfits } from '../lib/misfits';
 import type { Path } from '../lib/path';
 import { buildVersions, type Version } from '../lib/versions';
+import { versionQuery } from '../useEntity';
 
 export type SaveResult =
   | { kind: 'saved'; transactionId: string }
@@ -31,8 +33,14 @@ export type SaveResult =
   | { kind: 'not sent'; reason: 'newer version' | 'transition gone' }
   | { kind: 'not sent'; reason: 'check failed'; detail?: string };
 
-/** After an unknown outcome: is there a newer version, and by whom? */
-export type SavedCheck = { kind: 'none' } | { kind: 'mine' | 'other'; version: Version };
+/**
+ * After an unknown outcome: is there a newer version, and by whom? For one by
+ * this person, `same` tells whether it holds exactly the data that was sent.
+ */
+export type SavedCheck =
+  | { kind: 'none' }
+  | { kind: 'mine'; version: Version; same: boolean }
+  | { kind: 'other'; version: Version };
 
 export interface SaveHow {
   data: Json;
@@ -106,18 +114,23 @@ async function staleness(client: QueryClient, entityId: string, loaded: string):
 
 /**
  * After a save whose outcome is unknown: the newest version after the loaded
- * one, and whether this session's person saved it. It reads; it never saves.
- * Throws when the versions cannot be read.
+ * one, and whether this session's person saved it. A version by this person
+ * is loaded and compared with what was sent: a name alone does not tell that
+ * it is this save. It reads; it never saves. Throws when the versions, or that
+ * version, cannot be read.
  */
-export function useCheckSaved(entityId: string): (loaded: string) => Promise<SavedCheck> {
+export function useCheckSaved(entityId: string): (loaded: string, sent: Json) => Promise<SavedCheck> {
   const client = useQueryClient();
   return useCallback(
-    async (loaded: string): Promise<SavedCheck> => {
+    async (loaded: string, sent: Json): Promise<SavedCheck> => {
       const newer = await newerThan(client, entityId, loaded);
       const newest = newer[newer.length - 1];
       if (newest === undefined) return { kind: 'none' };
       const session = client.getQueryData<SessionInfo>(SESSION_QUERY_KEY);
-      return { kind: mine(newest.person, session) === true ? 'mine' : 'other', version: newest };
+      if (mine(newest.person, session) !== true || newest.transactionId === undefined) return { kind: 'other', version: newest };
+      const stored = await client.fetchQuery(versionQuery(entityId, newest.transactionId));
+      const same = changesOf(compare(sent, (stored.data ?? {}) as Json)).length === 0;
+      return { kind: 'mine', version: newest, same };
     },
     [client, entityId],
   );

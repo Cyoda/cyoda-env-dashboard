@@ -11,7 +11,7 @@ import { formatJson, kindOf, sameValue, showValue, type Json } from '../lib/json
 import { parseMisfits, type Misfits } from '../lib/misfits';
 import { modelChanges, uniqueKeysOf, type Model } from '../lib/model';
 import { formatPath, getAt, isInside, type Path } from '../lib/path';
-import type { Rebased } from '../lib/rebase';
+import { exactPlace, type Rebased } from '../lib/rebase';
 import { offersOf } from '../lib/transitions';
 import type { Version } from '../lib/versions';
 import { clockText, dayKey, whenText } from '../timeline/format';
@@ -112,19 +112,6 @@ function keysOf(model: Model, change: Change): string[] {
   const places = placesIn(change.after, change.path, placesIn(change.before, change.beforePath ?? change.path, []));
   for (const path of places) for (const key of uniqueKeysOf(model, path)) keys.add(key);
   return [...keys];
-}
-
-/**
- * Where a change of mine goes on their version, when it can be put there
- * exactly: a place with no list position, in an object both their version
- * and the data to send have.
- */
-function placeOf(change: Change, theirs: Json, data: Json): Path | undefined {
-  const target = change.kind === 'added' ? change.path : (change.beforePath ?? change.path);
-  if (target.length === 0 || target.some((step) => typeof step === 'number')) return undefined;
-  const isObject = (value: Json | undefined) => value !== undefined && kindOf(value) === 'object';
-  const parent = target.slice(0, -1);
-  return isObject(getAt(theirs, parent)) && isObject(getAt(data, parent)) ? target : undefined;
 }
 
 /**
@@ -304,8 +291,14 @@ export function Review(props: ReviewProps) {
     if (tx === undefined) return;
     setChecked({ state: 'checking' });
     try {
-      const found = await checkSaved(tx);
-      if (live.current) setChecked({ state: 'done', ...found });
+      const found = await checkSaved(tx, data);
+      if (!live.current) return;
+      // The version holds exactly what was sent: this save went through.
+      if (found.kind === 'mine' && found.same && found.version.transactionId !== undefined) {
+        onSaved(found.version.transactionId, outcome?.note);
+        return;
+      }
+      setChecked({ state: 'done', ...found });
     } catch {
       if (live.current) setChecked({ state: 'failed' });
     }
@@ -376,13 +369,10 @@ export function Review(props: ReviewProps) {
     if (checked?.state === 'failed') status = <p>The versions could not be loaded.</p>;
     else if (checked?.state === 'done' && checked.kind === 'none') status = <p>There is no newer version so far. You can save again.</p>;
     else if (checked?.state === 'done' && checked.kind === 'mine') {
-      const { version: found } = checked;
       status = (
         <>
-          <p>{`There is a newer version by you: version ${found.number}, saved at ${atTime(found.time)}. It is likely this save.`}</p>
-          <Button size="small" onClick={() => found.transactionId !== undefined && onSaved(found.transactionId, outcome?.note)}>
-            {`Show version ${found.number}`}
-          </Button>
+          <p>{`Version ${checked.version.number} by you differs from what you sent. Part of your save may be in it.`}</p>
+          {reviewButton(checked.version)}
         </>
       );
     } else if (checked?.state === 'done' && checked.kind === 'other') {
@@ -398,7 +388,7 @@ export function Review(props: ReviewProps) {
 
   // After a rebase: mine where they changed the same place, theirs by default, and what to redo.
   const overlapping = useMemo(
-    () => (rebased?.overlapping ?? []).map((c) => ({ change: c, at: placeOf(c, loaded, data) })),
+    () => (rebased?.overlapping ?? []).map((c) => ({ change: c, at: exactPlace(c, loaded, data) })),
     [rebased, loaded, data],
   );
   const redo = useMemo(
@@ -421,7 +411,7 @@ export function Review(props: ReviewProps) {
   return (
     <Modal
       open
-      title={<span id={titleId}>{changes.length === 0 ? 'No changes to save' : `${plural(changes.length, 'change')} to save`}</span>}
+      title={<span id={titleId}>{changes.length === 0 ? 'Nothing to save yet' : `${plural(changes.length, 'change')} to save`}</span>}
       aria-labelledby={titleId}
       width={720}
       maskClosable={false}

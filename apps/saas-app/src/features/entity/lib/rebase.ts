@@ -201,3 +201,30 @@ export function rebase(mine: Change[], loaded: Json, theirs: Json): Rebased {
   }
   return result;
 }
+
+/**
+ * Where a change of mine goes on their version when it can be put there
+ * exactly: a place with no list position, in an object that both their
+ * version and the data to send have. Undefined otherwise: then it is redone
+ * by hand.
+ */
+export function exactPlace(change: Change, theirs: Json, data: Json): Path | undefined {
+  const target = change.kind === 'added' ? change.path : (change.beforePath ?? change.path);
+  if (target.length === 0 || target.some((step) => typeof step === 'number')) return undefined;
+  const isObject = (value: Json | undefined) => value !== undefined && kindOf(value) === 'object';
+  const parent = target.slice(0, -1);
+  return isObject(getAt(theirs, parent)) && isObject(getAt(data, parent)) ? target : undefined;
+}
+
+/** The changes left to redo after another rebase: those before, then the new ones, one per path. */
+export function keepRedo(before: Change[], added: Change[]): Change[] {
+  const seen = new Set(before.map((c) => JSON.stringify(c.path)));
+  const out = [...before];
+  for (const change of added) {
+    const key = JSON.stringify(change.path);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(change);
+  }
+  return out;
+}

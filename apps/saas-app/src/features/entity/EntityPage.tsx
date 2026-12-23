@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { keepsNumbers } from '../../api/exactJson';
 import { readJson } from '../../api/readJson';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
+import { RedoList } from './edit/RedoList';
 import { Review } from './edit/Review';
 import { editsOf, useDraft } from './edit/useDraft';
 import { changesOf, compare } from './lib/compare';
@@ -12,7 +13,7 @@ import { inDialog, inHiddenTab, inTextField } from './lib/keys';
 import { formatPath, getAt, isInside, parsePath, type Path } from './lib/path';
 import { ancestorIds, changedRows, copyText, hasFieldHistory, visibleRows, type Row } from './lib/rows';
 import { findInEntity, parentsOf, type Found } from './lib/search';
-import type { Rebased } from './lib/rebase';
+import { exactPlace, keepRedo, type Rebased } from './lib/rebase';
 import { markOf, type Mark, type Version } from './lib/versions';
 import { SidePanel } from './side/SidePanel';
 import { Timeline, type TimelineLayout } from './timeline/Timeline';
@@ -36,6 +37,7 @@ const FINISH_FIRST = 'Finish or cancel the edit first.';
 const NO_SEARCH_IN_JSON = 'Search works in the tree while you edit';
 const fixValues = (n: number) => `Fix ${n} ${n === 1 ? 'value' : 'values'} first`;
 const NONE: ReadonlySet<string> = new Set();
+const NO_CHANGES: Rebased['unplaced'] = [];
 const NOTHING: Found = { here: [], outside: 0, unset: 0 };
 
 export interface EntityPageProps {
@@ -114,8 +116,10 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   else if (model === undefined) editOff = modelFailed ? { reason: EDIT_NO_MODEL } : {};
   else if (latestData === undefined) editOff = {};
   const [reviewing, setReviewing] = useState(false);
-  // The changes moved onto a newer version: what overlapped and what could not be placed. Kept until the edit ends.
+  // The changes moved onto a newer version: those that overlap and can be chosen, and those to redo by hand.
+  // Kept until the edit ends; a later rebase adds what it could not place to what is left.
   const [rebased, setRebased] = useState<Rebased>();
+  const redo = editing ? (rebased?.unplaced ?? NO_CHANGES) : NO_CHANGES;
   // The save just made, and the version it was made on: the page shows the one compared with the other.
   const [saved, setSaved] = useState<{ tx: string; before: string; note?: string; shown?: boolean }>();
   // The row whose input gets the focus.
@@ -604,12 +608,23 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     endEditing();
     if (before !== undefined) setSaved({ tx: transactionId, before, note });
   };
+  // An overlapping change that cannot be put back exactly is one to redo, like those that could not be placed.
   const onRebased = (theirs: Json, transactionId: string) => {
-    setRebased(draft.rebaseOnto({ data: theirs, transactionId }));
+    const moved = draft.rebaseOnto({ data: theirs, transactionId });
+    const choosable = moved.overlapping.filter((c) => exactPlace(c, theirs, moved.data) !== undefined);
+    const left = [...moved.unplaced, ...moved.overlapping.filter((c) => !choosable.includes(c))];
+    setRebased((before) => ({ data: moved.data, overlapping: choosable, unplaced: keepRedo(before?.unplaced ?? [], left) }));
+  };
+  const selectRedo = (path: Path) => {
+    const id = formatPath(path);
+    onPick(id);
+    if (tree) setFocusRequest({ id });
   };
   const cancelEditing = () => {
     const lost = new Set(draft.changes.map((c) => formatPath(c.path)));
     for (const id of draft.problems.keys()) lost.add(id);
+    // What is left to redo is lost too.
+    for (const c of redo) lost.add(`redo ${formatPath(c.path)}`);
     if (lost.size === 0 && typedJson === undefined) {
       endEditing();
       return;
@@ -632,11 +647,12 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
       }
       draft.replace(read.value);
       setTypedJson(undefined);
-      if (draft.loaded !== undefined && changesOf(compare(draft.loaded, read.value)).length > 0) openReview();
+      if (redo.length > 0 || (draft.loaded !== undefined && changesOf(compare(draft.loaded, read.value)).length > 0)) openReview();
       return;
     }
     if (draft.problems.size === 0) {
-      if (draft.changes.length > 0) openReview();
+      // With only changes to redo, the review says there is nothing to save yet and lists them.
+      if (draft.changes.length > 0 || redo.length > 0) openReview();
       return;
     }
     if (data === undefined) return;
@@ -654,7 +670,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     editing,
     editOff,
     problems: draft.problems.size,
-    changes: pendingChanges ?? draft.changes.length,
+    changes: (pendingChanges ?? draft.changes.length) + redo.length,
     reviewOff,
     onEdit: startEditing,
     onCancel: cancelEditing,
@@ -809,6 +825,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
           setFocusTo('data');
         }}
       />
+      {redo.length > 0 && <RedoList changes={redo} onSelect={selectRedo} />}
       <Timeline
         versions={timelineVersions}
         shown={shownTx}

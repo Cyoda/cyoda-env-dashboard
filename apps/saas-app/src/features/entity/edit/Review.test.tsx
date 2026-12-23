@@ -366,8 +366,9 @@ describe('Review', () => {
       gateway.save.mockRejectedValue(problem(undefined));
     });
 
-    it('says so and never sends again by itself; Check finds a newer version by this person', async () => {
+    it('says so and never sends again by itself; Check finds this save in a newer version by this person', async () => {
       gateway.loadChanges.mockResolvedValueOnce([change('tx-9', 'ann', 1), ...BEFORE]);
+      gateway.load.mockResolvedValue({ data: DATA, meta: { transactionId: 'tx-9', state: 'BOOKED' } });
       const user = userEvent.setup();
       renderReview();
       await fits();
@@ -375,10 +376,24 @@ describe('Review', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent('It is not known whether this was saved.');
       expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
       await user.click(screen.getByRole('button', { name: 'Check' }));
-      expect(await screen.findByText(`There is a newer version by you: version 9, saved at ${clockText(at(1))}. It is likely this save.`)).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: 'Show version 9' }));
-      expect(handlers.onSaved).toHaveBeenCalledWith('tx-9', undefined);
+      await waitFor(() => expect(handlers.onSaved).toHaveBeenCalledWith('tx-9', undefined));
+      expect(gateway.load).toHaveBeenCalledWith('e1', { transactionId: 'tx-9', muteErrors: true });
       expect(gateway.save).toHaveBeenCalledTimes(1);
+    });
+
+    it('says only what is known when the newer version by this person differs from what was sent, and keeps the draft', async () => {
+      gateway.loadChanges.mockResolvedValueOnce([change('tx-9', 'ann', 1), ...BEFORE]);
+      gateway.load.mockResolvedValue({ data: LOADED, meta: { transactionId: 'tx-9', state: 'BOOKED' } });
+      const user = userEvent.setup();
+      renderReview();
+      await fits();
+      await user.click(saveButton());
+      await user.click(await screen.findByRole('button', { name: 'Check' }));
+      expect(await screen.findByText('Version 9 by you differs from what you sent. Part of your save may be in it.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Review against version 9' })).toBeInTheDocument();
+      expect(screen.queryByText(/likely/)).toBeNull();
+      expect(handlers.onSaved).not.toHaveBeenCalled();
+      expect(handlers.onChange).not.toHaveBeenCalled();
     });
 
     it('says when there is no newer version so far, and lets the person save again', async () => {
@@ -401,6 +416,17 @@ describe('Review', () => {
       expect(await screen.findByText(`ada saved version 9 at ${clockText(at(5))}, after you opened this one. Your changes are kept.`)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Review against version 9' })).toBeInTheDocument();
     });
+  });
+
+  it('says there is nothing to save yet when only changes to redo are left, and lists them', () => {
+    renderReview({
+      data: LOADED,
+      version: { ...VERSION, number: 9, transactionId: 'tx-9' },
+      rebased: { data: LOADED, overlapping: [], unplaced: [{ kind: 'changed', path: ['legs', 0, 'm'], before: 'x', after: 'q' }] },
+    });
+    expect(dialog()).toHaveAccessibleName('Nothing to save yet');
+    expect(screen.getByRole('region', { name: 'Redo these in the editor' })).toHaveTextContent('$.legs[0].m "q"');
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('tells about the save that never overwrites', () => {

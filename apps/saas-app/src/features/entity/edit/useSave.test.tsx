@@ -236,32 +236,38 @@ describe('useSave', () => {
 describe('useCheckSaved', () => {
   const check = () => renderHook(() => useCheckSaved('e1'), { wrapper }).result.current;
 
-  it('finds a newer version by this person', async () => {
+  it('finds a newer version by this person, and tells whether it holds exactly what was sent', async () => {
     gateway.loadChanges.mockResolvedValue([change('tx-2', 'ann'), change('tx-1', 'bob')]);
-    await expect(check()('tx-1')).resolves.toEqual({
-      kind: 'mine', version: expect.objectContaining({ transactionId: 'tx-2', number: 2 }),
+    gateway.load.mockResolvedValue({ data: { n: 1, big: new ExactNumber('12345678901234567890') }, meta: { transactionId: 'tx-2' } });
+    await expect(check()('tx-1', DATA)).resolves.toEqual({
+      kind: 'mine', same: true, version: expect.objectContaining({ transactionId: 'tx-2', number: 2 }),
     });
+    expect(gateway.load).toHaveBeenCalledWith('e1', { transactionId: 'tx-2', muteErrors: true });
+
+    gateway.load.mockResolvedValue({ data: { n: 2, big: new ExactNumber('12345678901234567890') }, meta: { transactionId: 'tx-2' } });
+    client.removeQueries({ queryKey: ['entity', 'e1', 'version'] });
+    await expect(check()('tx-1', DATA)).resolves.toEqual(expect.objectContaining({ kind: 'mine', same: false }));
   });
 
   it('finds a newer version by somebody else, or by nobody known', async () => {
-    await expect(check()('tx-1')).resolves.toEqual({
+    await expect(check()('tx-1', DATA)).resolves.toEqual({
       kind: 'other', version: expect.objectContaining({ transactionId: 'tx-3', person: 'bob' }),
     });
     gateway.loadChanges.mockResolvedValue([change('tx-2'), change('tx-1', 'ann')]);
-    await expect(check()('tx-1')).resolves.toEqual(expect.objectContaining({ kind: 'other' }));
+    await expect(check()('tx-1', DATA)).resolves.toEqual(expect.objectContaining({ kind: 'other' }));
   });
 
   it('says when there is no newer version, reading the versions afresh', async () => {
     client.setQueryData(['entity', 'e1', 'changes'], NEWER);
     gateway.loadChanges.mockResolvedValue([change('tx-1', 'ann'), change('tx-0', 'ann', 'CREATE')]);
-    await expect(check()('tx-1')).resolves.toEqual({ kind: 'none' });
+    await expect(check()('tx-1', DATA)).resolves.toEqual({ kind: 'none' });
     expect(gateway.loadChanges).toHaveBeenCalledTimes(1);
   });
 
   it('fails when the versions cannot be read, or the loaded one is not among them', async () => {
     gateway.loadChanges.mockRejectedValue(problem(503));
-    await expect(check()('tx-1')).rejects.toBeDefined();
+    await expect(check()('tx-1', DATA)).rejects.toBeDefined();
     gateway.loadChanges.mockResolvedValue([change('tx-5', 'ann')]);
-    await expect(check()('tx-1')).rejects.toBeDefined();
+    await expect(check()('tx-1', DATA)).rejects.toBeDefined();
   });
 });
