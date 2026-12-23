@@ -53,18 +53,20 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed: folded, o
 
   // Open on a narrow screen, the menu is modal: Escape anywhere closes it, and Tab goes round
   // the menu button and the menu. In the capture phase, so that the page under it does not
-  // also act on the key.
+  // also act on the key. A dialog opened from the menu, such as Logout, keeps its keys.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
     if (!narrow || !open) return undefined;
     const onKey = (event: KeyboardEvent) => {
+      const sider = siderRef.current;
+      const dialog = (event.target as Element | null)?.closest?.('[role="dialog"]');
+      if (dialog && dialog !== sider) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         closeRef.current?.();
         return;
       }
-      const sider = siderRef.current;
       if (event.key !== 'Tab' || !sider) return;
       const button = buttonId ? document.getElementById(buttonId) : null;
       const ring = [...(button ? [button] : []), ...tabStops(sider)];
@@ -149,6 +151,8 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed: folded, o
     } else {
       // Normal navigation
       navigate(key);
+      // The narrow menu closes: the focus goes back to its button rather than to the page's end.
+      if (narrow) onClose?.();
     }
   };
 

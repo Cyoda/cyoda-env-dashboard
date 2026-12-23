@@ -329,6 +329,33 @@ describe('LeftSideMenu', () => {
         expect(onClose).toHaveBeenCalledTimes(2);
       });
 
+      it('leaves Tab and Escape to a dialog opened from it', async () => {
+        const onClose = vi.fn();
+        render(
+          <MemoryRouter>
+            <button type="button" id="menu-button">Menu</button>
+            <LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} narrow open onClose={onClose} buttonId="menu-button" />
+            <div role="dialog" aria-label="Other">
+              <button type="button">First</button>
+              <button type="button">Second</button>
+            </div>
+          </MemoryRouter>,
+        );
+        screen.getByRole('button', { name: 'First' }).focus();
+        await userEvent.tab();
+        expect(screen.getByRole('button', { name: 'Second' })).toHaveFocus();
+        await userEvent.keyboard('{Escape}');
+        expect(onClose).not.toHaveBeenCalled();
+      });
+
+      it('closes after going to another screen, so that the focus goes back to its button', async () => {
+        const onClose = vi.fn();
+        renderOpen(onClose);
+        await userEvent.click(screen.getByRole('menuitem', { name: /Instances/ }));
+        expect(navigateMock).toHaveBeenCalledWith('/instances');
+        expect(onClose).toHaveBeenCalledTimes(1);
+      });
+
       it('lets an Escape it took reach no one else', async () => {
         const after = vi.fn();
         const listen = (event: KeyboardEvent) => after(event.defaultPrevented);
