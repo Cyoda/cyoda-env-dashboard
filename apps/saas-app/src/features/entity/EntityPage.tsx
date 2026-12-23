@@ -309,11 +309,22 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
 
   const count = tree ? found.here.length : jsonHits;
   const step = (direction: 1 | -1) => {
-    if (count === 0) return;
-    const next = hit < 0 || hit >= count ? (direction > 0 ? 0 : count - 1) : (hit + direction + count) % count;
+    // Enter right after typing comes before the deferred search: search the text as it is now.
+    const typed = query.trim();
+    const late = tree && typed !== q && data !== undefined;
+    const matches = late ? findInEntity(typed, { data, model, root, open: NONE, showUnset }).here : found.here;
+    if (late) {
+      // What the search effect would do once the deferred text arrives.
+      searched.current = typed;
+      if (matches.length > 0) setOpen((was) => withAll(was, parentsOf(matches)));
+    }
+    const total = tree ? matches.length : count;
+    const from = late ? -1 : hit;
+    if (total === 0) return;
+    const next = from < 0 || from >= total ? (direction > 0 ? 0 : total - 1) : (from + direction + total) % total;
     setHit(next);
     if (tree) {
-      const id = found.here[next];
+      const id = matches[next];
       setOpen((now) => withAll(now, ancestorIds(id)));
       onSelect(id, 'keyboard');
     }
