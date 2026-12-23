@@ -50,6 +50,22 @@
   }
 }
 
+// Narrow screens: the menu is out of the way; the page keeps almost the whole width.
+@media (max-width: 767.98px) {
+  .saas-app-layout .saas-app-content {
+    padding: 8px;
+
+    .content-wrapper {
+      padding: 12px;
+    }
+  }
+
+  // Tabs a little closer, so that a page's tabs fit before antd folds them into a "more" button.
+  .ant-tabs .ant-tabs-nav .ant-tabs-tab + .ant-tabs-tab {
+    margin-left: 16px;
+  }
+}
+
 // Light theme specific styles
 [data-theme="light"] {
   .saas-app-layout {

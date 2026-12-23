@@ -255,4 +255,33 @@ describe('LeftSideMenu', () => {
       expect(localStorage.getItem('saas-app-theme')).toBe('light');
     });
   });
+
+  describe('On a narrow screen', () => {
+    it('is not there while closed', () => {
+      const { container } = renderWithRouter(
+        <LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} narrow open={false} onClose={vi.fn()} />,
+      );
+      expect(container.querySelector('.ant-layout-sider')).not.toBeVisible();
+      expect(screen.queryByRole('menuitem', { name: /Instances/ })).toBeNull();
+    });
+
+    it('opens over the page with full names and no fold button; Escape and the backdrop close it', async () => {
+      const onClose = vi.fn();
+      const { container } = renderWithRouter(
+        <LeftSideMenu collapsed={true} onCollapse={mockOnCollapse} narrow open onClose={onClose} />,
+      );
+      const sider = container.querySelector('.ant-layout-sider') as HTMLElement;
+      expect(sider).toBeVisible();
+      expect(sider).toHaveStyle({ width: '250px' });
+      expect(container.querySelector('.sidebar-collapse-trigger')).toBeNull();
+      expect(screen.getByText('Instances')).toBeVisible();
+      // The menu has the focus, so that the keyboard goes on from there.
+      await waitFor(() => expect(sider).toContainElement(document.activeElement as HTMLElement));
+
+      await userEvent.keyboard('{Escape}');
+      expect(onClose).toHaveBeenCalledTimes(1);
+      await userEvent.click(container.querySelector('.saas-left-side-menu__backdrop') as HTMLElement);
+      expect(onClose).toHaveBeenCalledTimes(2);
+    });
+  });
 });

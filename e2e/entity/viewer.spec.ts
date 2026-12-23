@@ -339,7 +339,15 @@ for (const mode of ['light', 'dark'] as const) {
   });
 }
 
-test('at 1100 px the data keeps 480 px beside the list and the side panel; at 390 px nothing scrolls sideways', async ({ page, cyoda, model }) => {
+/** Nothing scrolls sideways: neither the app's content area, which scrolls, nor the viewer itself. */
+async function expectNoSideways(page: Page): Promise<void> {
+  for (const box of ['.saas-app-content', '.entity-page']) {
+    const sideways = () => page.locator(box).evaluate((el) => el.scrollWidth - el.clientWidth);
+    await expect.poll(sideways, box).toBeLessThanOrEqual(0);
+  }
+}
+
+test('at 1100 px the data keeps 480 px beside the list and the side panel, and nothing scrolls sideways', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
   await cyoda.updateEntity(id, withNote('second'));
   await page.setViewportSize({ width: 1100, height: 800 });
@@ -347,13 +355,53 @@ test('at 1100 px the data keeps 480 px beside the list and the side panel; at 39
   await page.locator('label').filter({ has: page.getByRole('radio', { name: 'List' }) }).click();
   await expect(versions(page)).toHaveAttribute('aria-orientation', 'vertical');
   await expect(panel(page).getByRole('heading', { name: 'Field', exact: true })).toBeVisible();
-  expect((await tree(page).boundingBox())!.width).toBeGreaterThanOrEqual(480);
-
-  await page.setViewportSize({ width: 390, height: 800 });
-  await expect(tree(page)).toBeVisible();
-  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  await expect.poll(sideways).toBeLessThanOrEqual(0);
-  // The types are then in the side panel only.
-  await expect(row(page, '$.note').getByTestId('types')).toBeHidden();
-  await expect(panel(page)).toContainText('STRING');
+  // The menu stays beside the page.
+  await expect(page.getByRole('button', { name: 'Menu', exact: true })).toHaveCount(0);
+  await expect(page.locator('.saas-left-side-menu')).toBeVisible();
+  expect((await page.locator('.entity-page__data').boundingBox())!.width).toBeGreaterThanOrEqual(480);
+  await expectNoSideways(page);
 });
+
+test('at 390 px nothing scrolls sideways, the types are in the side panel, and the menu opens by keyboard', async ({ page, cyoda, model }) => {
+  const id = await storeEntity(cyoda, model, DATA);
+  await cyoda.updateEntity(id, withNote('second'));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openEntity(page, model, id, `&field=${encodeURIComponent('$.note')}`);
+  await expectNoSideways(page);
+  await expect(row(page, '$.note').getByTestId('types')).toBeHidden();
+  await expect(page.locator('.entity-tree__head > :nth-child(3)')).toBeHidden();
+  await expect(panel(page)).toContainText('STRING');
+
+  // The menu is out of the way until its button opens it.
+  const menuButton = page.getByRole('button', { name: 'Menu', exact: true });
+  const menu = page.locator('#app-menu');
+  await expect(menu).toBeHidden();
+  await tabTo(page, menuButton);
+  await page.keyboard.press('Enter');
+  await expect(menuButton).toHaveAttribute('aria-expanded', 'true');
+  await expect(menu.getByRole('menuitem', { name: /Instances/ })).toBeVisible();
+  await expect.poll(() => menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(menuButton).toBeFocused();
+});
+
+for (const mode of ['light', 'dark'] as const) {
+  test(`axe finds nothing at 390 px in the ${mode} theme, with the menu shut and open`, async ({ page, cyoda, model }) => {
+    const id = await storeEntity(cyoda, model, DATA, [DATA, OTHER_SAMPLE]);
+    await cyoda.updateEntity(id, withNote('second'));
+    await openEntity(page, model, id, `&field=${encodeURIComponent('$.note')}`);
+    // The theme switch is in the menu, which is beside the page at this width.
+    await useTheme(page, mode);
+    await page.setViewportSize({ width: 390, height: 800 });
+    // The app's colours change over 300 ms after the switch: axe must see where they end.
+    await page.waitForTimeout(600);
+    await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
+    await expect(versions(page).getByRole('option', { name: /^Version 1,/ })).toHaveAccessibleName(/, changed this field$/);
+    expect(await axeFindings(page), 'menu shut').toEqual([]);
+
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await expect(page.locator('#app-menu').getByRole('menuitem', { name: /Instances/ })).toBeVisible();
+    expect(await axeFindings(page), 'menu open').toEqual([]);
+  });
+}

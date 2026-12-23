@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Layout, Menu, Modal, Button, Tooltip, Switch, message } from 'antd';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -25,9 +25,22 @@ type MenuItem = Required<MenuProps>['items'][number];
 interface LeftSideMenuProps {
   collapsed: boolean;
   onCollapse: (collapsed: boolean) => void;
+  id?: string;
+  /** Below 768 px: the menu is shown only while open, over the page, and Escape or a click beside it closes it. */
+  narrow?: boolean;
+  open?: boolean;
+  onClose?: () => void;
 }
 
-export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed, onCollapse }) => {
+export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed: folded, onCollapse, id, narrow = false, open = false, onClose }) => {
+  // Folding is for wide screens: on a narrow one the open menu shows its names.
+  const collapsed = !narrow && folded;
+  const shown = !narrow || open;
+  const siderRef = useRef<HTMLDivElement>(null);
+  // Opened on a narrow screen, the menu takes the focus, so that the keyboard goes on in it.
+  useEffect(() => {
+    if (narrow && open) siderRef.current?.querySelector<HTMLElement>('[role="menu"]')?.focus();
+  }, [narrow, open]);
   const navigate = useNavigate();
   const location = useLocation();
   const [versionModalVisible, setVersionModalVisible] = useState(false);
@@ -217,7 +230,13 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed, onCollaps
 
   return (
     <>
+      {narrow && open && (
+        <div className="saas-left-side-menu__backdrop" aria-hidden="true" onClick={onClose} />
+      )}
       <Sider
+        ref={siderRef}
+        id={id}
+        hidden={!shown}
         collapsible
         collapsed={collapsed}
         onCollapse={onCollapse}
@@ -233,6 +252,13 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed, onCollaps
           left: 0,
           top: 64, // Below header
           bottom: 0,
+          ...(narrow ? { zIndex: 1001, maxWidth: '85vw', boxShadow: 'var(--refine-shadow-xl)' } : {}),
+        }}
+        onKeyDown={(event) => {
+          if (narrow && event.key === 'Escape') {
+            event.stopPropagation();
+            onClose?.();
+          }
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }} onMouseUp={handleMouseUp}>
@@ -252,6 +278,7 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed, onCollaps
               border: 'none',
             }}
           />
+          {!narrow && (
           <div className="sidebar-collapse-trigger">
             <Button
               type="text"
@@ -266,6 +293,7 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed, onCollaps
               }}
             />
           </div>
+          )}
         </div>
       </Sider>
 

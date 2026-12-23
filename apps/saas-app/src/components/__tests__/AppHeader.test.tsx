@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('../AppLogo', () => ({
@@ -55,5 +56,24 @@ describe('AppHeader', () => {
     );
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(xhrOpen).not.toHaveBeenCalled();
+  });
+
+  it('has no menu button unless given one', () => {
+    render(<MemoryRouter><AppHeader /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
+  });
+
+  it('shows a named menu button that says whether the menu is open', async () => {
+    const onToggle = vi.fn();
+    const { rerender } = render(
+      <MemoryRouter><AppHeader menu={{ open: false, controls: 'm', onToggle }} /></MemoryRouter>,
+    );
+    const button = screen.getByRole('button', { name: 'Menu' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveAttribute('aria-controls', 'm');
+    await userEvent.click(button);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    rerender(<MemoryRouter><AppHeader menu={{ open: true, controls: 'm', onToggle }} /></MemoryRouter>);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
   });
 });

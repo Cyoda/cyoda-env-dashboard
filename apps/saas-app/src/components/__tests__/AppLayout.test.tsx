@@ -6,13 +6,32 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 vi.mock('../../stores/appStore', () => ({
   useAppStore: (selector: (s: any) => unknown) => selector({ isToggledMenu: false, toggleMenu: () => {} }),
 }));
-vi.mock('../AppHeader', () => ({ AppHeader: () => <div>header</div> }));
-vi.mock('../LeftSideMenu', () => ({ LeftSideMenu: () => <div>menu</div> }));
+vi.mock('../AppHeader', () => ({
+  AppHeader: (p: { menu?: { open: boolean; onToggle(): void } }) => (
+    <div>
+      header
+      {p.menu && (
+        <button type="button" aria-expanded={p.menu.open} onClick={p.menu.onToggle}>
+          Menu
+        </button>
+      )}
+    </div>
+  ),
+}));
+vi.mock('../LeftSideMenu', () => ({
+  LeftSideMenu: (p: { narrow?: boolean; open?: boolean; collapsed: boolean; onClose?(): void }) => (
+    <div data-testid="menu" data-narrow={String(!!p.narrow)} data-open={String(!!p.open)} data-collapsed={String(p.collapsed)}>
+      menu
+      {p.onClose && <button type="button" onClick={p.onClose}>Close menu</button>}
+    </div>
+  ),
+}));
 
 const useSessionMock = vi.hoisted(() => vi.fn());
 vi.mock('../../auth/useSession', () => ({ useSession: useSessionMock }));
 
 import { AppLayout } from '../AppLayout';
+import { fakeWidth } from './narrowScreen';
 
 const child = vi.fn(() => <div>protected child</div>);
 const Child = () => child();
@@ -92,5 +111,39 @@ describe('AppLayout guard', () => {
     renderApp();
     expect(screen.getByText('protected child')).toBeInTheDocument();
     expect(screen.getByText('header')).toBeInTheDocument();
+  });
+});
+
+describe('AppLayout on narrow screens', () => {
+  const content = () => screen.getByText('protected child').closest('.ant-layout') as HTMLElement;
+
+  it('keeps the menu beside the page from 768 px on, without a menu button', () => {
+    const restore = fakeWidth(1100);
+    state({ session: { ...base, person } });
+    renderApp();
+    expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
+    expect(screen.getByTestId('menu')).toHaveAttribute('data-narrow', 'false');
+    expect(content()).toHaveStyle({ marginLeft: '250px' });
+    restore();
+  });
+
+  it('below 768 px gives the page the whole width; the menu button opens and closes the menu', async () => {
+    const restore = fakeWidth(390);
+    state({ session: { ...base, person } });
+    renderApp();
+    const menu = screen.getByTestId('menu');
+    expect(menu).toHaveAttribute('data-narrow', 'true');
+    expect(menu).toHaveAttribute('data-open', 'false');
+    // Folding is for wide screens: the narrow menu shows its names.
+    expect(menu).toHaveAttribute('data-collapsed', 'false');
+    expect(content()).toHaveStyle({ marginLeft: '0px' });
+
+    const button = screen.getByRole('button', { name: 'Menu' });
+    await userEvent.click(button);
+    expect(menu).toHaveAttribute('data-open', 'true');
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'Close menu' }));
+    expect(menu).toHaveAttribute('data-open', 'false');
+    restore();
   });
 });

@@ -1,17 +1,38 @@
 import React from 'react';
-import { Layout } from 'antd';
+import { Button, Layout } from 'antd';
+import { MenuOutlined } from '@ant-design/icons';
 import { AppLogo } from './AppLogo';
 import { useSession } from '../auth/useSession';
 import './AppHeader.scss';
 
 const { Header } = Layout;
 
-export const AppHeader: React.FC = () => {
+export interface AppHeaderProps {
+  /** On a narrow screen: the button that opens the menu, and the id of the menu it opens. */
+  menu?: { open: boolean; controls: string; onToggle(): void };
+}
+
+/** The id of the menu button, so that the focus can come back to it. */
+export const MENU_BUTTON_ID = 'app-menu-button';
+
+export const AppHeader: React.FC<AppHeaderProps> = ({ menu }) => {
   const { session } = useSession();
 
   return (
     <Header className="saas-app-header">
       <div className="header-content">
+        {menu && (
+          <Button
+            id={MENU_BUTTON_ID}
+            type="text"
+            className="menu-button"
+            icon={<MenuOutlined />}
+            aria-label="Menu"
+            aria-expanded={menu.open}
+            aria-controls={menu.controls}
+            onClick={menu.onToggle}
+          />
+        )}
         <div className="logo-section">
           <AppLogo size="m" />
         </div>
