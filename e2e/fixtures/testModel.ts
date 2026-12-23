@@ -103,8 +103,11 @@ export class Cyoda {
     return (await accepted(this.api.get(`entity/${id}`))).text();
   }
 
-  async updateEntity(id: string, data: object): Promise<void> {
-    await accepted(this.api.put(`entity/JSON/${id}`, { data }));
+  /** `data` as text keeps every digit, as in createEntity. */
+  async updateEntity(id: string, data: object | string): Promise<void> {
+    const body = typeof data === 'string' ? data : JSON.stringify(data);
+    const headers = { 'Content-Type': 'application/json' };
+    await accepted(this.api.put(`entity/JSON/${id}`, { data: body, headers }));
   }
 
   async deleteEntity(id: string): Promise<void> {
