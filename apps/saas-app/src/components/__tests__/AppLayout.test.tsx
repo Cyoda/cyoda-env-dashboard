@@ -7,6 +7,7 @@ vi.mock('../../stores/appStore', () => ({
   useAppStore: (selector: (s: any) => unknown) => selector({ isToggledMenu: false, toggleMenu: () => {} }),
 }));
 vi.mock('../AppHeader', () => ({
+  MENU_BUTTON_ID: 'app-menu-button',
   AppHeader: (p: { menu?: { open: boolean; onToggle(): void } }) => (
     <div>
       header
@@ -142,8 +143,11 @@ describe('AppLayout on narrow screens', () => {
     await userEvent.click(button);
     expect(menu).toHaveAttribute('data-open', 'true');
     expect(button).toHaveAttribute('aria-expanded', 'true');
+    // While the menu is open, the page under it cannot be reached.
+    expect(content()).toHaveAttribute('inert');
     await userEvent.click(screen.getByRole('button', { name: 'Close menu' }));
     expect(menu).toHaveAttribute('data-open', 'false');
+    expect(content()).not.toHaveAttribute('inert');
     restore();
   });
 });

@@ -381,9 +381,28 @@ test('at 390 px nothing scrolls sideways, the types are in the side panel, and t
   await expect(menuButton).toHaveAttribute('aria-expanded', 'true');
   await expect(menu.getByRole('menuitem', { name: /Instances/ })).toBeVisible();
   await expect.poll(() => menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  // A modal: the page under it is out of reach, and Tab stays with the menu and its button.
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveAttribute('aria-modal', 'true');
+  await expect(page.locator('.saas-app-content').locator('..')).toHaveAttribute('inert', '');
+  const inMenu = () =>
+    page.evaluate(() => {
+      const at = document.activeElement;
+      return at?.id === 'app-menu-button' || !!document.getElementById('app-menu')?.contains(at);
+    });
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Tab');
+    expect(await inMenu(), `after Tab ${i + 1}`).toBe(true);
+  }
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('Shift+Tab');
+    expect(await inMenu(), `after Shift+Tab ${i + 1}`).toBe(true);
+  }
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(menuButton).toBeFocused();
+  await expect(page.locator('.saas-app-content').locator('..')).not.toHaveAttribute('inert');
+  // The Escape that closed the menu did not also let go of the selected field.
+  await expect(row(page, '$.note')).toHaveAttribute('aria-selected', 'true');
 });
 
 for (const mode of ['light', 'dark'] as const) {

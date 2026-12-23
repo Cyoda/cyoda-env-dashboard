@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Layout, Spin } from 'antd';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AppHeader, MENU_BUTTON_ID } from './AppHeader';
@@ -23,6 +23,15 @@ export const AppLayout: React.FC = () => {
   const narrow = useNarrow();
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [narrow, location.pathname, location.search]);
+  // The page under the open menu cannot be reached, by Tab or by a screen reader.
+  const contentRef = useRef<HTMLDivElement>(null);
+  const modal = narrow && menuOpen;
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    if (modal) content.setAttribute('inert', '');
+    else content.removeAttribute('inert');
+  });
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
     document.getElementById(MENU_BUTTON_ID)?.focus();
@@ -70,8 +79,10 @@ export const AppLayout: React.FC = () => {
           narrow={narrow}
           open={menuOpen}
           onClose={closeMenu}
+          buttonId={MENU_BUTTON_ID}
         />
         <Layout
+          ref={contentRef}
           style={{
             marginLeft: narrow ? 0 : isToggledMenu ? 80 : 250,
             marginTop: 56,

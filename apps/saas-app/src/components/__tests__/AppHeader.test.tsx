@@ -73,7 +73,12 @@ describe('AppHeader', () => {
     expect(button).toHaveAttribute('aria-controls', 'm');
     await userEvent.click(button);
     expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('sandbox').closest('[inert]')).toBeNull();
     rerender(<MemoryRouter><AppHeader menu={{ open: true, controls: 'm', onToggle }} /></MemoryRouter>);
     expect(button).toHaveAttribute('aria-expanded', 'true');
+    // Only the button stays reachable while the menu is open.
+    expect(screen.getByText('sandbox').closest('[inert]')).not.toBeNull();
+    expect(screen.getByText('logo').closest('[inert]')).not.toBeNull();
+    expect(button.closest('[inert]')).toBeNull();
   });
 });
