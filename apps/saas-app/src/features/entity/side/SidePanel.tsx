@@ -33,6 +33,8 @@ export interface SidePanelProps {
   editor?: TreeEditor;
   /** After one of them. */
   onEdited?(row: Row): void;
+  /** Said under the actions, e.g. why there are none while the JSON editor is shown. */
+  note?: string;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -149,7 +151,7 @@ function Siblings({ row, at, data, onSelect }: { row: Row; at: number; data: Jso
 
 /** The whole entity, or the selected field with its history. Can be hidden. */
 export function SidePanel(props: SidePanelProps) {
-  const { row, data, model, versions, history, otherVersion, onSelect, onOpenVersion, onCopy, onOpenAlone, shown, onShown, editor, onEdited } =
+  const { row, data, model, versions, history, otherVersion, onSelect, onOpenVersion, onCopy, onOpenAlone, shown, onShown, editor, onEdited, note } =
     props;
   const { token } = theme.useToken();
   const values = useValueColours();
@@ -288,6 +290,7 @@ export function SidePanel(props: SidePanelProps) {
             Whole entity
           </Button>
         </div>
+        {note && <p className="entity-side__sub">{note}</p>}
         {model !== undefined && <Types row={row} model={model} />}
         {editor && onlyNull(row) && <p className="entity-side__sub">A first value here needs a change of the model.</p>}
         {hasHistory && (

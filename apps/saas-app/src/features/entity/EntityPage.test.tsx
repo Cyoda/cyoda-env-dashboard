@@ -54,12 +54,13 @@ const envelope = (tx: string, text: string, state = 'SENT') => ({
 const notFound = { response: { status: 404 } };
 
 let client: QueryClient;
-const seen: { location?: Location; back?: () => void; forward?: () => void } = {};
+const seen: { location?: Location; back?: () => void; forward?: () => void; go?: (url: string) => void } = {};
 function Spy() {
   seen.location = useLocation();
   const navigate = useNavigate();
   seen.back = () => navigate(-1);
   seen.forward = () => navigate(1);
+  seen.go = (url) => navigate(url, { replace: true });
   return null;
 }
 const field = () => new URLSearchParams(seen.location!.search).get('field');
@@ -1389,10 +1390,10 @@ describe('EntityPage editing as JSON', () => {
   it('reports invalid text with its line, keeps the text, and holds Tree and Review off', async () => {
     const user = await editAsJson();
     setText('{"amount": 1,\n"note": "x"\n"secret": "y"}');
-    const alert = await screen.findByRole('alert');
-    await waitFor(() => expect(alert).toHaveTextContent(/^Line 3: Unexpected/));
-    expect(alert).toHaveTextContent('Check for a missing comma, quote or bracket just before it.');
-    expect(treeRadio()).toBeDisabled();
+    const message = await screen.findByText(/^Line 3: Unexpected/);
+    expect(message).toHaveTextContent('Check for a missing comma, quote or bracket just before it.');
+    expect(treeRadio()).toHaveAttribute('aria-disabled', 'true');
+    expect(treeRadio()).toHaveAccessibleDescription('Fix the JSON first (line 3).');
     expect(reviewButton()).toHaveAttribute('aria-disabled', 'true');
     expect(reviewButton()).toHaveAccessibleDescription('Fix the JSON first (line 3).');
     await user.click(reviewButton());
@@ -1404,13 +1405,13 @@ describe('EntityPage editing as JSON', () => {
   it('reports a name used twice at the line of the second', async () => {
     await editAsJson();
     setText('{"a": 1,\n"a": 2}');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Line 2: a is there twice in this object');
+    expect(await screen.findByText('Line 2: a is there twice in this object')).toBeInTheDocument();
   });
 
   it('reports a top level that is not an object', async () => {
     await editAsJson();
     setText('[1, 2]');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Line 1: An entity is a JSON object.');
+    expect(await screen.findByText('Line 1: An entity is a JSON object.')).toBeInTheDocument();
   });
 
   it('shows an element added as JSON in the tree as added, with every digit kept', async () => {
@@ -1421,8 +1422,8 @@ describe('EntityPage editing as JSON', () => {
     );
     expect(next).not.toBe(textOf());
     setText(next);
-    await waitFor(() => expect(treeRadio()).not.toBeDisabled());
-    expect(screen.getByRole('alert')).toBeEmptyDOMElement();
+    await waitFor(() => expect(treeRadio()).not.toHaveAttribute('aria-disabled'));
+    expect(screen.queryByText(/^Line \d+:/)).toBeNull();
     await user.click(treeRadio().closest('label')!);
     await loaded();
     await user.click(within(item('$.legs')!).getByTestId('name'));
@@ -1436,7 +1437,7 @@ describe('EntityPage editing as JSON', () => {
   it('keeps the text while the views switch, and takes it over on Review changes', async () => {
     const user = await editAsJson();
     setText('{"amount": 7, "note": "via JFK"}');
-    await waitFor(() => expect(treeRadio()).not.toBeDisabled());
+    await waitFor(() => expect(treeRadio()).not.toHaveAttribute('aria-disabled'));
     await user.click(screen.getByRole('button', { name: 'Review changes' }));
     expect(document.querySelector('.entity-page')).toHaveAttribute('data-reviewing', 'true');
     await user.click(treeRadio().closest('label')!);
@@ -1461,9 +1462,64 @@ describe('EntityPage editing as JSON', () => {
     const input = await screen.findByRole('textbox', { name: 'Value of $.amount' });
     await user.clear(input);
     await user.type(input, 'abc');
-    expect(jsonRadio()).toBeDisabled();
-    expect(screen.getByTitle('Fix 1 value first')).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'JSON' }).closest('label')).toHaveClass('ant-segmented-item-disabled');
+    expect(jsonRadio()).toHaveAttribute('aria-disabled', 'true');
+    expect(jsonRadio()).toHaveAccessibleDescription('Fix 1 value first');
+    await user.click(jsonRadio().closest('label')!);
+    expect(screen.queryByRole('textbox', { name: 'JSON of the entity' })).toBeNull();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Value of $.amount' })).toHaveFocus());
     expect(screen.getByRole('textbox', { name: 'Value of $.amount' })).toHaveValue('abc');
+  });
+
+  it('keeps the message quiet while typing, announces a failed attempt, and links it to the editor', async () => {
+    const user = await editAsJson();
+    setText('{"a": 1,\n"a": 2}');
+    const message = await screen.findByText('Line 2: a is there twice in this object');
+    expect(screen.getByRole('alert')).toHaveTextContent('');
+    expect(jsonBox()).toHaveAttribute('aria-invalid', 'true');
+    expect(jsonBox().getAttribute('aria-describedby')).toBe(message.closest('[id]')!.id);
+    await user.click(treeRadio().closest('label')!);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Line 2: a is there twice in this object'));
+    expect(jsonBox()).toHaveFocus();
+  });
+
+  it('moves the focus to the error when Review changes is pressed with invalid text', async () => {
+    const user = await editAsJson();
+    setText('[1');
+    await screen.findByText(/^Line 1:/);
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^Line 1:/));
+    expect(jsonBox()).toHaveFocus();
+  });
+
+  it('gives the side panel no edit actions while the JSON editor is shown', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
+    await user.click(editButton());
+    await screen.findByRole('button', { name: 'Cancel' });
+    await user.click(within(item('$.note')!).getByTestId('name'));
+    const panel = screen.getByRole('complementary', { name: 'Selected field' });
+    expect(within(panel).getByRole('button', { name: 'Set to null' })).toBeInTheDocument();
+    await user.click(jsonRadio().closest('label')!);
+    await screen.findByRole('textbox', { name: 'JSON of the entity' });
+    expect(within(panel).queryByRole('button', { name: 'Set to null' })).toBeNull();
+    expect(panel).toHaveTextContent('Edit this in the JSON, or go back to the tree.');
+  });
+
+  it('never overwrites tree edits from the Back path: invalid text asks before it is dropped', async () => {
+    const user = await editAsJson();
+    setText('{"amount": ');
+    await screen.findByText(/^Line 1:/);
+    act(() => seen.go!(BASE));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Discard your changes?');
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    await screen.findByRole('textbox', { name: 'JSON of the entity' });
+    expect(textOf()).toBe('{"amount": ');
+    act(() => seen.go!(BASE));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    await loaded();
+    expect(screen.getByRole('textbox', { name: 'Value of $.amount' })).toHaveValue('12345678901234567890');
   });
 });

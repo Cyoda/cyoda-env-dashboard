@@ -48,6 +48,7 @@ export function EditActions({ editing, editOff, problems, changes, reviewOff, on
         off={off}
         reason={reviewOff ?? (nothing ? 'Nothing is changed yet.' : undefined)}
         onClick={onReview}
+        onRefuse={reviewOff !== undefined ? onReview : undefined}
       />
     </>
   );

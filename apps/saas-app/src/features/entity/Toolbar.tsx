@@ -1,4 +1,4 @@
-import type { KeyboardEvent, RefObject } from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { Button, Input, Segmented, type InputRef } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons';
 import type { Path } from './lib/path';
@@ -39,6 +39,22 @@ export interface ToolbarProps {
 export function Toolbar(props: ToolbarProps) {
   const { searchRef, query, onQuery, onStep, view, onView, showUnset, unsetOff, unsetReason } = props;
   const tree = view === 'tree';
+  const group = useRef<HTMLSpanElement>(null);
+  const reasonId = useId();
+  const refused = props.viewOff?.tree ?? props.viewOff?.json;
+  // The refused view stays operable: it says aria-disabled and carries the reason, and pressing it explains.
+  useEffect(() => {
+    group.current?.querySelectorAll<HTMLInputElement>('input[type="radio"]').forEach((radio, i) => {
+      const reason = props.viewOff?.[i === 0 ? 'tree' : 'json'];
+      if (reason !== undefined) {
+        radio.setAttribute('aria-disabled', 'true');
+        radio.setAttribute('aria-describedby', `${reasonId}-${i}`);
+      } else {
+        radio.removeAttribute('aria-disabled');
+        radio.removeAttribute('aria-describedby');
+      }
+    });
+  }, [props.viewOff, reasonId, view]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
@@ -79,17 +95,27 @@ export function Toolbar(props: ToolbarProps) {
           <Button onClick={props.onCollapseAll}>Collapse all</Button>
         </>
       )}
-      <span className="entity-page__end">
+      <span className="entity-page__end" ref={group}>
         <Button onClick={props.onCopyJson}>Copy JSON</Button>
         <Segmented
           aria-label="View"
           value={view}
           onChange={(value) => onView(value as 'tree' | 'json')}
           options={[
-            { label: 'Tree', value: 'tree', disabled: props.viewOff?.tree !== undefined, title: props.viewOff?.tree },
-            { label: 'JSON', value: 'json', disabled: props.viewOff?.json !== undefined, title: props.viewOff?.json },
+            { label: 'Tree', value: 'tree' },
+            { label: 'JSON', value: 'json' },
           ]}
         />
+        {refused !== undefined && (
+          <>
+            <span id={`${reasonId}-0`} hidden>
+              {props.viewOff?.tree}
+            </span>
+            <span id={`${reasonId}-1`} hidden>
+              {props.viewOff?.json}
+            </span>
+          </>
+        )}
       </span>
     </div>
   );

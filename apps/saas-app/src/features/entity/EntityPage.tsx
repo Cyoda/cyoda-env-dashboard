@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { App, Button, theme, Typography, type InputRef } from 'antd';
 import { Link } from 'react-router-dom';
 import { keepsNumbers } from '../../api/exactJson';
@@ -234,25 +234,63 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     [typedJson, readTyped, draft.loaded],
   );
   const reviewOff = jsonProblem ? `Fix the JSON first (line ${jsonProblem.line}).` : undefined;
-  const onJsonChange = useCallback((text: string) => setTypedJson(text === draftText ? undefined : text), [draftText]);
+  const onJsonChange = useCallback(
+    (text: string) => {
+      setAnnounced('');
+      setTypedJson(text === draftText ? undefined : text);
+    },
+    [draftText],
+  );
   // The typed text goes to the draft. Without a value it stays, and the cursor goes to the problem.
+  // Said to screen readers only when an attempt fails: typing stays quiet.
+  const [announced, setAnnounced] = useState('');
+  const failWith = (problem: { line: number; message: string }) => {
+    setJumpTo({ line: problem.line, at: Date.now() });
+    setAnnounced(`Line ${problem.line}: ${problem.message}`);
+  };
+  const jsonMessageId = useId();
   const takeJson = (): boolean => {
     if (typedJson === undefined) return true;
     const read = readJson(typedJson);
     if (!('value' in read)) {
-      setJumpTo({ line: read.line, at: Date.now() });
+      failWith(read);
       return false;
     }
     draft.replace(read.value);
     setTypedJson(undefined);
     return true;
   };
-  // The address can lead back to the tree (Back) without the button: valid text is taken over then.
+  // The address can lead back to the tree (Back) without the button. Valid text is taken over then.
+  // Invalid text is dropped only after the user confirms; otherwise the JSON view comes back.
   const takeJsonAgain = useRef(takeJson);
   takeJsonAgain.current = takeJson;
+  const asking = useRef(false);
+  const backToJson = useRef<() => void>();
+  backToJson.current = () => setView({ view: 'json' }, 'replace');
+  const dropTyped = useRef<() => void>();
+  dropTyped.current = () => setTypedJson(undefined);
   useEffect(() => {
-    if (editing && tree && typedJson !== undefined) takeJsonAgain.current();
-  }, [editing, tree, typedJson]);
+    if (!editing || !tree || typedJson === undefined || asking.current) return;
+    if ('value' in readJson(typedJson)) {
+      takeJsonAgain.current();
+      return;
+    }
+    asking.current = true;
+    modal.confirm({
+      title: 'Discard your changes?',
+      content: 'Nothing has been saved yet. The JSON text has an error.',
+      okText: 'Discard',
+      cancelText: 'Keep editing',
+      onOk: () => {
+        asking.current = false;
+        dropTyped.current?.();
+      },
+      onCancel: () => {
+        asking.current = false;
+        backToJson.current?.();
+      },
+    });
+  }, [editing, tree, typedJson, modal]);
   const searchOff = jsonEditing ? NO_SEARCH_IN_JSON : undefined;
   // Only matches and Only changes keep the rows that pass both, and open what is needed to show them.
   // While editing, the row being edited stays although its value stops matching: its input keeps the focus.
@@ -543,7 +581,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     if (typedJson !== undefined) {
       const read = readJson(typedJson);
       if (!('value' in read)) {
-        setJumpTo({ line: read.line, at: Date.now() });
+        failWith(read);
         return;
       }
       draft.replace(read.value);
@@ -606,17 +644,22 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
                 onChange={onJsonChange}
                 problems={jsonProblem ? [jsonProblem] : undefined}
                 goTo={jumpTo}
+                invalid={jsonProblem ? { describedBy: jsonMessageId } : undefined}
               />
             </div>
-            <div role="alert" className="entity-page__json-error">
+            <div id={jsonMessageId} className="entity-page__json-error">
               {jsonProblem && (
                 <>
                   <Typography.Text type="danger">{`Line ${jsonProblem.line}: ${jsonProblem.message}`}</Typography.Text>
-                  <Button size="small" type="link" onClick={() => setJumpTo({ line: jsonProblem.line, at: Date.now() })}>
+                  <Button size="small" type="link" onClick={() => failWith(jsonProblem)}>
                     {`Go to line ${jsonProblem.line}`}
                   </Button>
                 </>
               )}
+            </div>
+            {/* Only an attempt that failed is announced, not every keystroke. */}
+            <div role="alert" className="entity-page__sr">
+              {announced}
             </div>
           </div>
         ) : (
@@ -730,7 +773,10 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         onView={(next) => {
           if (editing && next !== view.view) {
             if (next === 'tree' && !takeJson()) return;
-            if (next === 'json' && draft.problems.size > 0) return;
+            if (next === 'json' && draft.problems.size > 0) {
+              review();
+              return;
+            }
           }
           setHit(-1);
           setView({ view: next }, 'replace');
@@ -796,7 +842,8 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
             onOpenAlone={onOpenAlone}
             shown={panelShown}
             onShown={setPanelShown}
-            editor={editing ? draft.tree : undefined}
+            editor={editing && tree ? draft.tree : undefined}
+            note={jsonEditing && selectedRow !== undefined ? 'Edit this in the JSON, or go back to the tree.' : undefined}
             onEdited={(row) => setFocusRequest({ id: row.id })}
           />
         )}
