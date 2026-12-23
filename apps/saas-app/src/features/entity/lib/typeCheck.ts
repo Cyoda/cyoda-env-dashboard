@@ -175,6 +175,7 @@ export function typeOf(value: Json, node: ModelNode): string | undefined {
     }
     case 'string': {
       const text = value as string;
+      // A temporal type comes before STRING: STRING takes every text, so a date in a field of both is shown as a date.
       const temporal = declared.find((t) => t in TEMPORAL && TEMPORAL[t].test(text));
       if (temporal) return temporal;
       return declared.includes('STRING') ? 'STRING' : undefined;

@@ -1,6 +1,6 @@
-import { jsonLanguage } from '@codemirror/lang-json';
-import { parseExact } from './exactJson';
-import type { Json } from '../features/entity/lib/json';
+// The parser alone: the editor's language support would bring the editor into the page that reads.
+import { parser } from '@lezer/json';
+import { parseExact, type Json } from './exactJson';
 
 export type JsonRead = { value: Json } | { line: number; message: string };
 
@@ -14,9 +14,12 @@ function lineOf(text: string, at: number): number {
   return line;
 }
 
-/** The first position at or after `from` that is not white space, or -1. */
+/** JSON's own white space: a no-break space or another is not, and is reported where it is. */
+const isJsonSpace = (c: string) => c === ' ' || c === '\t' || c === '\n' || c === '\r';
+
+/** The first position at or after `from` that is not JSON white space, or -1. */
 function nextToken(text: string, from: number): number {
-  for (let i = from; i < text.length; i++) if (!/\s/.test(text[i])) return i;
+  for (let i = from; i < text.length; i++) if (!isJsonSpace(text[i])) return i;
   return -1;
 }
 
@@ -26,7 +29,7 @@ function nextToken(text: string, from: number): number {
  * its line (from 1). The value keeps every digit of its numbers.
  */
 export function readJson(text: string): JsonRead {
-  const tree = jsonLanguage.parser.parse(text);
+  const tree = parser.parse(text);
 
   let errorAt: number | undefined;
   const repeated: { line: number; message: string }[] = [];

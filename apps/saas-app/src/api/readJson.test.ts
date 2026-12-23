@@ -55,6 +55,19 @@ describe('readJson', () => {
     expect(readJson('\n\nnull')).toEqual({ ...wanted, line: 3 });
   });
 
+  it('keeps a number as typed: 532.50 and 1E400', () => {
+    const value = (readJson('{"a": 532.50, "b": 1E400}') as { value: Record<string, unknown> }).value;
+    expect(String(value.a)).toBe('532.50');
+    expect(String(value.b)).toBe('1E400');
+  });
+
+  it('counts a space JSON does not allow, such as a no-break space, in its column', () => {
+    expect(readJson('{"a":\u00a01}')).toEqual({
+      line: 1,
+      message: 'Unexpected space here (column 6). Check for a missing comma, quote or bracket just before it.',
+    });
+  });
+
   it('reports syntax errors before a repeated name', () => {
     expect(readJson('{"a":1,"a":2,\n"b" 3}')).toMatchObject({ line: 2 });
   });
