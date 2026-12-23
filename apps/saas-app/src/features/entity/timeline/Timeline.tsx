@@ -18,8 +18,8 @@ export interface TimelineProps {
   marks?: ReadonlyMap<string, Mark>;
   /** The deletion, when the entity was deleted: the last entry, which cannot be opened. */
   deleted?: Version;
-  /** The changes or the audit could not be loaded. */
-  failed: boolean;
+  /** What could not be loaded: the versions themselves, or only their states and transitions. */
+  failed?: 'versions' | 'audit';
   onRetry(): void;
   onOpen(transactionId: string): void;
   /** The workflow events of the shown version; without it there is no button. */
@@ -298,7 +298,9 @@ export function Timeline(props: TimelineProps) {
       </div>
       {failed && (
         <div className="entity-timeline__failed" role="alert">
-          The versions could not be loaded.{' '}
+          {failed === 'audit'
+            ? 'The states and transitions of the versions could not be loaded.'
+            : 'The versions could not be loaded.'}{' '}
           <Button size="small" onClick={onRetry}>
             Try again
           </Button>

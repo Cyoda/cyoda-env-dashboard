@@ -42,7 +42,6 @@ function Harness(props: Partial<TimelineProps>) {
     <Timeline
       versions={THREE}
       shown="t3"
-      failed={false}
       onRetry={onRetry}
       onOpen={onOpen}
       layout={layout}
@@ -356,7 +355,7 @@ describe('Timeline steps', () => {
 
 describe('Timeline failures', () => {
   it('says the versions could not be loaded, offers to try again, and still shows what it has', async () => {
-    render(<Harness failed />);
+    render(<Harness failed="versions" />);
     expect(screen.getByRole('alert')).toHaveTextContent('The versions could not be loaded.');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalled();

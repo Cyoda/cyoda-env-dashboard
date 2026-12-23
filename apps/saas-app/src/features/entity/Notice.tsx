@@ -23,7 +23,7 @@ export function Notice({ missingVersion, missingField, earlier, deleted, onLates
     notes.push({
       key: 'deleted',
       type: 'warning',
-      text: `This entity was deleted on ${whenText(deleted.time)}${by}. It can be read, not changed.`,
+      text: `This entity was deleted on ${whenText(deleted.time)}${by}. You see its last version.`,
     });
   }
   if (missingVersion) {

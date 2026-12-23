@@ -10,6 +10,7 @@ import type { EntityChange } from '../../api/instances';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
 import { fakeCodeLayout } from '../../components/__tests__/codeLayout';
 import { formatJson, type Json } from './lib/json';
+import { whenText } from './timeline/format';
 import { fakeLayout } from './tree/testLayout';
 
 const gateway = { load: vi.fn(), loadChanges: vi.fn(), loadAuditEvents: vi.fn() };
@@ -173,7 +174,8 @@ describe('EntityPage', () => {
       change('', 'DELETE', '2026-12-03T09:15:00Z', 'bob'), change('b', 'UPDATE', T2), change('a', 'CREATE', T1),
     ]);
     renderPage();
-    expect(await screen.findByText(/This entity was deleted on .* by bob\./)).toBeInTheDocument();
+    const said = `This entity was deleted on ${whenText('2026-12-03T09:15:00Z')} by bob. You see its last version.`;
+    expect(await screen.findByText(said)).toBeInTheDocument();
     await loaded();
   });
 
@@ -451,11 +453,23 @@ describe('EntityPage tools', () => {
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('says plainly when the entity cannot be found', async () => {
-    gateway.load.mockRejectedValue(notFound);
+  it.each([404, 403])('says plainly when the entity cannot be found (%i), with the way back to Instances', async (status) => {
+    gateway.load.mockRejectedValue({ response: { status } });
     gateway.loadChanges.mockResolvedValue([]);
     renderPage();
     expect(await screen.findByText('There is no entity with this id, or you may not see it.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to Instances' })).toHaveAttribute(
+      'href',
+      '/instances?entityName=shipment&modelVersion=1',
+    );
+    expect(screen.queryByText('Loading…')).toBeNull();
+  });
+
+  it('leads back to the whole list of Instances when the model is not known', async () => {
+    gateway.load.mockRejectedValue(notFound);
+    gateway.loadChanges.mockResolvedValue([]);
+    renderPage('/instances/e1', { modelRef: undefined });
+    expect(await screen.findByRole('link', { name: 'Back to Instances' })).toHaveAttribute('href', '/instances');
   });
 
   it('has a header of its own only when not embedded', async () => {
@@ -665,6 +679,43 @@ describe('EntityPage timeline', () => {
     const gone = within(box).getAllByRole('option')[2];
     expect(gone).toHaveAccessibleName(/^Deleted, .*, bob$/);
     expect(gone).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('says when the states of the versions could not be loaded, still lists the versions, and tries again', async () => {
+    const user = userEvent.setup();
+    gateway.loadAuditEvents.mockRejectedValue(new Error('down'));
+    renderPage();
+    await loaded();
+    const said = 'The states and transitions of the versions could not be loaded.';
+    expect(await screen.findByText(said, { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText(/^The versions could not be loaded\./)).toBeNull();
+    const box = await versionsBox();
+    expect(within(box).getAllByRole('option')).toHaveLength(2);
+    gateway.loadAuditEvents.mockResolvedValue({ items: [], hasNext: false });
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText(said, { exact: false })).toBeNull());
+  });
+
+  it('keeps the mark of a version that failed to load "not compared yet", and tries again', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === 'a') {
+        if (fail) throw new Error('down');
+        return envelope('a', OLDER, 'NEW');
+      }
+      return envelope('b', LATEST);
+    });
+    renderPage(`${BASE}&field=${encodeURIComponent('$.customer.name')}`);
+    await loaded();
+    await versionsBox();
+    expect(await screen.findByText('Version 1 could not be loaded.', { exact: false })).toBeInTheDocument();
+    expect(version(/^Version 1,/)).toHaveAccessibleName(/, not compared yet$/);
+    expect(version(/^Version 2,/)).toHaveAccessibleName(/, not compared yet$/);
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(version(/^Version 1,/)).toHaveAccessibleName(/, did not change it$/));
+    expect(version(/^Version 2,/)).toHaveAccessibleName(/, changed this field$/);
   });
 
   it('says when the versions could not be loaded, still shows the data, and tries again', async () => {

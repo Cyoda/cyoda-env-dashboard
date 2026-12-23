@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { App, Button, theme, Typography, type InputRef } from 'antd';
+import { Link } from 'react-router-dom';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
 import { compare } from './lib/compare';
 import { formatJson, kindOf, type Json } from './lib/json';
@@ -42,6 +43,13 @@ function withAll(set: ReadonlySet<string>, more: Iterable<string>): ReadonlySet<
     out.add(id);
   }
   return out ?? set;
+}
+
+/** The list of Instances, of the entity's model when it is known. */
+function instancesLink(ref: ModelRef | undefined): string {
+  if (ref === undefined) return '/instances';
+  const params = new URLSearchParams({ entityName: ref.entityName, modelVersion: String(ref.modelVersion) });
+  return `/instances?${params.toString()}`;
 }
 
 function statusOf(error: unknown): number | undefined {
@@ -393,7 +401,10 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     body = (
       <div className="entity-page__wait">
         {status === 404 || status === 403 ? (
-          <Typography.Text>There is no entity with this id, or you may not see it.</Typography.Text>
+          <>
+            <Typography.Text>There is no entity with this id, or you may not see it.</Typography.Text>{' '}
+            <Link to={instancesLink(modelRef ?? entity.ref)}>Back to Instances</Link>
+          </>
         ) : (
           <>
             <Typography.Text>The entity could not be loaded.</Typography.Text>{' '}
@@ -448,7 +459,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         shown={shownTx}
         marks={marks}
         deleted={deleted}
-        failed={entity.versionsFailed || entity.auditFailed}
+        failed={entity.versionsFailed ? 'versions' : entity.auditFailed ? 'audit' : undefined}
         onRetry={entity.retryVersions}
         onOpen={onOpenVersion}
         layout={timelineLayout}
