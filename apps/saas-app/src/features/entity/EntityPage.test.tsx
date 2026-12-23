@@ -3,13 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation, useNavigate, type Location } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { parseExact } from '../../api/exactJson';
+import { redirectToLogin } from '../../api/redirect';
+import { ENTITY_DRAFT_KEY, SESSION_QUERY_KEY } from '../../auth/session';
 import type { EntityChange } from '../../api/instances';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
 import { fakeCodeLayout } from '../../components/__tests__/codeLayout';
+import { allowRouterRequests } from '../../components/__tests__/dataRouter';
 import { formatJson, type Json } from './lib/json';
 import { whenText } from './timeline/format';
 import { fakeLayout } from './tree/testLayout';
@@ -33,6 +36,7 @@ import { EntityPage } from './EntityPage';
 
 fakeLayout();
 fakeCodeLayout();
+allowRouterRequests();
 
 const SECRET = 'private-note-value';
 const LATEST = `{"amount":12345678901234567890,"customer":{"city":"Leeds","name":"Ada"},"legs":[{"from":"LHR","m":"x","to":"JFK"},{"from":"JFK","to":"SFO"}],"note":"via JFK","secret":"${SECRET}"}`;
@@ -59,36 +63,62 @@ const envelope = (tx: string, text: string, state = 'SENT') => ({
 const notFound = { response: { status: 404 } };
 
 let client: QueryClient;
-const seen: { location?: Location; back?: () => void; forward?: () => void; go?: (url: string) => void } = {};
+const seen: {
+  location?: Location;
+  back?: () => void;
+  forward?: () => void;
+  go?: (url: string) => void;
+  push?: (url: string) => void;
+} = {};
 function Spy() {
   seen.location = useLocation();
   const navigate = useNavigate();
-  seen.back = () => navigate(-1);
-  seen.forward = () => navigate(1);
-  seen.go = (url) => navigate(url, { replace: true });
+  seen.back = () => void navigate(-1);
+  seen.forward = () => void navigate(1);
+  seen.go = (url) => void navigate(url, { replace: true });
+  seen.push = (url) => void navigate(url);
   return null;
 }
 const field = () => new URLSearchParams(seen.location!.search).get('field');
 const href = () => `${seen.location!.pathname}${seen.location!.search}${seen.location!.hash}`;
 
-function renderPage(url = BASE, props: { modelRef?: ModelRef; embedded?: boolean } = { modelRef: REF }) {
+const PERSON = 'person-1';
+
+/** The page in a data router, as in the app, signed in as `person`. Every other address shows "somewhere else". */
+function renderPage(url = BASE, props: { modelRef?: ModelRef; embedded?: boolean } = { modelRef: REF }, person = PERSON) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(SESSION_QUERY_KEY, {
+    environmentName: 'test',
+    provider: { displayName: 'test' },
+    person: { id: person, displayName: 'Someone' },
+  });
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/instances/:instanceId',
+        element: (
+          <>
+            <EntityPage entityId="e1" modelRef={props.modelRef} embedded={props.embedded ?? true} />
+            <Spy />
+          </>
+        ),
+      },
+      {
+        path: '*',
+        element: (
+          <>
+            <p>somewhere else</p>
+            <Spy />
+          </>
+        ),
+      },
+    ],
+    { initialEntries: [url] },
+  );
   return render(
     <App>
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[url]}>
-          <Routes>
-            <Route
-              path="/instances/:instanceId"
-              element={
-                <>
-                  <EntityPage entityId="e1" modelRef={props.modelRef} embedded={props.embedded ?? true} />
-                  <Spy />
-                </>
-              }
-            />
-          </Routes>
-        </MemoryRouter>
+        <RouterProvider router={router} />
       </QueryClientProvider>
     </App>,
   );
@@ -102,6 +132,7 @@ const loaded = () => screen.findByRole('treeitem', { name: /amount/ });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionStorage.clear();
   browser.keeps = true;
   gateway.loadAuditEvents.mockResolvedValue({ items: [], hasNext: false });
   gateway.loadChanges.mockResolvedValue([change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
@@ -1660,6 +1691,212 @@ describe('EntityPage review', () => {
     await user.click(within(item('$.customer')!).getByTestId('name'));
     await user.keyboard('{ArrowRight}');
     await waitFor(() => expect(box('$.customer.city')).toHaveValue('York'));
+  });
+});
+
+describe('EntityPage leaving', () => {
+  const editButton = () => screen.getByRole('button', { name: 'Edit' });
+  const box = (id: string) => screen.getByRole('textbox', { name: `Value of ${id}` });
+  const stored = () => sessionStorage.getItem(ENTITY_DRAFT_KEY);
+  const BACK = 'Your changes from before signing in are back.';
+  const T3 = '2026-12-03T08:00:00Z';
+  const stale = { isAxiosError: true, response: { status: 412, data: { properties: { errorCode: 'ENTITY_MODIFIED' } } } };
+
+  /** True when the page asked the browser to ask before the tab is reloaded or closed. */
+  const asksOnUnload = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  async function edit(person = PERSON) {
+    const user = userEvent.setup();
+    const page = renderPage(BASE, { modelRef: REF }, person);
+    await loaded();
+    await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
+    await user.click(editButton());
+    await screen.findByRole('button', { name: 'Cancel' });
+    return { user, page };
+  }
+
+  /** A call answered 401: the app goes to the login page. */
+  function sessionEnds() {
+    const original = window.location;
+    Object.defineProperty(window, 'location', {
+      value: { href: href(), pathname: seen.location!.pathname, search: seen.location!.search },
+      writable: true,
+    });
+    try {
+      redirectToLogin('expired');
+    } finally {
+      Object.defineProperty(window, 'location', { value: original, writable: true });
+    }
+  }
+
+  /** Edits two fields, one of them invalid, then the session ends and the page is gone. */
+  async function leftBySessionEnd() {
+    const { user, page } = await edit();
+    await user.type(box('$.note'), '!');
+    await user.clear(box('$.amount'));
+    await user.type(box('$.amount'), 'abc');
+    sessionEnds();
+    page.unmount();
+  }
+
+  /** Meanwhile bob saved version 3. */
+  function bobSaved() {
+    gateway.loadChanges.mockResolvedValue([change('c', 'UPDATE', T3, 'bob'), change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === 'a') return envelope('a', OLDER, 'NEW');
+      if (o?.transactionId === 'b') return envelope('b', LATEST);
+      return envelope('c', LATEST.replace('"city":"Leeds"', '"city":"York"'));
+    });
+  }
+
+  it('asks before a link leads away, and only when there is something to lose', async () => {
+    const { user, page } = await edit();
+    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    expect(await screen.findByText('somewhere else')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    page.unmount();
+
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
+    await user.click(editButton());
+    await user.type(await screen.findByRole('textbox', { name: 'Value of $.note' }), '!');
+    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Discard 1 change?');
+    expect(dialog).toHaveTextContent('Nothing has been saved yet.');
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(seen.location!.pathname).toBe('/instances/e1');
+    expect(box('$.note')).toHaveValue('via JFK!');
+
+    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('somewhere else')).toBeInTheDocument();
+    expect(seen.location!.pathname).toBe('/instances/e1/workflow');
+    expect(stored()).toBeNull();
+  });
+
+  it('asks before Back leads to another version, and ends the edit when told to discard', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&v=a`);
+    await user.click(await screen.findByRole('button', { name: 'Back to the latest' }));
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"via JFK"'));
+    await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
+    await user.click(editButton());
+    await user.type(await screen.findByRole('textbox', { name: 'Value of $.note' }), '!');
+
+    act(() => seen.back!());
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Discard 1 change?');
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(new URLSearchParams(seen.location!.search).get('v')).toBeNull();
+    expect(box('$.note')).toHaveValue('via JFK!');
+
+    act(() => seen.back!());
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(new URLSearchParams(seen.location!.search).get('v')).toBe('a'));
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+
+  it('asks before a reload or closing the tab, only when there is something to lose', async () => {
+    const { user } = await edit();
+    expect(asksOnUnload()).toBe(false);
+    await user.type(box('$.note'), '!');
+    expect(asksOnUnload()).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    await screen.findByRole('button', { name: 'Edit' });
+    expect(asksOnUnload()).toBe(false);
+  });
+
+  it('keeps the edit in this tab when the session ends, and does not ask', async () => {
+    const { user } = await edit();
+    await user.type(box('$.note'), '!');
+    sessionEnds();
+    expect(asksOnUnload()).toBe(false);
+    const kept = parseExact(stored()!) as { entityId: string; transactionId: string; person: string };
+    expect(kept).toMatchObject({ entityId: 'e1', transactionId: 'b', person: PERSON });
+    // Every digit.
+    expect(stored()).toContain('12345678901234567890');
+  });
+
+  it('keeps the edit when the page goes away without anybody choosing to discard it', async () => {
+    const { user, page } = await edit();
+    await user.type(box('$.note'), '!');
+    page.unmount();
+    expect(parseExact(stored()!)).toMatchObject({ entityId: 'e1', person: PERSON });
+  });
+
+  it('gives the changes back after signing in again, invalid input too; saving then finds the newer version', async () => {
+    await leftBySessionEnd();
+    bobSaved();
+    gateway.save.mockRejectedValue(stale);
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByText(BACK)).toBeInTheDocument();
+    await waitFor(() => expect(box('$.note')).toHaveValue('via JFK!'));
+    expect(box('$.amount')).toHaveValue('abc');
+    expect(screen.getByRole('button', { name: 'Fix 1 value first' })).toBeInTheDocument();
+    expect(stored()).toBeNull();
+
+    await user.clear(box('$.amount'));
+    await user.type(box('$.amount'), '7');
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    const dialog = await screen.findByRole('dialog', { name: '2 changes to save' });
+    await within(dialog).findByText('The data fits the model.');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText(/^bob saved version 3 at .*, after you opened this one\. Your changes are kept\./)).toBeInTheDocument();
+    expect(gateway.save).toHaveBeenCalledWith('e1', expect.objectContaining({ note: 'via JFK!' }), 'b', undefined);
+  });
+
+  it('gives another person no draft, and deletes it', async () => {
+    await leftBySessionEnd();
+    renderPage(BASE, { modelRef: REF }, 'person-2');
+    await loaded();
+    await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
+    expect(screen.queryByText(BACK)).toBeNull();
+    expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"via JFK"');
+    expect(stored()).toBeNull();
+  });
+
+  it('keeps nothing once Cancel discarded the changes given back', async () => {
+    await leftBySessionEnd();
+    const user = userEvent.setup();
+    const page = renderPage();
+    await screen.findByText(BACK);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Discard 2 changes?');
+    await user.click(within(dialog).getByRole('button', { name: 'Discard' }));
+    await screen.findByRole('button', { name: 'Edit' });
+    expect(screen.queryByText(BACK)).toBeNull();
+    page.unmount();
+    expect(stored()).toBeNull();
+  });
+
+  it('keeps nothing once the changes given back are saved', async () => {
+    const { user, page } = await edit();
+    await user.type(box('$.note'), '!');
+    sessionEnds();
+    page.unmount();
+    gateway.save.mockResolvedValue({ transactionId: 'c' });
+    const again = renderPage();
+    await screen.findByText(BACK);
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    const dialog = await screen.findByRole('dialog', { name: '1 change to save' });
+    await within(dialog).findByText('The data fits the model.');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await screen.findByRole('button', { name: 'Edit' });
+    again.unmount();
+    expect(stored()).toBeNull();
   });
 });
 

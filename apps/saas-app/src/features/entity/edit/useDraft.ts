@@ -1,9 +1,11 @@
 import { useCallback, useMemo, useState } from 'react';
+import { parseExact } from '../../../api/exactJson';
+import { ENTITY_DRAFT_KEY } from '../../../auth/session';
 import { changesOf, compare, type Change, type DiffNode } from '../lib/compare';
 import { kindOf, showValue, type Json } from '../lib/json';
 import { emptyOf, removeAt, setAt } from '../lib/draft';
 import { choices, type Model } from '../lib/model';
-import { getAt, isInside, type Path } from '../lib/path';
+import { formatPath, getAt, isInside, type Path } from '../lib/path';
 import { rebase, type Rebased } from '../lib/rebase';
 import type { Row } from '../lib/rows';
 import { checkInput, typeOf } from '../lib/typeCheck';
@@ -42,6 +44,10 @@ export interface Draft {
   rebaseOnto(latest: { data: Json; transactionId: string }): Rebased;
   /** `compare(loaded, data)` while editing. */
   diff?: DiffNode;
+  /** All of the edit, to restore it exactly; nothing when not editing. */
+  kept(): KeptEdit | undefined;
+  /** Goes on with an edit kept before, on the version it started from. */
+  restore(kept: KeptEdit): void;
 }
 
 /** What was typed in one row, kept as typed. */
@@ -50,6 +56,20 @@ interface Input {
   text: string;
   type: string;
   problem?: string;
+}
+
+/** What was typed in one row, and the row's id. */
+export interface KeptInput extends Input {
+  id: string;
+}
+
+/** An edit as it is: the version it started from, the draft, and every input, valid or not. */
+export interface KeptEdit {
+  base: Json;
+  /** The transaction id of `base`. */
+  transactionId?: string;
+  data: Json;
+  inputs: KeptInput[];
 }
 
 interface State {
@@ -254,7 +274,22 @@ export function useDraft(loaded: Json | undefined, model: Model | undefined, loa
     [state, changes],
   );
 
+  const kept = useCallback((): KeptEdit | undefined => {
+    if (!state) return undefined;
+    const inputs = [...state.inputs].map(([id, input]) => ({ id, ...input }));
+    return state.tx === undefined
+      ? { base: state.base, data: state.draft, inputs }
+      : { base: state.base, transactionId: state.tx, data: state.draft, inputs };
+  }, [state]);
+  const restore = useCallback((edit: KeptEdit) => {
+    const inputs = new Map<string, Input>();
+    for (const { id, ...input } of edit.inputs) inputs.set(id, input);
+    setState({ base: edit.base, tx: edit.transactionId, draft: edit.data, inputs: inputs.size === 0 ? NO_INPUTS : inputs });
+  }, []);
+
   return {
+    kept,
+    restore,
     editing: state !== undefined,
     start,
     discard,
@@ -268,4 +303,163 @@ export function useDraft(loaded: Json | undefined, model: Model | undefined, loa
     rebaseOnto,
     diff,
   };
+}
+
+/** What would be lost by ending the edit now. */
+export interface Loss {
+  /** Fields changed or with invalid input, each once, and changes left to redo. */
+  count: number;
+  /** JSON text that was not taken over yet. */
+  json: boolean;
+}
+
+/**
+ * What ending the edit would throw away: what Cancel, leaving the page and the
+ * edit kept for signing in again all go by. Nothing when there is nothing.
+ */
+export function toLose(
+  changes: readonly Change[],
+  problems: ReadonlyMap<string, string>,
+  redo: readonly Change[],
+  typedJson: string | undefined,
+): Loss | undefined {
+  const lost = new Set(changes.map((c) => formatPath(c.path)));
+  for (const id of problems.keys()) lost.add(id);
+  for (const c of redo) lost.add(`redo ${formatPath(c.path)}`);
+  const json = typedJson !== undefined;
+  return lost.size === 0 && !json ? undefined : { count: lost.size, json };
+}
+
+/** An edit kept in the tab while its person signs in again. */
+export interface StoredDraft extends KeptEdit {
+  entityId: string;
+  /** The id of the person who made it. */
+  person: string;
+  typedJson?: string;
+  /** Changes moved onto a newer version that overlap theirs. */
+  overlapping: Change[];
+  /** Changes left to redo by hand. */
+  unplaced: Change[];
+}
+
+type Fields = { [field: string]: Json };
+
+function changeJson(c: Change): Json {
+  const out: Fields = { kind: c.kind, path: [...c.path] };
+  if (c.beforePath !== undefined) out.beforePath = [...c.beforePath];
+  if (c.before !== undefined) out.before = c.before;
+  if (c.after !== undefined) out.after = c.after;
+  return out;
+}
+
+/**
+ * Keeps the edit in this tab. Written by the viewer's own writer and read back
+ * by parseExact, so every digit stays. Storage that is full or off keeps nothing.
+ */
+export function storeDraft(draft: StoredDraft): void {
+  const out: Fields = {
+    entityId: draft.entityId,
+    person: draft.person,
+    base: draft.base,
+    data: draft.data,
+    inputs: draft.inputs.map((i) => {
+      const input: Fields = { id: i.id, path: [...i.path], text: i.text, type: i.type };
+      if (i.problem !== undefined) input.problem = i.problem;
+      return input;
+    }),
+    overlapping: draft.overlapping.map(changeJson),
+    unplaced: draft.unplaced.map(changeJson),
+  };
+  if (draft.transactionId !== undefined) out.transactionId = draft.transactionId;
+  if (draft.typedJson !== undefined) out.typedJson = draft.typedJson;
+  try {
+    sessionStorage.setItem(ENTITY_DRAFT_KEY, showValue(out));
+  } catch {
+    // Nothing more can be done: the page is going away.
+  }
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isText = (v: unknown): v is string => typeof v === 'string';
+const isPath = (v: unknown): v is Path => Array.isArray(v) && v.every((s) => typeof s === 'string' || typeof s === 'number');
+const KINDS: readonly unknown[] = ['changed', 'added', 'removed'];
+
+function readChange(v: unknown): Change | undefined {
+  if (!isObject(v) || !KINDS.includes(v.kind) || !isPath(v.path)) return undefined;
+  if (v.beforePath !== undefined && !isPath(v.beforePath)) return undefined;
+  const out: Change = { kind: v.kind as Change['kind'], path: v.path };
+  if (v.beforePath !== undefined) out.beforePath = v.beforePath as Path;
+  if (v.before !== undefined) out.before = v.before as Json;
+  if (v.after !== undefined) out.after = v.after as Json;
+  return out;
+}
+
+function readInput(v: unknown): KeptInput | undefined {
+  if (!isObject(v) || !isText(v.id) || !isPath(v.path) || !isText(v.text) || !isText(v.type)) return undefined;
+  const problem = v.problem;
+  if (problem !== undefined && !isText(problem)) return undefined;
+  const out: KeptInput = { id: v.id, path: v.path, text: v.text, type: v.type };
+  if (isText(problem)) out.problem = problem;
+  return out;
+}
+
+function readList<T>(v: unknown, read: (item: unknown) => T | undefined): T[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: T[] = [];
+  for (const item of v) {
+    const one = read(item);
+    if (one === undefined) return undefined;
+    out.push(one);
+  }
+  return out;
+}
+
+function parseStored(text: string): StoredDraft | undefined {
+  let v: unknown;
+  try {
+    v = parseExact(text);
+  } catch {
+    return undefined;
+  }
+  if (!isObject(v) || !isText(v.entityId) || !isText(v.person) || !('base' in v) || !('data' in v)) return undefined;
+  const { transactionId, typedJson } = v;
+  if (transactionId !== undefined && !isText(transactionId)) return undefined;
+  if (typedJson !== undefined && !isText(typedJson)) return undefined;
+  const inputs = readList(v.inputs, readInput);
+  const overlapping = readList(v.overlapping, readChange);
+  const unplaced = readList(v.unplaced, readChange);
+  if (!inputs || !overlapping || !unplaced) return undefined;
+  const out: StoredDraft = { entityId: v.entityId, person: v.person, base: v.base as Json, data: v.data as Json, inputs, overlapping, unplaced };
+  if (isText(transactionId)) out.transactionId = transactionId;
+  if (isText(typedJson)) out.typedJson = typedJson;
+  return out;
+}
+
+/** The edit kept in this tab. One that cannot be read is deleted. */
+export function readStoredDraft(): StoredDraft | undefined {
+  let text: string | null;
+  try {
+    text = sessionStorage.getItem(ENTITY_DRAFT_KEY);
+  } catch {
+    return undefined;
+  }
+  if (text === null) return undefined;
+  const read = parseStored(text);
+  if (read === undefined) dropStoredDraft();
+  return read;
+}
+
+/** Deletes the edit kept in this tab; given an entity, only when it is of that entity. */
+export function dropStoredDraft(entityId?: string): void {
+  try {
+    if (entityId !== undefined) {
+      const text = sessionStorage.getItem(ENTITY_DRAFT_KEY);
+      if (text === null) return;
+      const read = parseStored(text);
+      if (read !== undefined && read.entityId !== entityId) return;
+    }
+    sessionStorage.removeItem(ENTITY_DRAFT_KEY);
+  } catch {
+    // Storage that cannot be used holds nothing.
+  }
 }

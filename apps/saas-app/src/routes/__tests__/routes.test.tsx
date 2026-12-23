@@ -1,7 +1,8 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Outlet } from 'react-router-dom';
+import { createMemoryRouter, Outlet, RouterProvider } from 'react-router-dom';
+import { allowRouterRequests } from '../../components/__tests__/dataRouter';
 
 vi.mock('../../components/AppLayout', () => ({ AppLayout: () => <Outlet /> }));
 vi.mock('../../pages/Login', () => ({ default: () => <div>login page</div> }));
@@ -33,12 +34,11 @@ vi.mock('../../features', () => {
 
 import { AppRoutes } from '../index';
 
+allowRouterRequests();
+
+// As in App: one data route that holds every route.
 const at = (path: string) =>
-  render(
-    <MemoryRouter initialEntries={[path]}>
-      <AppRoutes />
-    </MemoryRouter>,
-  );
+  render(<RouterProvider router={createMemoryRouter([{ path: '*', element: <AppRoutes /> }], { initialEntries: [path] })} />);
 
 describe('routes', () => {
   it.each([

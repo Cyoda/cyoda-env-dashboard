@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { parseExact } from '../../api/exactJson';
+import { SESSION_QUERY_KEY } from '../../auth/session';
 import { fakeLayout } from '../../features/entity/tree/testLayout';
 
 const gateway = { load: vi.fn(), loadChanges: vi.fn(), loadAuditEvents: vi.fn(), fireTransition: vi.fn() };
@@ -50,13 +51,26 @@ describe('a transition fired on the old tabs', () => {
   it('shows in the viewer as a new version', async () => {
     const user = userEvent.setup();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(SESSION_QUERY_KEY, { environmentName: 'test', provider: { displayName: 'test' }, person: { id: 'p1', displayName: 'Ada' } });
+    // A data router, as in the app: the viewer asks before it is left.
+    const router = createMemoryRouter(
+      [
+        {
+          path: '*',
+          element: (
+            <>
+              <EntityPage entityId="e1" modelRef={REF} embedded />
+              <TransitionList entityId="e1" modelRef={REF} workflowName="wf" entityBody={{}} currentState="NEW" ifMatch="a" />
+            </>
+          ),
+        },
+      ],
+      { initialEntries: ['/instances/e1'] },
+    );
     render(
       <App>
         <QueryClientProvider client={client}>
-          <MemoryRouter initialEntries={['/instances/e1']}>
-            <EntityPage entityId="e1" modelRef={REF} embedded />
-            <TransitionList entityId="e1" modelRef={REF} workflowName="wf" entityBody={{}} currentState="NEW" ifMatch="a" />
-          </MemoryRouter>
+          <RouterProvider router={router} />
         </QueryClientProvider>
       </App>,
     );

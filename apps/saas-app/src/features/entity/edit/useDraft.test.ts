@@ -1,10 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { parseExact } from '../../../api/exactJson';
 import { formatJson, type Json } from '../lib/json';
 import { parseSimpleView } from '../lib/model';
 import { visibleRows } from '../lib/rows';
-import { editsOf, useDraft } from './useDraft';
+import { ENTITY_DRAFT_KEY } from '../../../auth/session';
+import type { Change } from '../lib/compare';
+import { dropStoredDraft, editsOf, readStoredDraft, storeDraft, toLose, useDraft, type StoredDraft } from './useDraft';
 
 const parse = (text: string) => parseExact(text) as Json;
 
@@ -236,5 +238,97 @@ describe('editsOf', () => {
     const { hook } = setup('{"legs":[],"zz":1}');
     expect(editsOf(row(hook, '$.zz'), hook.result.current.tree)).toMatchObject({ value: false, remove: true });
     expect(editsOf(row(hook, '$.legs[*].m'), hook.result.current.tree)).toMatchObject({ value: false, setNull: false });
+  });
+});
+
+describe('toLose', () => {
+  const change = (path: string): Change => ({ kind: 'changed', path: [path], before: 1, after: 2 });
+  const none: ReadonlyMap<string, string> = new Map();
+
+  it('is nothing without changes, problems, changes to redo or JSON text', () => {
+    expect(toLose([], none, [], undefined)).toBeUndefined();
+  });
+
+  it('counts each changed or invalid field once, and each change to redo', () => {
+    const problems = new Map([['$.a', 'Not a number'], ['$.c', 'Not a number']]);
+    expect(toLose([change('a'), change('b')], problems, [change('b')], undefined)).toEqual({ count: 4, json: false });
+  });
+
+  it('says when there is JSON text not taken over yet', () => {
+    expect(toLose([], none, [], '{')).toEqual({ count: 0, json: true });
+  });
+});
+
+describe('the edit kept for signing in again', () => {
+  beforeEach(() => sessionStorage.clear());
+
+  it('gives back exactly what was edited, invalid input included', () => {
+    const loaded = parse(LOADED);
+    const first = renderHook(() => useDraft(loaded, MODEL, 'tx1'));
+    expect(first.result.current.kept()).toBeUndefined();
+    act(() => first.result.current.start());
+    act(() => first.result.current.tree.setText(row(first, '$.big'), '123456789012345678901'));
+    act(() => first.result.current.tree.setText(row(first, '$.n'), 'abc'));
+    const kept = first.result.current.kept()!;
+    expect(kept.transactionId).toBe('tx1');
+
+    // Another version is the latest now: the edit stays on the one it started from.
+    const second = renderHook(() => useDraft(parse('{"n":9}'), MODEL, 'tx2'));
+    act(() => second.result.current.restore(kept));
+    const d = second.result.current;
+    expect(d.editing).toBe(true);
+    expect(d.loadedTx).toBe('tx1');
+    expect(formatJson(d.loaded!)).toBe(formatJson(loaded));
+    expect(json(second)).toContain('"big": 123456789012345678901');
+    expect(d.changes).toHaveLength(1);
+    expect(d.problems.get('$.n')).toBeDefined();
+    expect(d.tree.inputOf(row(second, '$.n'))).toMatchObject({ text: 'abc', type: 'INTEGER' });
+  });
+
+  it('is stored in this tab with every digit and read back the same', () => {
+    const data = parse('{"__proto__":{"x":1.0},"big":12345678901234567890,"f":1.50}');
+    const stored: StoredDraft = {
+      entityId: 'e1',
+      person: 'p1',
+      transactionId: 'tx1',
+      base: parse('{"big":1}'),
+      data,
+      inputs: [{ id: '$.n', path: ['n'], text: 'abc', type: 'INTEGER', problem: 'Not a whole number' }],
+      typedJson: '{"big": 12345678901234567890,',
+      overlapping: [],
+      unplaced: [{ kind: 'changed', path: ['legs', 0, 'm'], before: parse('1.0'), after: 'x!' }],
+    };
+    storeDraft(stored);
+    const text = sessionStorage.getItem(ENTITY_DRAFT_KEY)!;
+    expect(text).toContain('12345678901234567890');
+    expect(text).toContain('1.50');
+    const back = readStoredDraft()!;
+    expect(back.entityId).toBe('e1');
+    expect(back.person).toBe('p1');
+    expect(back.transactionId).toBe('tx1');
+    expect(formatJson(back.data)).toBe(formatJson(data));
+    expect(Object.keys(back.data as object)).toContain('__proto__');
+    expect(back.inputs).toEqual(stored.inputs);
+    expect(back.typedJson).toBe(stored.typedJson);
+    expect(back.unplaced[0].path).toEqual(['legs', 0, 'm']);
+    expect(formatJson(back.unplaced[0].before!)).toBe('1.0');
+    expect(back.overlapping).toEqual([]);
+  });
+
+  it('drops what it cannot read', () => {
+    sessionStorage.setItem(ENTITY_DRAFT_KEY, '{"entityId":5}');
+    expect(readStoredDraft()).toBeUndefined();
+    expect(sessionStorage.getItem(ENTITY_DRAFT_KEY)).toBeNull();
+    sessionStorage.setItem(ENTITY_DRAFT_KEY, 'not json');
+    expect(readStoredDraft()).toBeUndefined();
+    expect(sessionStorage.getItem(ENTITY_DRAFT_KEY)).toBeNull();
+  });
+
+  it('is dropped for its own entity only', () => {
+    storeDraft({ entityId: 'e1', person: 'p1', base: {}, data: {}, inputs: [], overlapping: [], unplaced: [] });
+    dropStoredDraft('e2');
+    expect(readStoredDraft()?.entityId).toBe('e1');
+    dropStoredDraft('e1');
+    expect(sessionStorage.getItem(ENTITY_DRAFT_KEY)).toBeNull();
   });
 });

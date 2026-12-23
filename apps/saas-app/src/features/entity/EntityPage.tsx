@@ -1,12 +1,14 @@
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { App, Button, theme, Typography, type InputRef } from 'antd';
-import { Link } from 'react-router-dom';
+import { Link, useBlocker, type Location } from 'react-router-dom';
 import { keepsNumbers } from '../../api/exactJson';
 import { readJson } from '../../api/readJson';
+import { beforeLoginRedirect, isLoginRedirectSuppressed } from '../../api/redirect';
+import { useSession } from '../../auth/useSession';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
 import { RedoList } from './edit/RedoList';
 import { Review } from './edit/Review';
-import { editsOf, useDraft } from './edit/useDraft';
+import { dropStoredDraft, editsOf, readStoredDraft, storeDraft, toLose, useDraft, type Loss } from './edit/useDraft';
 import { changesOf, compare } from './lib/compare';
 import { formatJson, kindOf, type Json } from './lib/json';
 import { inDialog, inHiddenTab, inTextField } from './lib/keys';
@@ -63,6 +65,9 @@ function withAll(set: ReadonlySet<string>, more: Iterable<string>): ReadonlySet<
   return out ?? set;
 }
 
+/** The version in an address: going to another one leaves the edit. */
+const versionIn = (location: Location) => new URLSearchParams(location.search).get('v');
+
 /** The list of Instances, of the entity's model when it is known. */
 function instancesLink(ref: ModelRef | undefined): string {
   if (ref === undefined) return '/instances';
@@ -79,6 +84,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   const { message, modal } = App.useApp();
   const { token } = theme.useToken();
   const [view, setView] = useViewState();
+  const person = useSession().session?.person?.id;
   const entity = useEntity(entityId, modelRef);
   const { latest, versions, deleted } = entity;
 
@@ -319,6 +325,110 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     });
   }, [editing, tree, typedJson, modal]);
   const searchOff = jsonEditing ? NO_SEARCH_IN_JSON : undefined;
+
+  // What ending the edit would throw away. Cancel, leaving the page and the kept edit go by the same.
+  const loss = editing ? toLose(draft.changes, draft.problems, redo, typedJson) : undefined;
+  const toKeep = loss !== undefined;
+  // The person chose to discard while leaving: nothing is kept.
+  const discarded = useRef(false);
+  // The app is going to the login page: the edit is kept, and the browser does not ask.
+  const leaving = useRef(false);
+  // Keeps the edit in this tab, so that it is there again after signing in.
+  const keepEdit = useRef<() => void>();
+  keepEdit.current = () => {
+    const edit = draft.kept();
+    if (loss === undefined || edit === undefined || person === undefined) return;
+    storeDraft({ ...edit, entityId, person, typedJson, overlapping: rebased?.overlapping ?? [], unplaced: [...redo] });
+  };
+  // The session ended and the app goes to the login page.
+  useEffect(
+    () =>
+      beforeLoginRedirect(() => {
+        leaving.current = true;
+        keepEdit.current?.();
+      }),
+    [],
+  );
+  // The page goes away without the person choosing to discard, as when the layout finds the session gone.
+  useEffect(
+    () => () => {
+      if (!discarded.current) keepEdit.current?.();
+    },
+    [],
+  );
+  // A reload or closing the tab: the browser asks.
+  useEffect(() => {
+    if (!toKeep) return undefined;
+    const onUnload = (event: BeforeUnloadEvent) => {
+      // A logout or the login page: not a question for the person.
+      if (leaving.current || isLoginRedirectSuppressed()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, [toKeep]);
+  // Another page, or another version through the address (Back, Forward): the page asks.
+  const blocker = useBlocker(
+    useCallback(
+      ({ currentLocation, nextLocation }: { currentLocation: Location; nextLocation: Location }) =>
+        toKeep && (currentLocation.pathname !== nextLocation.pathname || versionIn(currentLocation) !== versionIn(nextLocation)),
+      [toKeep],
+    ),
+  );
+  const askLeave = useRef<() => void>();
+  askLeave.current = () => {
+    if (blocker.state !== 'blocked') return;
+    if (loss === undefined) {
+      blocker.proceed();
+      return;
+    }
+    askDiscard(
+      loss,
+      () => {
+        discarded.current = true;
+        endEditing();
+        blocker.proceed();
+      },
+      () => blocker.reset(),
+    );
+  };
+  useEffect(() => {
+    if (blocker.state === 'blocked') askLeave.current?.();
+  }, [blocker.state]);
+
+  // Back after signing in again: the edit kept for this entity and this person goes on, on the version it
+  // started from. Another person's is deleted unseen.
+  const [restored, setRestored] = useState(false);
+  const restoreChecked = useRef(false);
+  const canEdit = editOff === undefined;
+  useEffect(() => {
+    if (restoreChecked.current || person === undefined) return;
+    const kept = readStoredDraft();
+    if (kept === undefined || kept.entityId !== entityId) {
+      restoreChecked.current = true;
+      return;
+    }
+    if (kept.person !== person) {
+      restoreChecked.current = true;
+      dropStoredDraft();
+      return;
+    }
+    if (editing) {
+      restoreChecked.current = true;
+      return;
+    }
+    if (!canEdit) return;
+    restoreChecked.current = true;
+    dropStoredDraft();
+    discarded.current = false;
+    draft.restore(kept);
+    setTypedJson(kept.typedJson);
+    if (kept.overlapping.length > 0 || kept.unplaced.length > 0) {
+      setRebased({ data: kept.data, overlapping: kept.overlapping, unplaced: kept.unplaced });
+    }
+    setRestored(true);
+  }, [person, entityId, editing, canEdit, draft]);
   // Only matches and Only changes keep the rows that pass both, and open what is needed to show them.
   // While editing, the row being edited stays although its value stops matching: its input keeps the focus.
   // An input that takes the focus selects its row.
@@ -581,6 +691,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
 
   const startEditing = () => {
     if (editOff !== undefined) return;
+    discarded.current = false;
     draft.start();
     setSaved(undefined);
     setOnlyChanges(false);
@@ -596,6 +707,8 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     setTypedJson(undefined);
     setReviewing(false);
     setRebased(undefined);
+    setRestored(false);
+    dropStoredDraft(entityId);
     setFocusTo('data');
   };
   const openReview = () => {
@@ -624,22 +737,21 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     onPick(id);
     if (tree) setFocusRequest({ id });
   };
-  const cancelEditing = () => {
-    const lost = new Set(draft.changes.map((c) => formatPath(c.path)));
-    for (const id of draft.problems.keys()) lost.add(id);
-    // What is left to redo is lost too.
-    for (const c of redo) lost.add(`redo ${formatPath(c.path)}`);
-    if (lost.size === 0 && typedJson === undefined) {
-      endEditing();
-      return;
-    }
+  const askDiscard = (what: Loss, onDiscard: () => void, onKeep?: () => void) =>
     modal.confirm({
-      title: typedJson !== undefined ? 'Discard your changes?' : `Discard ${lost.size} ${lost.size === 1 ? 'change' : 'changes'}?`,
+      title: what.json ? 'Discard your changes?' : `Discard ${what.count} ${what.count === 1 ? 'change' : 'changes'}?`,
       content: 'Nothing has been saved yet.',
       okText: 'Discard',
       cancelText: 'Keep editing',
-      onOk: endEditing,
+      onOk: onDiscard,
+      onCancel: onKeep,
     });
+  const cancelEditing = () => {
+    if (loss === undefined) {
+      endEditing();
+      return;
+    }
+    askDiscard(loss, endEditing);
   };
   // With problems, Review leads to the first one in the order of the rows; else it opens the review.
   const review = () => {
@@ -847,6 +959,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         }
         deleted={deleted}
         saved={savedText}
+        restored={restored && editing}
         onLatest={() => {
           setView({ version: undefined });
           setFocusTo('data');

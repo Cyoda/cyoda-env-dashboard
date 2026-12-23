@@ -22,14 +22,17 @@ export interface NoticeProps {
   deleted?: Version;
   /** What a save just did: "Saved as version 9.", and what changed in the model. */
   saved?: string;
+  /** An edit kept while the person signed in again goes on. */
+  restored?: boolean;
   onLatest(): void;
 }
 
 /** What the person must know about what is shown. A polite live region, always there. */
 export function Notice(props: NoticeProps) {
-  const { missingVersion, failedVersion, loadingVersion, missingPart, missingField, earlier, deleted, saved, onLatest } = props;
+  const { missingVersion, failedVersion, loadingVersion, missingPart, missingField, earlier, deleted, saved, restored, onLatest } = props;
   const notes: { key: string; type: 'info' | 'warning' | 'success'; text: string; action?: ReactNode }[] = [];
   if (saved) notes.push({ key: 'saved', type: 'success', text: saved });
+  if (restored) notes.push({ key: 'restored', type: 'info', text: 'Your changes from before signing in are back.' });
   if (deleted) {
     const by = deleted.person ? ` by ${deleted.person}` : '';
     notes.push({
