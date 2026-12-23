@@ -6,6 +6,8 @@
   --refine-primary: #00D4AA;
   --refine-primary-dark: #00B894;
   --refine-primary-light: #00E5BF;
+  // Teal for text: at least 4.5:1 on the theme's backgrounds (WCAG AA).
+  --refine-primary-text: #00D4AA;
 
   // Secondary Colors - Blue
   --refine-secondary: #3B82F6;
@@ -60,6 +62,8 @@
   --refine-primary: #00D4AA;
   --refine-primary-dark: #00B894;
   --refine-primary-light: #00E5BF;
+  // The accent is too light for text on white (1.9:1); this one is 5:1.
+  --refine-primary-text: #007A66;
 
   // Secondary Colors - Blue
   --refine-secondary: #3B82F6;

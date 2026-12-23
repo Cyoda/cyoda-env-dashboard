@@ -39,6 +39,17 @@
   }
 }
 
+// Narrower windows: less padding, so that wide pages keep room for their content.
+@media (max-width: 1279px) {
+  .saas-app-layout .saas-app-content {
+    padding: 16px;
+
+    .content-wrapper {
+      padding: 24px;
+    }
+  }
+}
+
 // Light theme specific styles
 [data-theme="light"] {
   .saas-app-layout {
