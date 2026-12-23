@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Alert, Button, Modal, Select, Space, Table, Tag, Typography } from 'antd';
+import React, { useEffect, useId, useState } from 'react';
+import { Alert, Button, Modal, Segmented, Select, Space, Table, Tag, Typography } from 'antd';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { getInstancesGateway, type AuditEvent } from '../../api/instances';
 
@@ -8,18 +8,32 @@ const { Text } = Typography;
 type Severity = 'INFO' | 'ERROR' | 'DEBUG' | 'WARN';
 const SEVERITIES: Severity[] = ['DEBUG', 'INFO', 'WARN', 'ERROR'];
 
-export interface StateMachineAuditModalProps {
+type Scope = 'version' | 'entity';
+
+export interface WorkflowEventsProps {
   open: boolean;
   onClose: () => void;
   entityId: string;
-  /** When provided, the audit query is scoped to a single transaction. */
+  /** The version: its events first, with a switch to those of the whole entity. */
   transactionId?: string;
+  /** "version 5"; without it the version is named by its transaction id. */
+  versionName?: string;
 }
 
-export const StateMachineAuditModal: React.FC<StateMachineAuditModalProps> = ({ open, onClose, entityId, transactionId }) => {
+/**
+ * How the state machine ran: the workflow events of one version, or of the
+ * whole entity. The data changes are in the versions themselves.
+ */
+export const WorkflowEvents: React.FC<WorkflowEventsProps> = ({ open, onClose, entityId, transactionId: version, versionName }) => {
   // cyoda-go answers the events of exactly the severity asked for, so it starts with all of them.
   const [severity, setSeverity] = useState<Severity | 'ALL'>('ALL');
-  // The data changes are in the Audit tab itself; this window shows how the state machine ran.
+  // Each time it opens, it starts with the version.
+  const [scope, setScope] = useState<Scope>('version');
+  useEffect(() => {
+    if (open) setScope('version');
+  }, [open, version]);
+  const transactionId = scope === 'version' ? version : undefined;
+  const titleId = useId();
   const query = useInfiniteQuery({
     queryKey: ['instances', 'audit', entityId, transactionId ?? null, severity],
     queryFn: ({ pageParam }) => getInstancesGateway().loadAuditEvents(entityId, {
@@ -57,13 +71,25 @@ export const StateMachineAuditModal: React.FC<StateMachineAuditModalProps> = ({ 
     { title: 'Details', dataIndex: 'details', render: (d?: string) => <Text style={{ fontSize: 11 }}>{d ?? ''}</Text> },
   ];
 
-  const title = transactionId
-    ? `State Machine Audit — Transaction: ${transactionId}`
-    : `State Machine Audit — Entity: ${entityId}`;
+  const title = transactionId === undefined
+    ? 'Workflow events of the whole entity'
+    : `Workflow events of ${versionName ?? `transaction ${transactionId}`}`;
 
   return (
-    <Modal open={open} onCancel={onClose} footer={null} width={1200} title={title}>
-      <Space style={{ marginBottom: 12 }}>
+    <Modal open={open} onCancel={onClose} footer={null} width={1200} title={<span id={titleId}>{title}</span>} aria-labelledby={titleId}>
+      <p>cyoda-go does not keep the events of most failed attempts.</p>
+      <Space style={{ marginBottom: 12 }} wrap>
+        {version !== undefined && (
+          <Segmented
+            aria-label="Events of"
+            value={scope}
+            onChange={(value) => setScope(value as Scope)}
+            options={[
+              { label: 'This version', value: 'version' },
+              { label: 'The whole entity', value: 'entity' },
+            ]}
+          />
+        )}
         <Text>Severity:</Text>
         <Select value={severity} onChange={setSeverity} style={{ width: 120 }}
           options={[

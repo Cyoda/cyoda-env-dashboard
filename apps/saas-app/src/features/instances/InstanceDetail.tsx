@@ -9,8 +9,7 @@ import { Button, Space, Tabs, Typography } from 'antd';
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import type { ModelRef } from '../../api/workflows';
 import { DetailsTab } from './tabs/DetailsTab';
-import { WorkflowTab } from './tabs/WorkflowTab';
-import { AuditTab } from './tabs/AuditTab';
+import { AuditTab, type EventsDialogProps } from './tabs/AuditTab';
 import { DataLineageTab } from './tabs/DataLineageTab';
 import { useResolvedWorkflowName } from './useResolvedWorkflowName';
 import { useNarrow } from '../../components/useNarrow';
@@ -20,9 +19,13 @@ const { Title, Text } = Typography;
 export interface InstanceDetailProps {
   /** Given: the first tab, "Data", shows it and is open at first. */
   dataTab?: React.ReactNode;
+  /** What the Workflow tab shows. Features do not import each other: the routes give it. */
+  workflowTab?: React.ReactNode;
+  /** The workflow events of a transaction, opened from the Audit tab. */
+  EventsDialog?: React.ComponentType<EventsDialogProps>;
 }
 
-export const InstanceDetail: React.FC<InstanceDetailProps> = ({ dataTab }) => {
+export const InstanceDetail: React.FC<InstanceDetailProps> = ({ dataTab, workflowTab, EventsDialog }) => {
   const { instanceId: entityId } = useParams<{ instanceId: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -41,10 +44,10 @@ export const InstanceDetail: React.FC<InstanceDetailProps> = ({ dataTab }) => {
   const items = useMemo(() => [
     ...(dataTab === undefined ? [] : [{ key: 'data', label: 'Data', children: dataTab }]),
     { key: 'details', label: 'Details', children: <DetailsTab entityId={entityId!} modelRef={modelRef} workflowName={workflowName ?? ''} /> },
-    { key: 'workflow', label: 'Workflow', children: <WorkflowTab entityId={entityId!} modelRef={modelRef} workflowName={workflowName ?? ''} /> },
-    { key: 'audit', label: 'Audit', children: <AuditTab entityId={entityId!} /> },
+    { key: 'workflow', label: 'Workflow', children: workflowTab },
+    { key: 'audit', label: 'Audit', children: <AuditTab entityId={entityId!} EventsDialog={EventsDialog} /> },
     { key: 'lineage', label: 'Data Lineage', children: <DataLineageTab entityId={entityId!} /> },
-  ], [dataTab, entityId, modelRef, workflowName]);
+  ], [dataTab, workflowTab, EventsDialog, entityId, modelRef, workflowName]);
 
   if (!entityId) return null;
 

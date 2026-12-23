@@ -4,7 +4,8 @@ import { getInstancesGateway } from '../../api/instances';
 import type { AuditEvent, EntityChange } from '../../api/instances';
 import type { EntityEnvelopeResponse } from '../../api/instances/InstancesGateway';
 import { loadSimpleView } from '../../api/models';
-import type { ModelRef } from '../../api/workflows/workflowDocTypes';
+import { readStoredWorkflows } from '../../api/workflows/HttpWorkflowGateway';
+import type { ModelRef, WorkflowDoc } from '../../api/workflows/workflowDocTypes';
 import { formatJson, type Json } from './lib/json';
 import { parseSimpleView, type Model } from './lib/model';
 import { buildVersions, type Version } from './lib/versions';
@@ -55,6 +56,24 @@ export function modelQuery(ref: ModelRef) {
   };
 }
 
+/** The names of the transitions cyoda-go offers on a version, read afresh. */
+export function transitionNamesQuery(entityId: string, transactionId: string | undefined) {
+  return {
+    queryKey: ['entity', entityId, 'transitions', transactionId] as const,
+    queryFn: (): Promise<string[]> => getInstancesGateway().loadTransitionNames(entityId),
+    staleTime: 0,
+  };
+}
+
+/** The workflows of a model, as stored, read afresh: what the transitions lead to. */
+export function workflowsQuery(ref: ModelRef) {
+  return {
+    queryKey: ['entity', 'workflows', ref.entityName, ref.modelVersion] as const,
+    queryFn: (): Promise<WorkflowDoc[]> => readStoredWorkflows(ref),
+    staleTime: 0,
+  };
+}
+
 /** One version of the entity. A version never changes once written. */
 export function versionQuery(entityId: string, transactionId: string) {
   return {
@@ -97,6 +116,8 @@ async function loadAudit(entityId: string): Promise<AuditEvent[]> {
 
 export function useEntity(entityId: string, ref: ModelRef | undefined): {
   latest: UseQueryResult<EntityEnvelopeResponse>;
+  /** The workflow events of the entity, newest first. */
+  events: UseQueryResult<AuditEvent[]>;
   deleted?: Version;
   ref?: ModelRef;
   model: UseQueryResult<Model>;
@@ -174,6 +195,7 @@ export function useEntity(entityId: string, ref: ModelRef | undefined): {
 
   return {
     latest,
+    events,
     deleted,
     ref: resolvedRef,
     model,

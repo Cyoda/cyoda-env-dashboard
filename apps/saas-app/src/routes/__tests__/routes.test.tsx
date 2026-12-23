@@ -10,18 +10,25 @@ vi.mock('../../features', () => {
   const Workflows = () => <div>workflows screen</div>;
   const WorkflowReadOnly = () => <div>workflow screen</div>;
   const Instances = () => <div>instances screen</div>;
-  const InstanceDetail = ({ dataTab }: { dataTab?: React.ReactNode }) => (
+  const InstanceDetail = ({ dataTab, workflowTab, EventsDialog }: { dataTab?: React.ReactNode; workflowTab?: React.ReactNode; EventsDialog?: unknown }) => (
     <div>
       instance detail screen
       {dataTab}
+      {workflowTab}
+      {EventsDialog === WorkflowEvents && 'with the workflow events'}
     </div>
+  );
+  const WorkflowEvents = () => null;
+  const useResolvedWorkflowName = () => ({ workflowName: 'wf', isLoading: false });
+  const WorkflowPage = (p: { entityId: string; embedded?: boolean; useFallbackName: unknown }) => (
+    <div>{`workflow page ${p.entityId}${p.embedded ? ', embedded' : ''}${p.useFallbackName === useResolvedWorkflowName ? ', with the fallback' : ''}`}</div>
   );
   const EntityPage = (p: { entityId: string; modelRef?: { entityName: string; modelVersion: number }; embedded: boolean }) => (
     <div>
       {`entity page ${p.entityId}, ${p.modelRef ? `${p.modelRef.entityName}.${p.modelRef.modelVersion}` : 'model from the entity'}${p.embedded ? ', embedded' : ''}`}
     </div>
   );
-  return { Workflows, WorkflowReadOnly, Instances, InstanceDetail, EntityPage };
+  return { Workflows, WorkflowReadOnly, Instances, InstanceDetail, EntityPage, WorkflowPage, WorkflowEvents, useResolvedWorkflowName };
 });
 
 import { AppRoutes } from '../index';
@@ -73,5 +80,16 @@ describe('routes', () => {
   ])('lets the viewer take the model from the entity on %s', async (path) => {
     at(path);
     expect(await screen.findByText('entity page abc, model from the entity, embedded')).toBeInTheDocument();
+  });
+
+  it('shows the workflow of an entity on its own page', async () => {
+    at('/instances/abc/workflow');
+    expect(await screen.findByText('workflow page abc, with the fallback')).toBeInTheDocument();
+  });
+
+  it('puts the workflow page and the workflow events into the entity screen', async () => {
+    at('/instances/abc?entityName=Order&modelVersion=2');
+    expect(await screen.findByText('workflow page abc, embedded, with the fallback')).toBeInTheDocument();
+    expect(screen.getByText(/with the workflow events/)).toBeInTheDocument();
   });
 });

@@ -24,17 +24,32 @@ function modelRefOf(entityName: string | null, modelVersion: string | null): Mod
   return { entityName, modelVersion: Number(modelVersion) };
 }
 
-// One entity: the viewer as the first tab of the entity screen. Features do not
-// import each other, so the two are put together here.
-const InstanceDetail = screen(({ InstanceDetail: Detail, EntityPage }) =>
+// One entity: the viewer as the first tab of the entity screen, its workflow and
+// its workflow events. Features do not import each other, so they are put
+// together here.
+const InstanceDetail = screen(({ InstanceDetail: Detail, EntityPage, WorkflowPage, WorkflowEvents, useResolvedWorkflowName }) =>
   function InstanceScreen() {
     const { instanceId } = useParams<{ instanceId: string }>();
     const [params] = useSearchParams();
     const entityName = params.get('entityName');
     const modelVersion = params.get('modelVersion');
     const modelRef = useMemo(() => modelRefOf(entityName, modelVersion), [entityName, modelVersion]);
-    const data = instanceId ? <EntityPage key={instanceId} entityId={instanceId} modelRef={modelRef} embedded /> : undefined;
-    return <Detail dataTab={data} />;
+    if (!instanceId) return <Detail />;
+    return (
+      <Detail
+        dataTab={<EntityPage key={instanceId} entityId={instanceId} modelRef={modelRef} embedded />}
+        workflowTab={<WorkflowPage key={instanceId} entityId={instanceId} useFallbackName={useResolvedWorkflowName} embedded />}
+        EventsDialog={WorkflowEvents}
+      />
+    );
+  },
+);
+
+// The workflow of one entity, with its present state.
+const EntityWorkflow = screen(({ WorkflowPage, useResolvedWorkflowName }) =>
+  function EntityWorkflowScreen() {
+    const { instanceId } = useParams<{ instanceId: string }>();
+    return instanceId ? <WorkflowPage key={instanceId} entityId={instanceId} useFallbackName={useResolvedWorkflowName} /> : null;
   },
 );
 
@@ -54,6 +69,7 @@ export const AppRoutes: React.FC = () => (
       <Route path="workflow/:entityName/:modelVersion/:workflowName" element={<WorkflowReadOnly />} />
       <Route path="instances" element={<Instances />} />
       <Route path="instances/:instanceId" element={<InstanceDetail />} />
+      <Route path="instances/:instanceId/workflow" element={<EntityWorkflow />} />
       <Route path="*" element={<Navigate to={defaultRoute} replace />} />
     </Route>
   </Routes>

@@ -713,7 +713,7 @@ describe('EntityPage timeline', () => {
     expect(notices.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(box.compareDocumentPosition(search()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(version(/^Version 2,/)).toHaveAttribute('aria-selected', 'true');
-    expect(screen.queryByRole('button', { name: 'Workflow events' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Workflow events' })).toBeInTheDocument();
 
     await user.click(version(/^Version 1,/));
     expect(v()).toBe('a');
@@ -1660,5 +1660,98 @@ describe('EntityPage review', () => {
     await user.click(within(item('$.customer')!).getByTestId('name'));
     await user.keyboard('{ArrowRight}');
     await waitFor(() => expect(box('$.customer.city')).toHaveValue('York'));
+  });
+});
+
+describe('EntityPage workflow', () => {
+  const transitions = () => screen.getByRole('button', { name: 'Transitions' });
+  const T3 = '2026-12-03T08:00:00Z';
+
+  async function transitionsOff(reason: string) {
+    await waitFor(() => expect(transitions()).toHaveAccessibleDescription(reason));
+    expect(transitions()).toHaveAttribute('aria-disabled', 'true');
+  }
+
+  it('links Workflow to the workflow page of the entity', async () => {
+    renderPage();
+    await loaded();
+    expect(screen.getByRole('link', { name: 'Workflow' })).toHaveAttribute('href', '/instances/e1/workflow');
+  });
+
+  it('keeps Transitions off on an earlier version', async () => {
+    renderPage(`${BASE}&v=a`);
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    await transitionsOff('Transitions work on the latest version.');
+  });
+
+  it('keeps Transitions off on a deleted entity', async () => {
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === undefined) throw notFound;
+      return envelope(o.transactionId, LATEST);
+    });
+    gateway.loadChanges.mockResolvedValue([
+      change('', 'DELETE', '2026-12-03T09:15:00Z', 'bob'), change('b', 'UPDATE', T2), change('a', 'CREATE', T1),
+    ]);
+    renderPage();
+    await loaded();
+    await transitionsOff('A deleted entity cannot be changed.');
+  });
+
+  it('keeps Transitions off while editing', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).not.toHaveAttribute('aria-disabled'));
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findByRole('button', { name: 'Cancel' });
+    await transitionsOff('Finish or cancel the edit first.');
+  });
+
+  it('keeps Transitions off in a browser that cannot keep every digit', async () => {
+    browser.keeps = false;
+    renderPage();
+    await loaded();
+    await transitionsOff('This browser cannot keep every digit of a number, so transitions are off.');
+  });
+
+  it('fires a transition with the data as loaded, then shows the new version compared with the one before', async () => {
+    gateway.loadTransitionNames.mockResolvedValue(['Cancel']);
+    workflows.read.mockResolvedValue([
+      { version: '1.0', name: 'wf', initialState: 'NEW', active: true, states: { SENT: { transitions: [{ name: 'Cancel', next: 'CANCELLED', manual: true }] } } },
+    ]);
+    gateway.save.mockResolvedValue({ transactionId: 'c' });
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(transitions()).not.toHaveAttribute('aria-disabled'));
+    await user.click(transitions());
+    await user.click(await screen.findByRole('menuitem', { name: 'Cancel to CANCELLED' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Fire Cancel?' });
+    expect(dialog).toHaveTextContent('The state goes from SENT to CANCELLED.');
+    gateway.loadChanges.mockResolvedValue([change('c', 'UPDATE', T3), change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === 'a') return envelope('a', OLDER, 'NEW');
+      if (o?.transactionId === 'b') return envelope('b', LATEST);
+      return envelope('c', LATEST, 'CANCELLED');
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Fire Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(gateway.save).toHaveBeenCalledWith('e1', expect.objectContaining({ note: 'via JFK' }), 'b', 'Cancel');
+    expect(String(gateway.save.mock.calls[0][1].amount)).toBe('12345678901234567890');
+    await waitFor(() => expect(screen.getAllByRole('status')[0]).toHaveTextContent('Saved as version 3.'));
+    await waitFor(() => expect(new URLSearchParams(seen.location!.search).get('with')).toBe('b'));
+  });
+
+  it('opens the workflow events of the shown version, with a switch to the whole entity', async () => {
+    const user = userEvent.setup();
+    renderPage(`${BASE}&v=a`);
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    await user.click(screen.getByRole('button', { name: 'Workflow events' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Workflow events of version 1' });
+    expect(within(dialog).getByText('cyoda-go does not keep the events of most failed attempts.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(gateway.loadAuditEvents).toHaveBeenCalledWith('e1', expect.objectContaining({ transactionId: 'a', eventType: 'StateMachine' })),
+    );
+    expect(within(dialog).getByRole('radio', { name: 'The whole entity' })).toBeInTheDocument();
   });
 });

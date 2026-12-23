@@ -4,15 +4,24 @@ import { EyeOutlined, BranchesOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { getInstancesGateway, type EntityChange } from '../../../api/instances';
 import { EntityAtTransactionModal } from '../EntityAtTransactionModal';
-import { StateMachineAuditModal } from '../StateMachineAuditModal';
 
 const { Text } = Typography;
 
-export interface AuditTabProps {
+/** The workflow events of a transaction, a dialog the entity viewer has. */
+export interface EventsDialogProps {
+  open: boolean;
+  onClose(): void;
   entityId: string;
+  transactionId?: string;
 }
 
-export const AuditTab: React.FC<AuditTabProps> = ({ entityId }) => {
+export interface AuditTabProps {
+  entityId: string;
+  /** Features do not import each other: the routes give the dialog. */
+  EventsDialog?: React.ComponentType<EventsDialogProps>;
+}
+
+export const AuditTab: React.FC<AuditTabProps> = ({ entityId, EventsDialog }) => {
   const query = useQuery({
     queryKey: ['instances', 'changes', entityId],
     queryFn: () => getInstancesGateway().loadChanges(entityId),
@@ -55,8 +64,8 @@ export const AuditTab: React.FC<AuditTabProps> = ({ entityId }) => {
       {viewTxn && (
         <EntityAtTransactionModal open={!!viewTxn} onClose={() => setViewTxn(null)} entityId={entityId} transactionId={viewTxn} />
       )}
-      {auditTxn && (
-        <StateMachineAuditModal open={!!auditTxn} onClose={() => setAuditTxn(null)} entityId={entityId} transactionId={auditTxn} />
+      {auditTxn && EventsDialog && (
+        <EventsDialog open={!!auditTxn} onClose={() => setAuditTxn(null)} entityId={entityId} transactionId={auditTxn} />
       )}
     </>
   );

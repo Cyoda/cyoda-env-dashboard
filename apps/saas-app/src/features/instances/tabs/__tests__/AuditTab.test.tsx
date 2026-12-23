@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { AuditTab } from '../AuditTab';
@@ -11,12 +11,16 @@ vi.mock('../../../../api/instances', async () => {
   return { ...actual, getInstancesGateway: vi.fn() };
 });
 
+function Events({ open, transactionId }: { open: boolean; onClose(): void; entityId: string; transactionId?: string }) {
+  return open ? <div>{`events of ${transactionId}`}</div> : null;
+}
+
 function renderIt() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <App>
       <QueryClientProvider client={client}>
-        <AuditTab entityId="eid" />
+        <AuditTab entityId="eid" EventsDialog={Events} />
       </QueryClientProvider>
     </App>
   );
@@ -83,5 +87,16 @@ describe('AuditTab', () => {
     const titles = buttons.map((b) => b.getAttribute('title'));
     expect(titles).toContain('View entity at this transaction');
     expect(titles).toContain('State Machine Audit for this transaction');
+  });
+
+  it('opens the events dialog it is given for the transaction', async () => {
+    vi.mocked(getInstancesGateway).mockReturnValue({
+      loadChanges: vi.fn().mockResolvedValue([
+        { transactionId: 'tx1', timestamp: '2026-04-01T00:00:00Z', user: 'u1', changeType: 'CREATE', fieldsChangedCount: 5 },
+      ]),
+    } as any);
+    renderIt();
+    fireEvent.click(await screen.findByTitle('State Machine Audit for this transaction'));
+    expect(screen.getByText('events of tx1')).toBeInTheDocument();
   });
 });

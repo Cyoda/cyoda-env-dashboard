@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Alert, Button, Checkbox, Modal, Radio, Typography, theme } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getInstancesGateway } from '../../../api/instances';
 import { validateData } from '../../../api/models';
-import { readStoredWorkflows } from '../../../api/workflows/HttpWorkflowGateway';
 import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
 import { changesOf, compare, type Change } from '../lib/compare';
 import { removeAt, setAt } from '../lib/draft';
@@ -14,10 +12,11 @@ import { formatPath, getAt, isInside, type Path } from '../lib/path';
 import { exactPlace, type Rebased } from '../lib/rebase';
 import { offersOf } from '../lib/transitions';
 import type { Version } from '../lib/versions';
-import { clockText, dayKey, whenText } from '../timeline/format';
 import { OffButton } from '../OffButton';
-import { modelQuery } from '../useEntity';
-import { useCheckSaved, useSave, type SaveResult, type SavedCheck } from './useSave';
+import { modelQuery, transitionNamesQuery, workflowsQuery } from '../useEntity';
+import { OutcomeView } from './OutcomeView';
+import { refusalText, SAVE_WORDS, useOutcome } from './useOutcome';
+import { useSave, type SaveResult } from './useSave';
 import './review.css';
 
 export interface ReviewProps {
@@ -50,28 +49,11 @@ type Check =
   | { state: 'misfits'; misfits: Misfits }
   | { state: 'failed' };
 
-type Outcome =
-  | { result: Exclude<SaveResult, { kind: 'saved' }>; transition?: string; note?: string }
-  | undefined;
-
-type Checked = { state: 'checking' } | { state: 'failed' } | (SavedCheck & { state: 'done' });
-
 /** "version 9", or "the newest version" when its number is not known. */
 const versionName = (v: Version) => (v.number > 0 ? `version ${v.number}` : 'the newest version');
 const plural = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
 const related = (a: Path, b: Path) => isInside(a, b) || isInside(b, a);
 const isBox = (value: Json) => kindOf(value) === 'object' || kindOf(value) === 'list';
-
-/** "10:31" today, "2 Dec 10:31" on another day. */
-function atTime(time: string): string {
-  return dayKey(time) === dayKey(new Date().toISOString()) ? clockText(time) : whenText(time);
-}
-
-/** "ada saved version 9 at 10:31, after you opened this one." */
-function savedSince(version: Version | undefined): string {
-  if (version === undefined) return 'Somebody saved this entity after you opened it.';
-  return `${version.person ?? 'Somebody'} saved version ${version.number} at ${atTime(version.time)}, after you opened this one.`;
-}
 
 function Value({ value }: { value: Json | undefined }) {
   if (value === undefined) return <span className="entity-review__unset">not set</span>;
@@ -127,16 +109,9 @@ export function Review(props: ReviewProps) {
   const { token } = theme.useToken();
   const client = useQueryClient();
   const save = useSave(entityId, modelRef);
-  const checkSaved = useCheckSaved(entityId);
   const modelName = `${modelRef.entityName}.${modelRef.modelVersion}`;
   const tx = version.transactionId;
-  const live = useRef(true);
-  useEffect(() => {
-    live.current = true;
-    return () => {
-      live.current = false;
-    };
-  }, []);
+  const { live, outcome, setOutcome, checked, latestFailed, clear, check: checkOutcome, loadLatest, unknownUnchecked } = useOutcome(entityId);
 
   const changes = useMemo(() => changesOf(compare(loaded, data)), [loaded, data]);
 
@@ -177,16 +152,8 @@ export function Review(props: ReviewProps) {
   }, [check, changes]);
 
   // What can be fired: the names cyoda-go gives, and where the workflows lead.
-  const names = useQuery({
-    queryKey: ['entity', entityId, 'transitions', tx],
-    queryFn: () => getInstancesGateway().loadTransitionNames(entityId),
-    staleTime: 0,
-  });
-  const workflows = useQuery({
-    queryKey: ['entity', 'workflows', modelRef.entityName, modelRef.modelVersion],
-    queryFn: () => readStoredWorkflows(modelRef),
-    staleTime: 0,
-  });
+  const names = useQuery(transitionNamesQuery(entityId, tx));
+  const workflows = useQuery(workflowsQuery(modelRef));
   const offersFailed = names.isError || workflows.isError;
   const offers = useMemo(
     () => (names.data && workflows.data ? offersOf(names.data, version.state ?? '', workflows.data) : []),
@@ -202,9 +169,6 @@ export function Review(props: ReviewProps) {
   // Saving. A ref, set at once, makes a second click or Enter do nothing.
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome>();
-  const [checked, setChecked] = useState<Checked>();
-  const [latestFailed, setLatestFailed] = useState(false);
   const [modelNote, setModelNote] = useState<string>();
 
   /** What changed in the model, from the one the review started with to the one cyoda-go has now. */
@@ -223,7 +187,6 @@ export function Review(props: ReviewProps) {
     }
   };
 
-  const unknownUnchecked = outcome?.result.kind === 'unknown' && !(checked?.state === 'done' && checked.kind === 'none');
   let saveOff: string | undefined;
   if (busy) saveOff = 'Saving…';
   else if (tx === undefined) saveOff = 'The version the edit started from is not known.';
@@ -237,9 +200,7 @@ export function Review(props: ReviewProps) {
     if (sending.current || saveOff !== undefined || tx === undefined) return;
     sending.current = true;
     setBusy(true);
-    setOutcome(undefined);
-    setChecked(undefined);
-    setLatestFailed(false);
+    clear();
     setModelNote(undefined);
     const changesModel = check.state === 'misfits';
     const modelBefore = model;
@@ -272,119 +233,22 @@ export function Review(props: ReviewProps) {
   };
 
   const reviewAgainstLatest = async () => {
-    setLatestFailed(false);
-    try {
-      const latest = await getInstancesGateway().load(entityId, { muteErrors: true });
-      const latestTx = latest.meta?.transactionId;
-      if (latestTx === undefined) throw new Error('The newest version has no transaction id.');
-      client.setQueryData(['entity', entityId, 'latest'], latest);
-      if (!live.current) return;
-      setOutcome(undefined);
-      setChecked(undefined);
-      onRebased((latest.data ?? {}) as Json, latestTx);
-    } catch {
-      if (live.current) setLatestFailed(true);
-    }
+    const latest = await loadLatest();
+    if (latest !== undefined) onRebased(latest.data, latest.transactionId);
   };
 
+  // The version holds exactly what was sent: this save went through.
   const runCheck = async () => {
     if (tx === undefined) return;
-    setChecked({ state: 'checking' });
-    try {
-      const found = await checkSaved(tx, data);
-      if (!live.current) return;
-      // The version holds exactly what was sent: this save went through.
-      if (found.kind === 'mine' && found.same && found.version.transactionId !== undefined) {
-        onSaved(found.version.transactionId, outcome?.note);
-        return;
-      }
-      setChecked({ state: 'done', ...found });
-    } catch {
-      if (live.current) setChecked({ state: 'failed' });
-    }
+    await checkOutcome(tx, data, (saved) => onSaved(saved, outcome?.note));
   };
 
   // The refusal, at the change it names when there is one.
   const refusal = outcome?.result.kind === 'refused' ? outcome.result : undefined;
   const refusalPath = refusal?.path;
   const refusedAt = refusalPath === undefined ? undefined : changes.find((c) => related(refusalPath, c.path));
-  const refusalText =
-    refusal === undefined
-      ? undefined
-      : `${refusal.detail}${refusal.code === 'TRANSITION_NOT_FOUND' ? ' Your changes may have moved the entity to another workflow.' : ''}`;
+  const refusalAt = refusal === undefined ? undefined : refusalText(refusal, SAVE_WORDS);
 
-  const reviewButton = (against: Version | undefined) => (
-    <Button size="small" onClick={() => void reviewAgainstLatest()}>
-      {against === undefined ? 'Review against the newest version' : `Review against version ${against.number}`}
-    </Button>
-  );
-
-  // What the outcome says: errors as an alert, the rest as a status.
-  let alert: ReactNode = null;
-  let status: ReactNode = null;
-  const result = outcome?.result;
-  if (result?.kind === 'refused' && refusedAt === undefined) {
-    alert = <p>{refusalText}</p>;
-  } else if (result?.kind === 'stale') {
-    alert = (
-      <>
-        <p>
-          {`${savedSince(result.by)} Your changes are kept.`}
-          {result.partly && ' Part of your save may be in it.'}
-        </p>
-        {reviewButton(result.by)}
-      </>
-    );
-  } else if (result?.kind === 'not sent') {
-    if (result.reason === 'newer version') {
-      alert = (
-        <>
-          <p>Nothing was sent: there is a newer version than the one you opened. Your changes are kept.</p>
-          {reviewButton(undefined)}
-        </>
-      );
-    } else if (result.reason === 'transition gone') {
-      alert = <p>{`Nothing was sent: ${outcome?.transition ?? 'the transition'} is no longer offered. Choose again.`}</p>;
-    } else if (result.reason === 'check failed') {
-      alert = (
-        <>
-          <p>Nothing was sent: the check before saving failed.</p>
-          {result.detail && <p>{result.detail}</p>}
-          <Button size="small" onClick={() => void onSave()}>
-            Try again
-          </Button>
-        </>
-      );
-    }
-  } else if (result?.kind === 'unknown') {
-    alert = (
-      <>
-        <p>It is not known whether this was saved.</p>
-        {result.detail && <p>{result.detail}</p>}
-        <Button size="small" loading={checked?.state === 'checking'} onClick={() => void runCheck()}>
-          Check
-        </Button>
-      </>
-    );
-    if (checked?.state === 'failed') status = <p>The versions could not be loaded.</p>;
-    else if (checked?.state === 'done' && checked.kind === 'none') status = <p>There is no newer version so far. You can save again.</p>;
-    else if (checked?.state === 'done' && checked.kind === 'mine') {
-      status = (
-        <>
-          <p>{`Version ${checked.version.number} by you differs from what you sent. Part of your save may be in it.`}</p>
-          {reviewButton(checked.version)}
-        </>
-      );
-    } else if (checked?.state === 'done' && checked.kind === 'other') {
-      status = (
-        <>
-          <p>{`${savedSince(checked.version)} Your changes are kept.`}</p>
-          {reviewButton(checked.version)}
-        </>
-      );
-    }
-  }
-  const latestProblem = latestFailed ? <p>The newest version could not be loaded.</p> : null;
 
   // After a rebase: mine where they changed the same place, theirs by default, and what to redo.
   const overlapping = useMemo(
@@ -460,7 +324,7 @@ export function Review(props: ReviewProps) {
                   ))}
                   {refusedAt === change && (
                     <p role="alert" className="entity-review__note entity-review__refused">
-                      {refusalText}
+                      {refusalAt}
                     </p>
                   )}
                 </li>
@@ -577,14 +441,17 @@ export function Review(props: ReviewProps) {
         <p className="entity-review__sub">
           If someone saved this entity after you opened it, nothing is overwritten. You are told, and your changes stay here.
         </p>
-        <div role="alert" className="entity-review__outcome">
-          {alert}
-          {latestProblem}
-        </div>
-        <div role="status" className="entity-review__outcome">
-          {status}
-          {modelNote !== undefined && <p>{modelNote}</p>}
-        </div>
+        <OutcomeView
+          outcome={outcome}
+          checked={checked}
+          latestFailed={latestFailed}
+          note={modelNote}
+          words={SAVE_WORDS}
+          refusalPlaced={refusedAt !== undefined}
+          onReviewAgainst={() => void reviewAgainstLatest()}
+          onRetry={() => void onSave()}
+          onCheck={() => void runCheck()}
+        />
       </div>
     </Modal>
   );

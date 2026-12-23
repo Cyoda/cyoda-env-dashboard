@@ -3,26 +3,26 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
-import { StateMachineAuditModal } from '../StateMachineAuditModal';
-import { getInstancesGateway } from '../../../api/instances';
+import { WorkflowEvents } from './WorkflowEvents';
+import { getInstancesGateway } from '../../api/instances';
 
-vi.mock('../../../api/instances', async () => {
-  const actual = await vi.importActual<any>('../../../api/instances');
+vi.mock('../../api/instances', async () => {
+  const actual = await vi.importActual<any>('../../api/instances');
   return { ...actual, getInstancesGateway: vi.fn() };
 });
 
-function renderIt(props: { open: boolean; entityId: string }) {
+function renderIt(props: { open: boolean; entityId: string; transactionId?: string; versionName?: string }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <App>
       <QueryClientProvider client={client}>
-        <StateMachineAuditModal {...props} onClose={() => {}} />
+        <WorkflowEvents {...props} onClose={() => {}} />
       </QueryClientProvider>
     </App>
   );
 }
 
-describe('StateMachineAuditModal', () => {
+describe('WorkflowEvents', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('renders audit event rows when loaded', async () => {
@@ -141,5 +141,33 @@ describe('StateMachineAuditModal', () => {
     fireEvent.click(document.querySelector('.ant-select-item-option[title="INFO"]') as HTMLElement);
     await waitFor(() => expect(loadAuditEvents).toHaveBeenCalledTimes(2));
     expect(loadAuditEvents.mock.calls[1][1]).toMatchObject({ severity: 'INFO' });
+  });
+  it('says that cyoda-go keeps the events of few failed attempts', () => {
+    vi.mocked(getInstancesGateway).mockReturnValue({ loadAuditEvents: vi.fn().mockReturnValue(new Promise(() => {})) } as unknown as ReturnType<typeof getInstancesGateway>);
+    renderIt({ open: true, entityId: 'eid' });
+    expect(within(screen.getByRole('dialog')).getByText('cyoda-go does not keep the events of most failed attempts.')).toBeInTheDocument();
+  });
+
+  it('shows the events of the version, and of the whole entity when switched', async () => {
+    const loadAuditEvents = vi.fn().mockResolvedValue({ items: [], hasNext: false });
+    vi.mocked(getInstancesGateway).mockReturnValue({ loadAuditEvents } as unknown as ReturnType<typeof getInstancesGateway>);
+    renderIt({ open: true, entityId: 'eid', transactionId: 'tx-5', versionName: 'version 5' });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAccessibleName('Workflow events of version 5');
+    await waitFor(() => expect(loadAuditEvents).toHaveBeenCalledTimes(1));
+    expect(loadAuditEvents.mock.calls[0][1]).toMatchObject({ transactionId: 'tx-5' });
+    expect(within(dialog).getByRole('radio', { name: 'This version' })).toBeChecked();
+
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'The whole entity' }));
+    await waitFor(() => expect(loadAuditEvents).toHaveBeenCalledTimes(2));
+    expect(loadAuditEvents.mock.calls[1][1].transactionId).toBeUndefined();
+    expect(dialog).toHaveAccessibleName('Workflow events of the whole entity');
+  });
+
+  it('has no switch without a version', () => {
+    vi.mocked(getInstancesGateway).mockReturnValue({ loadAuditEvents: vi.fn().mockResolvedValue({ items: [], hasNext: false }) } as unknown as ReturnType<typeof getInstancesGateway>);
+    renderIt({ open: true, entityId: 'eid' });
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Workflow events of the whole entity');
+    expect(screen.queryByRole('radio', { name: 'This version' })).toBeNull();
   });
 });

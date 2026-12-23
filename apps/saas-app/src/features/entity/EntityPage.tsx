@@ -19,11 +19,13 @@ import { SidePanel } from './side/SidePanel';
 import { Timeline, type TimelineLayout } from './timeline/Timeline';
 import { Tree } from './tree/Tree';
 import { CompareWith } from './CompareWith';
-import { EditActions, Header, type EditActionsProps } from './Header';
+import type { TransitionsProps } from './edit/Transitions';
+import { Actions, Header, type EditActionsProps } from './Header';
 import { Notice } from './Notice';
 import { PathBack, SearchLine, Toolbar } from './Toolbar';
 import { isNotFound, statusOf, useEntity, useVersion, useVersionData } from './useEntity';
 import { useViewState } from './useViewState';
+import { WorkflowEvents } from './WorkflowEvents';
 import './EntityPage.css';
 
 const CodeView = lazy(() => import('../../components/CodeView').then((m) => ({ default: m.CodeView })));
@@ -34,6 +36,8 @@ const EDIT_EARLIER = 'Editing works on the latest version.';
 const EDIT_NUMBERS = 'This browser cannot keep every digit of a number, so editing is off.';
 const EDIT_NO_MODEL = 'Without the model, values cannot be checked, so editing is off.';
 const FINISH_FIRST = 'Finish or cancel the edit first.';
+const TRANSITIONS_EARLIER = 'Transitions work on the latest version.';
+const TRANSITIONS_NUMBERS = 'This browser cannot keep every digit of a number, so transitions are off.';
 const NO_SEARCH_IN_JSON = 'Search works in the tree while you edit';
 const fixValues = (n: number) => `Fix ${n} ${n === 1 ? 'value' : 'values'} first`;
 const NONE: ReadonlySet<string> = new Set();
@@ -666,6 +670,28 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     setOpen((now) => withAll(now, ancestorIds(first.id)));
     setFocusRequest({ id: first.id });
   };
+  // Transitions send the latest version unchanged.
+  let transitionsOff: TransitionsProps['off'];
+  if (deleted !== undefined) transitionsOff = { reason: EDIT_DELETED };
+  else if (earlier || loadingVersion) transitionsOff = { reason: TRANSITIONS_EARLIER };
+  else if (editing) transitionsOff = { reason: FINISH_FIRST };
+  else if (!keepsNumbers()) transitionsOff = { reason: TRANSITIONS_NUMBERS };
+  const latestVersion = useMemo(
+    () => (latestData !== undefined && latestTx !== undefined ? { data: latestData, transactionId: latestTx, state: latestState } : undefined),
+    [latestData, latestTx, latestState],
+  );
+  // Fired: once the page has the new version, it is compared with the one it was fired on.
+  const onFired = useCallback((transactionId: string, before: string) => setSaved({ tx: transactionId, before }), []);
+  const transitions: TransitionsProps = {
+    entityId,
+    modelRef: entity.ref,
+    latest: latestVersion,
+    off: transitionsOff,
+    onFired,
+  };
+  const [eventsOpen, setEventsOpen] = useState(false);
+  const shownNumber = versions.find((v) => v.transactionId !== undefined && v.transactionId === shownTx)?.number;
+
   const editActions: EditActionsProps = {
     editing,
     editOff,
@@ -790,7 +816,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         // The screen around has the model and the id: here only the header's actions.
         <div className="entity-page__header">
           <span className="entity-page__end">
-            <EditActions {...editActions} />
+            <Actions entityId={entityId} transitions={transitions} edit={editActions} />
           </span>
         </div>
       ) : (
@@ -800,6 +826,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
           state={envelope?.meta?.state}
           deleted={deleted !== undefined}
           onCopyId={() => void copy(entityId)}
+          transitions={transitions}
           edit={editActions}
         />
       )}
@@ -834,6 +861,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         failed={entity.versionsFailed ? 'versions' : entity.auditFailed ? 'audit' : undefined}
         onRetry={entity.retryVersions}
         onOpen={onOpenVersion}
+        onOpenEvents={shownTx !== undefined ? () => setEventsOpen(true) : undefined}
         layout={timelineLayout}
         onLayout={setTimelineLayout}
       />
@@ -929,6 +957,13 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
           />
         )}
       </div>
+      <WorkflowEvents
+        open={eventsOpen}
+        onClose={() => setEventsOpen(false)}
+        entityId={entityId}
+        transactionId={shownTx}
+        versionName={shownNumber === undefined ? undefined : `version ${shownNumber}`}
+      />
       {reviewOpen && draft.loaded !== undefined && loadedVersion !== undefined && model !== undefined && entity.ref !== undefined && (
         <Review
           entityId={entityId}

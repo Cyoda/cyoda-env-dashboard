@@ -6,7 +6,7 @@ test('the state machine audit of a transaction shows its state machine events an
   await page.getByRole('tab', { name: 'Audit' }).click();
   const transactionId = (await page.getByRole('row', { name: /CREATE/ }).getByRole('cell').first().textContent())!;
   await page.getByTitle('State Machine Audit for this transaction').click();
-  const audit = page.getByRole('dialog', { name: /State Machine Audit/ });
+  const audit = page.getByRole('dialog', { name: /Workflow events/ });
   // The events cyoda-go records when it creates an entity are INFO events.
   await expect(audit.getByRole('cell', { name: 'STATE_MACHINE_FINISH' })).toBeVisible();
 

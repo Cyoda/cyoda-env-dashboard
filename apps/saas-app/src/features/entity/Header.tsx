@@ -1,5 +1,8 @@
+import type { MouseEvent } from 'react';
 import { Button, Tag, Typography } from 'antd';
+import { useNavigate } from 'react-router-dom';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
+import { Transitions, type TransitionsProps } from './edit/Transitions';
 import { OffButton } from './OffButton';
 
 /** Edit, or while editing Cancel and Review changes. */
@@ -19,14 +22,19 @@ export interface EditActionsProps {
   onReview(): void;
 }
 
-export interface HeaderProps {
+/** The header's actions: Workflow, Transitions, and Edit or what replaces it while editing. */
+export interface ActionsProps {
   entityId: string;
+  transitions: TransitionsProps;
+  edit: EditActionsProps;
+}
+
+export interface HeaderProps extends ActionsProps {
   modelRef?: ModelRef;
   /** The state of the shown version. */
   state?: string;
   deleted: boolean;
   onCopyId(): void;
-  edit: EditActionsProps;
 }
 
 const fixLabel = (n: number) => `Fix ${n} ${n === 1 ? 'value' : 'values'} first`;
@@ -54,8 +62,35 @@ export function EditActions({ editing, editOff, problems, changes, reviewOff, on
   );
 }
 
-/** Model and version, the entity id with a copy button, the state of the version shown; on the right Edit. */
-export function Header({ entityId, modelRef, state, deleted, onCopyId, edit }: HeaderProps) {
+/** The workflow page of the entity: a link, which goes there within the app on a plain click. */
+function WorkflowLink({ entityId }: { entityId: string }) {
+  const navigate = useNavigate();
+  const to = `/instances/${encodeURIComponent(entityId)}/workflow`;
+  const onClick = (event: MouseEvent<HTMLElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(to);
+  };
+  return (
+    <Button href={to} onClick={onClick}>
+      Workflow
+    </Button>
+  );
+}
+
+/** Workflow, Transitions, and Edit, or Cancel and Review changes while editing. */
+export function Actions({ entityId, transitions, edit }: ActionsProps) {
+  return (
+    <>
+      <WorkflowLink entityId={entityId} />
+      <Transitions {...transitions} />
+      <EditActions {...edit} />
+    </>
+  );
+}
+
+/** Model and version, the entity id with a copy button, the state of the version shown; on the right the actions. */
+export function Header({ entityId, modelRef, state, deleted, onCopyId, transitions, edit }: HeaderProps) {
   return (
     <header className="entity-page__header">
       <Typography.Title level={4} style={{ margin: 0 }}>
@@ -68,7 +103,7 @@ export function Header({ entityId, modelRef, state, deleted, onCopyId, edit }: H
       {state && <Tag>{state}</Tag>}
       {deleted && <Tag color="error">DELETED</Tag>}
       <span className="entity-page__end">
-        <EditActions {...edit} />
+        <Actions entityId={entityId} transitions={transitions} edit={edit} />
       </span>
     </header>
   );
