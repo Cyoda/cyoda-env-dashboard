@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { axios } from '..';
 import { HttpInstancesGateway } from './HttpInstancesGateway';
 import { TooManyEntityIdsError } from './errors';
+import { ExactNumber } from '../exactJson';
 
 vi.mock('..', async () => {
   const actual = await vi.importActual<any>('..');
@@ -334,6 +335,51 @@ describe('HttpInstancesGateway.fireLoopback', () => {
     const gw = new HttpInstancesGateway();
     await gw.fireLoopback('a/b', {}, 'tx-1');
     expect(axios.put).toHaveBeenCalledWith('/entity/JSON/a%2Fb', {}, expect.anything());
+  });
+});
+
+describe('HttpInstancesGateway.save', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('PUTs /entity/JSON/{entityId} with If-Match, muted, every digit kept, and gives the transaction id', async () => {
+    (axios.put as any).mockResolvedValueOnce({ data: { transactionId: 'tx-2', entityIds: ['eid'] } });
+    const gw = new HttpInstancesGateway();
+    const body = { big: new ExactNumber('12345678901234567890') };
+    await expect(gw.save('eid', body, 'tx-1')).resolves.toEqual({ transactionId: 'tx-2' });
+    const [url, sent, config] = (axios.put as any).mock.calls[0];
+    expect(url).toBe('/entity/JSON/eid');
+    expect(JSON.stringify(sent)).toBe('{"big":12345678901234567890}');
+    expect(config).toEqual(expect.objectContaining({ headers: { 'If-Match': 'tx-1' }, muteErrors: true }));
+  });
+
+  it('PUTs /entity/JSON/{entityId}/{transition} for a transition, encoded', async () => {
+    (axios.put as any).mockResolvedValueOnce({ data: { transactionId: 'tx-2' } });
+    const gw = new HttpInstancesGateway();
+    await gw.save('a/b', {}, 'tx-1', 'go to next');
+    expect(axios.put).toHaveBeenCalledWith('/entity/JSON/a%2Fb/go%20to%20next', {}, expect.anything());
+  });
+
+  it('gives an empty transaction id when the answer names none', async () => {
+    (axios.put as any).mockResolvedValueOnce({ data: '' });
+    await expect(new HttpInstancesGateway().save('eid', {}, 'tx-1')).resolves.toEqual({ transactionId: '' });
+  });
+});
+
+describe('HttpInstancesGateway.loadTransitionNames', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('GETs /entity/{entityId}/transitions, muted, and gives the names', async () => {
+    (axios.get as any).mockResolvedValueOnce({ data: ['Book', 'Cancel'] });
+    const gw = new HttpInstancesGateway();
+    await expect(gw.loadTransitionNames('a/b')).resolves.toEqual(['Book', 'Cancel']);
+    expect(axios.get).toHaveBeenCalledWith('/entity/a%2Fb/transitions', expect.objectContaining({ muteErrors: true }));
+  });
+
+  it('keeps only names', async () => {
+    (axios.get as any).mockResolvedValueOnce({ data: ['Book', 3, null] });
+    await expect(new HttpInstancesGateway().loadTransitionNames('eid')).resolves.toEqual(['Book']);
+    (axios.get as any).mockResolvedValueOnce({ data: {} });
+    await expect(new HttpInstancesGateway().loadTransitionNames('eid')).resolves.toEqual([]);
   });
 });
 

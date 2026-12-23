@@ -151,6 +151,41 @@ describe('useDraft', () => {
   });
 });
 
+describe('useDraft, the version it started from', () => {
+  it('keeps the transaction id it started from while a newer one arrives', () => {
+    const loaded = parse(LOADED);
+    const hook = renderHook(({ data, tx }) => useDraft(data, MODEL, tx), { initialProps: { data: loaded, tx: 'tx-1' } });
+    expect(hook.result.current.loadedTx).toBe('tx-1');
+    act(() => hook.result.current.start());
+    hook.rerender({ data: parse('{"n":9}'), tx: 'tx-2' });
+    expect(hook.result.current.loadedTx).toBe('tx-1');
+    expect(hook.result.current.loaded).toBe(loaded);
+  });
+
+  it('moves onto a newer version, keeping the changes that fit and telling which do not', () => {
+    const { hook } = setup();
+    act(() => hook.result.current.tree.setText(row(hook, '$.s'), 'mine'));
+    act(() => hook.result.current.tree.setText(row(hook, '$.n'), '6'));
+    act(() => hook.result.current.tree.setType(row(hook, '$.p'), 'STRING'));
+    act(() => hook.result.current.tree.setText(row(hook, '$.p'), 'abc'));
+    const latest = parse('{"big":12345678901234567890,"legs":[{"m":"a"},{"m":"b"}],"n":7,"p":7,"s":"x"}');
+    let rebased: ReturnType<typeof hook.result.current.rebaseOnto>;
+    act(() => {
+      rebased = hook.result.current.rebaseOnto({ data: latest, transactionId: 'tx-2' });
+    });
+    expect(rebased!.overlapping.map((c) => c.path)).toEqual([['n']]);
+    expect(rebased!.unplaced).toEqual([]);
+    const d = hook.result.current;
+    expect(d.loaded).toBe(latest);
+    expect(d.loadedTx).toBe('tx-2');
+    expect(formatJson(d.data)).toContain('"s": "mine"');
+    expect(formatJson(d.data)).toContain('"p": "abc"');
+    expect(formatJson(d.data)).toContain('"n": 7');
+    // The changes are now against the newer version.
+    expect(d.changes.map((c) => c.path)).toEqual([['p'], ['s']]);
+  });
+});
+
 describe('editsOf', () => {
   it('offers Set to null on simple values only, and Remove field never on a list element', () => {
     const { hook } = setup();

@@ -101,7 +101,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     () => (latest.data ? ((latest.data.data ?? {}) as Json) : undefined),
     [latest.data],
   );
-  const draft = useDraft(latestData, model);
+  const draft = useDraft(latestData, model, latestTx);
   const editing = draft.editing;
   // What the page shows: the draft while editing.
   const data = editing ? draft.data : viewed;

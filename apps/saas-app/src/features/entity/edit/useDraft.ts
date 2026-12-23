@@ -4,6 +4,7 @@ import { kindOf, showValue, type Json } from '../lib/json';
 import { emptyOf, removeAt, setAt } from '../lib/draft';
 import { choices, type Model } from '../lib/model';
 import { getAt, isInside, type Path } from '../lib/path';
+import { rebase, type Rebased } from '../lib/rebase';
 import type { Row } from '../lib/rows';
 import { checkInput, typeOf } from '../lib/typeCheck';
 
@@ -31,6 +32,14 @@ export interface Draft {
   replace(data: Json): void;
   /** The version the edit started from; it stays while a newer one arrives. */
   loaded: Json | undefined;
+  /** The transaction id of `loaded`: a save sends it as If-Match. */
+  loadedTx?: string;
+  /**
+   * Moves the edit onto a newer version: it becomes `loaded`, and the changes
+   * that can be placed are kept on it. Drops every input not taken over.
+   * Gives what could not be placed; not editing, it does nothing.
+   */
+  rebaseOnto(latest: { data: Json; transactionId: string }): Rebased;
   /** `compare(loaded, data)` while editing. */
   diff?: DiffNode;
 }
@@ -45,6 +54,7 @@ interface Input {
 
 interface State {
   base: Json;
+  tx?: string;
   draft: Json;
   inputs: ReadonlyMap<string, Input>;
 }
@@ -152,16 +162,16 @@ export function editsOf(row: Row, editor: TreeEditor): { value: boolean; setNull
  * invalid one stays in its row with its problem, and the data keeps the last
  * valid value. Editing starts only with a model.
  */
-export function useDraft(loaded: Json | undefined, model: Model | undefined): Draft {
+export function useDraft(loaded: Json | undefined, model: Model | undefined, loadedTx?: string): Draft {
   const [state, setState] = useState<State>();
 
   const start = useCallback(() => {
     if (loaded === undefined || model === undefined) return;
-    setState({ base: loaded, draft: loaded, inputs: NO_INPUTS });
-  }, [loaded, model]);
+    setState({ base: loaded, tx: loadedTx, draft: loaded, inputs: NO_INPUTS });
+  }, [loaded, loadedTx, model]);
   const discard = useCallback(() => setState(undefined), []);
   const replace = useCallback(
-    (data: Json) => setState((s) => (s ? { base: s.base, draft: data, inputs: NO_INPUTS } : s)),
+    (data: Json) => setState((s) => (s ? { base: s.base, tx: s.tx, draft: data, inputs: NO_INPUTS } : s)),
     [],
   );
 
@@ -234,6 +244,16 @@ export function useDraft(loaded: Json | undefined, model: Model | undefined): Dr
     return out.size === 0 ? NO_PROBLEMS : out;
   }, [inputs]);
 
+  const rebaseOnto = useCallback(
+    (latest: { data: Json; transactionId: string }): Rebased => {
+      if (!state) return { data: latest.data, overlapping: [], unplaced: [] };
+      const rebased = rebase(changes, state.base, latest.data);
+      setState({ base: latest.data, tx: latest.transactionId, draft: rebased.data, inputs: NO_INPUTS });
+      return rebased;
+    },
+    [state, changes],
+  );
+
   return {
     editing: state !== undefined,
     start,
@@ -244,6 +264,8 @@ export function useDraft(loaded: Json | undefined, model: Model | undefined): Dr
     tree,
     replace,
     loaded: state ? state.base : loaded,
+    loadedTx: state ? state.tx : loadedTx,
+    rebaseOnto,
     diff,
   };
 }

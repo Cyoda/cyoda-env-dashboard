@@ -18,3 +18,22 @@ export async function loadSimpleView(ref: ModelRef): Promise<unknown> {
   );
   return response.data;
 }
+
+/**
+ * Asks cyoda-go whether data fits the model, without saving anything or
+ * changing the model. Numbers are sent digit for digit. `message` is
+ * cyoda-go's text: on a misfit it names each one (see features/entity/lib/misfits.ts).
+ */
+export async function validateData(ref: ModelRef, data: unknown): Promise<{ fits: boolean; message: string }> {
+  const config = { muteErrors: true } as unknown as Parameters<typeof axios.post>[2];
+  const response = await axios.post<{ success?: unknown; message?: unknown }>(
+    `/model/validate/${encodeURIComponent(ref.entityName)}/${ref.modelVersion}`,
+    data,
+    config,
+  );
+  const answer = response.data ?? {};
+  return {
+    fits: answer.success === true,
+    message: typeof answer.message === 'string' ? answer.message : '',
+  };
+}
