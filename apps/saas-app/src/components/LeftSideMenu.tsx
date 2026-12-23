@@ -15,6 +15,7 @@ import { HelperStorage } from '../api';
 import { AppLogo } from './AppLogo';
 import { useThemeStore } from '../stores/themeStore';
 import { logout } from '../auth/session';
+import { unsavedWork, unsavedWorkText, type UnsavedWork } from '../auth/unsavedWork';
 import './LeftSideMenu.scss';
 
 const { Sider } = Layout;
@@ -86,9 +87,12 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed: folded, o
   const location = useLocation();
   const [versionModalVisible, setVersionModalVisible] = useState(false);
   const [logoutModalVisible, setLogoutModalVisible] = useState(false);
+  // What the open pages would lose, as it was when Logout was chosen.
+  const [unsaved, setUnsaved] = useState<UnsavedWork[]>([]);
   const { mode, toggleMode } = useThemeStore();
 
   const handleLogoutClick = () => {
+    setUnsaved(unsavedWork());
     setLogoutModalVisible(true);
   };
 
@@ -357,6 +361,9 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed: folded, o
         width={500}
       >
         <p>Do you really want to logout?</p>
+        {unsaved.map((work) => (
+          <p key={work.of}>{unsavedWorkText(work)}</p>
+        ))}
       </Modal>
 
       {/* Version Info Modal */}

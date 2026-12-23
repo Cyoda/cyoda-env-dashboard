@@ -4,6 +4,7 @@ import { Link, useBlocker, type Location } from 'react-router-dom';
 import { keepsNumbers } from '../../api/exactJson';
 import { readJson } from '../../api/readJson';
 import { beforeLoginRedirect, isLoginRedirectSuppressed } from '../../api/redirect';
+import { reportUnsavedWork, type UnsavedWork } from '../../auth/unsavedWork';
 import { useSession } from '../../auth/useSession';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
 import { RedoList } from './edit/RedoList';
@@ -340,6 +341,14 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     if (loss === undefined || edit === undefined || person === undefined) return;
     storeDraft({ ...edit, entityId, person, typedJson, overlapping: rebased?.overlapping ?? [], unplaced: [...redo] });
   };
+  // A logout asks the page what it would discard, and says so in its confirmation.
+  const unsavedNow = useRef<() => UnsavedWork | undefined>();
+  unsavedNow.current = () => {
+    if (loss === undefined) return undefined;
+    const named = entity.ref ? `${entity.ref.entityName}.${entity.ref.modelVersion} ` : '';
+    return { ...loss, of: `${named}${entityId}` };
+  };
+  useEffect(() => reportUnsavedWork(() => unsavedNow.current?.()), []);
   // The session ended and the app goes to the login page.
   useEffect(
     () =>
@@ -405,13 +414,18 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   useEffect(() => {
     if (restoreChecked.current || person === undefined) return;
     const kept = readStoredDraft();
-    if (kept === undefined || kept.entityId !== entityId) {
+    if (kept === undefined) {
       restoreChecked.current = true;
       return;
     }
+    // First: another person never keeps a draft here, of whatever entity.
     if (kept.person !== person) {
       restoreChecked.current = true;
       dropStoredDraft();
+      return;
+    }
+    if (kept.entityId !== entityId) {
+      restoreChecked.current = true;
       return;
     }
     if (editing) {

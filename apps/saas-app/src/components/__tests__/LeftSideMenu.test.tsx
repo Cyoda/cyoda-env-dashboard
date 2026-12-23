@@ -7,6 +7,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { LeftSideMenu } from '../LeftSideMenu';
+import { reportUnsavedWork } from '../../auth/unsavedWork';
 
 const storageMock = vi.hoisted(() => ({
   get: vi.fn(() => null as any),
@@ -191,6 +192,23 @@ describe('LeftSideMenu', () => {
         expect(screen.getByText('Confirm Logout')).toBeInTheDocument();
         expect(screen.getByText('Do you really want to logout?')).toBeInTheDocument();
       });
+    });
+
+    it('says what logging out discards when a page has unsaved changes', async () => {
+      const stop = reportUnsavedWork(() => ({ count: 2, json: false, of: 'shipment.1 e1' }));
+      const user = userEvent.setup({ delay: null });
+      renderWithRouter(<LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} />);
+      await user.click(screen.getByText('Logout'));
+      expect(await screen.findByText('You have 2 unsaved changes to shipment.1 e1. Logging out discards them.')).toBeInTheDocument();
+      stop();
+    });
+
+    it('says nothing of changes when there are none', async () => {
+      const user = userEvent.setup({ delay: null });
+      renderWithRouter(<LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} />);
+      await user.click(screen.getByText('Logout'));
+      await screen.findByText('Do you really want to logout?');
+      expect(screen.queryByText(/unsaved/)).toBeNull();
     });
 
     it('should show both logout buttons in modal', async () => {

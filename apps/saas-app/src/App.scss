@@ -1010,6 +1010,21 @@ div.ant-card.ant-card-borderless > .ant-card-body {
   }
 }
 
+// A link drawn as a button (an <a class="ant-btn">, such as Workflow on the entity page) is also caught
+// by the link rules, `#root a` among them, which win over the rule above: it needs the id as well.
+[data-theme="light"] #root a.ant-btn:not(.ant-btn-dangerous) {
+  &.ant-btn-default,
+  &.ant-btn-text,
+  &.ant-btn-link {
+    &,
+    &:hover,
+    &:focus,
+    &:active {
+      color: var(--refine-primary-text) !important;
+    }
+  }
+}
+
 // Input styling improvements - Dark theme
 [data-theme="dark"] {
   .ant-input,

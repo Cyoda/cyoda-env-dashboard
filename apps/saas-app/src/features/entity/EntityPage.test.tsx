@@ -9,6 +9,8 @@ import { App } from 'antd';
 import { parseExact } from '../../api/exactJson';
 import { redirectToLogin } from '../../api/redirect';
 import { ENTITY_DRAFT_KEY, SESSION_QUERY_KEY } from '../../auth/session';
+import { unsavedWork } from '../../auth/unsavedWork';
+import { storeDraft } from './edit/useDraft';
 import type { EntityChange } from '../../api/instances';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
 import { fakeCodeLayout } from '../../components/__tests__/codeLayout';
@@ -1854,6 +1856,32 @@ describe('EntityPage leaving', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText(/^bob saved version 3 at .*, after you opened this one\. Your changes are kept\./)).toBeInTheDocument();
     expect(gateway.save).toHaveBeenCalledWith('e1', expect.objectContaining({ note: 'via JFK!' }), 'b', undefined);
+  });
+
+  it('tells a logout what it would discard', async () => {
+    const { user } = await edit();
+    expect(unsavedWork()).toEqual([]);
+    await user.type(box('$.note'), '!');
+    expect(unsavedWork()).toEqual([{ count: 1, json: false, of: 'shipment.1 e1' }]);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    await screen.findByRole('button', { name: 'Edit' });
+    expect(unsavedWork()).toEqual([]);
+  });
+
+  it("deletes another person's draft unseen, whatever entity it is of", async () => {
+    storeDraft({ entityId: 'e9', person: PERSON, base: {}, data: { note: 'mine' }, inputs: [], overlapping: [], unplaced: [] });
+    renderPage(BASE, { modelRef: REF }, 'person-2');
+    await loaded();
+    await waitFor(() => expect(stored()).toBeNull());
+  });
+
+  it("keeps the person's own draft of another entity for that entity", async () => {
+    storeDraft({ entityId: 'e9', person: PERSON, base: {}, data: { note: 'mine' }, inputs: [], overlapping: [], unplaced: [] });
+    renderPage();
+    await loaded();
+    await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
+    expect(parseExact(stored()!)).toMatchObject({ entityId: 'e9' });
   });
 
   it('gives another person no draft, and deletes it', async () => {
