@@ -65,6 +65,38 @@ describe('rebase', () => {
     expect(result.unplaced).toEqual(mine);
   });
 
+  it('cannot place a list I reshaped inside a list whose elements they added before it', () => {
+    const { mine, result } = run(
+      '{"legs":[{"id":"A","s":[1]},{"id":"B","s":[1]}]}',
+      '{"legs":[{"id":"A","s":[1]},{"id":"B","s":[1,2]}]}',
+      '{"legs":[{"id":"Z","s":[9]},{"id":"A","s":[1]},{"id":"B","s":[1]}]}',
+    );
+    expect(showValue(result.data)).toBe('{"legs":[{"id":"Z","s":[9]},{"id":"A","s":[1]},{"id":"B","s":[1]}]}');
+    expect(result.unplaced).toEqual(mine);
+    expect(result.overlapping).toEqual([]);
+  });
+
+  it('cannot place, and does not throw for, a list I reshaped inside a list whose elements they removed', () => {
+    const { mine, result } = run(
+      '{"legs":[{"id":"A","s":[1]},{"id":"B","s":[1]}]}',
+      '{"legs":[{"id":"A","s":[1]},{"id":"B","s":[1,2]}]}',
+      '{"legs":[{"id":"B","s":[1]}]}',
+    );
+    expect(showValue(result.data)).toBe('{"legs":[{"id":"B","s":[1]}]}');
+    expect(result.unplaced).toEqual(mine);
+    expect(result.overlapping).toEqual([]);
+  });
+
+  it('cannot place a change two levels inside a list whose elements they added', () => {
+    const { mine, result } = run(
+      '{"legs":[{"o":{"x":1}},{"o":{"x":2}}]}',
+      '{"legs":[{"o":{"x":1}},{"o":{"x":3}}]}',
+      '{"legs":[{"o":{"x":0}},{"o":{"x":1}},{"o":{"x":2}}]}',
+    );
+    expect(showValue(result.data)).toBe('{"legs":[{"o":{"x":0}},{"o":{"x":1}},{"o":{"x":2}}]}');
+    expect(result.unplaced).toEqual(mine);
+  });
+
   it('places my changes inside a list they changed only inside', () => {
     const { result } = run(
       '{"legs":[{"m":"a"},{"m":"b"}]}',

@@ -186,6 +186,21 @@ describe('useDraft, the version it started from', () => {
   });
 });
 
+describe('useDraft, moving onto a version that removed an element', () => {
+  it('does not throw, and gives the change it cannot place', () => {
+    const { hook } = setup('{"legs":[{"m":"a","s":[1]},{"m":"b","s":[1]}]}');
+    act(() => hook.result.current.replace(parse('{"legs":[{"m":"a","s":[1]},{"m":"b","s":[1,2]}]}')));
+    const latest = parse('{"legs":[{"m":"b","s":[1]}]}');
+    let rebased: ReturnType<typeof hook.result.current.rebaseOnto> | undefined;
+    act(() => {
+      rebased = hook.result.current.rebaseOnto({ data: latest, transactionId: 'tx-2' });
+    });
+    expect(rebased!.unplaced.map((c) => c.path)).toEqual([['legs', 1, 's', 1]]);
+    expect(hook.result.current.data).toBe(latest);
+    expect(hook.result.current.loadedTx).toBe('tx-2');
+  });
+});
+
 describe('editsOf', () => {
   it('offers Set to null on simple values only, and Remove field never on a list element', () => {
     const { hook } = setup();

@@ -124,7 +124,8 @@ function replayList(list: Json[], changes: Change[]): Json[] {
  * changed the same place differently, theirs stays and mine is returned in
  * `overlapping`. The same change on both sides is no conflict. A list in
  * which I added or removed elements is placed whole, and only if they did
- * not change it. Neither input is changed.
+ * not change it. Neither input is changed, and it never throws: what it
+ * cannot place is in `unplaced`.
  */
 export function rebase(mine: Change[], loaded: Json, theirs: Json): Rebased {
   const result: Rebased = { data: theirs, overlapping: [], unplaced: [] };
@@ -134,27 +135,35 @@ export function rebase(mine: Change[], loaded: Json, theirs: Json): Rebased {
   const myLists = reshapedLists(mine);
 
   // A list of mine is decided once, for every change of mine inside it.
-  const listOutcome = new Map<string, 'placed' | 'same' | 'overlapping' | 'unplaced'>();
-  const decideList = (list: Path): 'placed' | 'same' | 'overlapping' | 'unplaced' => {
-    const key = JSON.stringify(list);
-    const known = listOutcome.get(key);
-    if (known) return known;
+  type Outcome = 'placed' | 'same' | 'overlapping' | 'unplaced';
+  const listOutcome = new Map<string, Outcome>();
+  const decide = (list: Path): Outcome => {
+    // Inside a list they reshaped, a position may name another element now.
+    if (outermost(list, theirLists) !== undefined) return 'unplaced';
     const inside = mine.filter((c) => strictlyInside(c.path, list)).map((c) => below(c, list.length));
     const myList = replay(getAt(loaded, list), inside);
     const touching = their.filter((t) => related(basePath(t), list));
-    let outcome: 'placed' | 'same' | 'overlapping' | 'unplaced';
     const theirList = getAt(theirs, list);
     if (touching.length === 0 && myList !== undefined) {
-      outcome = 'placed';
       result.data = setAt(result.data, list, myList);
-    } else if (myList !== undefined && theirList !== undefined && sameValue(theirList, myList)) {
-      outcome = 'same';
-    } else if (touching.some((t) => isInside(list, basePath(t)))) {
-      outcome = 'overlapping';
-    } else {
-      outcome = 'unplaced';
+      return 'placed';
     }
-    listOutcome.set(key, outcome);
+    if (myList !== undefined && theirList !== undefined && sameValue(theirList, myList)) return 'same';
+    if (touching.some((t) => isInside(list, basePath(t)))) return 'overlapping';
+    return 'unplaced';
+  };
+  const decideList = (list: Path): Outcome => {
+    const key = JSON.stringify(list);
+    let outcome = listOutcome.get(key);
+    if (outcome === undefined) {
+      try {
+        outcome = decide(list);
+      } catch {
+        // Rebase never throws: what it cannot place is given back.
+        outcome = 'unplaced';
+      }
+      listOutcome.set(key, outcome);
+    }
     return outcome;
   };
 
