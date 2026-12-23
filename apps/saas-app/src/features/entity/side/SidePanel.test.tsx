@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -6,6 +7,7 @@ import type { Json } from '../lib/json';
 import { parseSimpleView } from '../lib/model';
 import { visibleRows } from '../lib/rows';
 import type { Version } from '../lib/versions';
+import { utcText, whenText } from '../timeline/format';
 
 type Loader = ReturnType<typeof import('../useEntity').useVersionData>;
 // The page loads the versions once, for the panel and the timeline; the panel only reads them.
@@ -57,6 +59,9 @@ interface Opts {
 const onSelect = vi.fn();
 const onOpenVersion = vi.fn();
 const onCopy = vi.fn();
+const onOpenAlone = vi.fn();
+const onShown = vi.fn();
+const actions = { onSelect, onOpenVersion, onCopy, onOpenAlone, onShown, shown: true };
 function setup({ data = WHOLE, model = MODEL, id, versions = VERSIONS }: Opts = {}) {
   const json = parse(data);
   return render(
@@ -66,9 +71,7 @@ function setup({ data = WHOLE, model = MODEL, id, versions = VERSIONS }: Opts = 
       model={model}
       versions={versions}
       history={loader as Loader}
-      onSelect={onSelect}
-      onOpenVersion={onOpenVersion}
-      onCopy={onCopy}
+      {...actions}
     />,
   );
 }
@@ -92,7 +95,7 @@ describe('SidePanel without a field', () => {
     const { rerender } = setup({ data: '{"a":1}', model: parseSimpleView({ model: { $: { '.a': 'INTEGER', '.b': 'STRING' } } }) });
     expect(screen.getByText('1 value set. The model has 1 more field that is not set here.')).toBeInTheDocument();
     rerender(
-      <SidePanel data={parse('{"a":1}')} versions={VERSIONS} history={loader as Loader} onSelect={onSelect} onOpenVersion={onOpenVersion} onCopy={onCopy} />,
+      <SidePanel data={parse('{"a":1}')} versions={VERSIONS} history={loader as Loader} {...actions} />,
     );
     expect(screen.getByText('1 value set.')).toBeInTheDocument();
   });
@@ -109,7 +112,7 @@ describe('SidePanel with a field', () => {
   it('shows the path, the whole value, the types and the unique key', () => {
     setup({ id: '$.k0' });
     expect(screen.getByText('$.k0')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Value of $.k0' })).toHaveTextContent('v');
+    expect(screen.getByRole('region', { name: 'Value of $.k0' }).textContent).toBe('"v"');
     expect(screen.getByText('STRING')).toBeInTheDocument();
     expect(screen.getByText(/Part of the unique key/)).toHaveTextContent('Part of the unique key by-k0.');
   });
@@ -149,7 +152,7 @@ describe('SidePanel with a field', () => {
     const long = `${'0123456789'.repeat(1000)}`;
     setup({ data: `{"s":"${long}"}`, model: parseSimpleView({ model: { $: { '.s': 'STRING' } } }), id: '$.s' });
     const box = screen.getByRole('region', { name: 'Value of $.s' });
-    expect(box.textContent).toBe(long);
+    expect(box.textContent).toBe(`"${long}"`);
     expect(box).toHaveAttribute('tabindex', '0');
     expect(box.style.overflow).toBe('auto');
     expect(box.style.maxHeight).toBeTruthy();
@@ -160,10 +163,50 @@ describe('SidePanel with a field', () => {
     expect(screen.getByRole('region', { name: 'Value of $.n' })).toHaveTextContent('12345678901234567890.50');
   });
 
+  it('shows a value as JSON, so that a string never reads as null, a number or nothing', () => {
+    const data = '{"a":"","b":" ","c":"null","d":"5","e":null,"f":5,"g":true,"o":{"y":1,"x":"2"}}';
+    const none = parseSimpleView({ model: { $: {} } });
+    const shown: [string, string, string][] = [
+      ['$.a', '""', 'string'], ['$.b', '" "', 'string'], ['$.c', '"null"', 'string'], ['$.d', '"5"', 'string'],
+      ['$.e', 'null', 'null'], ['$.f', '5', 'number'], ['$.g', 'true', 'boolean'],
+      ['$.o', '{\n  "x": "2",\n  "y": 1\n}', 'object'],
+    ];
+    for (const [id, text, kind] of shown) {
+      const { unmount } = setup({ data, model: none, id });
+      const box = screen.getByRole('region', { name: `Value of ${id}` });
+      expect(box.textContent).toBe(text);
+      expect(box).toHaveClass(`entity-side__value--${kind}`);
+      unmount();
+    }
+  });
+
+  it('copies a string as its text', async () => {
+    setup({ data: '{"d":"5"}', model: parseSimpleView({ model: { $: { '.d': 'STRING' } } }), id: '$.d' });
+    await userEvent.click(screen.getByRole('button', { name: 'Copy value' }));
+    expect(onCopy).toHaveBeenLastCalledWith('5');
+  });
+
+  it('opens a set object or list alone, not a value, an unset field or a removed row', async () => {
+    const first = setup({ data: LEGS, model: LEGS_MODEL, id: '$.legs[2]' });
+    await userEvent.click(screen.getByRole('button', { name: 'Open alone' }));
+    expect(onOpenAlone).toHaveBeenCalledWith(expect.objectContaining({ id: '$.legs[2]' }));
+    first.unmount();
+    const lists = setup({ data: LEGS, model: LEGS_MODEL, id: '$.legs' });
+    expect(screen.getByRole('button', { name: 'Open alone' })).toBeInTheDocument();
+    lists.unmount();
+    // A value, an unset object.
+    const without: Opts[] = [{ data: LEGS, model: LEGS_MODEL, id: '$.legs[2].m' }, { id: '$.o' }, { id: '$.k0' }];
+    for (const opts of without) {
+      const { unmount } = setup(opts);
+      expect(screen.queryByRole('button', { name: 'Open alone' })).toBeNull();
+      unmount();
+    }
+  });
+
   it('offers no path for a removed row', () => {
     const removed = { ...rowOf(parse(WHOLE), '$.k0'), change: 'removed' as const, id: '$.legs[-2]' };
     render(
-      <SidePanel row={removed} data={parse(WHOLE)} versions={VERSIONS} history={loader as Loader} onSelect={onSelect} onOpenVersion={onOpenVersion} onCopy={onCopy} />,
+      <SidePanel row={removed} data={parse(WHOLE)} versions={VERSIONS} history={loader as Loader} {...actions} />,
     );
     expect(screen.queryByRole('button', { name: 'Copy path' })).toBeNull();
     expect(screen.queryByText('$.legs[-2]')).toBeNull();
@@ -178,14 +221,13 @@ describe('SidePanel with a field', () => {
         versions={VERSIONS}
         history={loader as Loader}
         otherVersion="version 4"
-        onSelect={onSelect}
-        onOpenVersion={onOpenVersion}
-        onCopy={onCopy}
+        {...actions}
       />,
     );
     expect(screen.getByText('This field is only in version 4.')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Value of k0 in version 4' })).toHaveTextContent('v');
+    expect(screen.getByRole('region', { name: 'Value of k0 in version 4' })).toHaveTextContent('"v"');
     expect(screen.queryByRole('button', { name: 'Copy value' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open alone' })).toBeNull();
   });
 });
 
@@ -206,6 +248,11 @@ describe('SidePanel field in a list', () => {
     const list = screen.getByRole('list', { name: 'The same field in every element' });
     expect(within(list).getAllByRole('button')).toHaveLength(6);
     expect(within(list).getByRole('button', { name: /m9/ })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('names the list by its path, also in a list of lists', () => {
+    setup({ data: '{"a":[[{"m":1},{"m":2}],[{"m":3}]]}', model: parseSimpleView({ model: { $: {} } }), id: '$.a[0][1].m' });
+    expect(screen.getByRole('heading', { name: 'In every element of $.a[0]' })).toBeInTheDocument();
   });
 
   it('says that the history follows the position', () => {
@@ -231,7 +278,10 @@ describe('Field history', () => {
     expect(entries[1]).toHaveTextContent('1');
     expect(entries[1]).toHaveTextContent('p1');
     expect(entries[1]).toHaveTextContent('Created');
-    expect(within(entries[0]).getByText(/2026/).closest('[title]')).toHaveAttribute('title', expect.stringContaining('2026-12-02'));
+    // Times as the timeline writes them, UTC in the tooltip.
+    const time = entries[0].querySelector('time')!;
+    expect(time.textContent).toBe(whenText('2026-12-02T10:00:00Z'));
+    expect(time).toHaveAttribute('title', utcText('2026-12-02T10:00:00Z'));
     await userEvent.click(entries[0]);
     expect(onOpenVersion).toHaveBeenCalledWith('b');
   });
@@ -267,6 +317,11 @@ describe('Field history', () => {
     expect(loader.retry).toHaveBeenCalled();
   });
 
+  it('keeps the history of a field named *', () => {
+    setup({ data: '{"*":5}', model: parseSimpleView({ model: { $: {} } }), id: '$["*"]' });
+    expect(screen.getByRole('heading', { name: 'History of this field' })).toBeInTheDocument();
+  });
+
   it('says Loading… while versions come in', () => {
     loader.loading = true;
     setup({ data: '{"n":2}', model: N, id: '$.n' });
@@ -275,8 +330,13 @@ describe('Field history', () => {
 });
 
 describe('Hiding the panel', () => {
+  function Shown() {
+    const [shown, setShown] = useState(true);
+    return <SidePanel data={parse(WHOLE)} model={MODEL} versions={VERSIONS} history={loader as Loader} {...actions} shown={shown} onShown={setShown} />;
+  }
+
   it('hides and shows it, and the focus stays on the button', async () => {
-    setup();
+    render(<Shown />);
     const hide = screen.getByRole('button', { name: 'Hide the side panel' });
     expect(hide).toHaveAttribute('aria-expanded', 'true');
     const target = hide.getAttribute('aria-controls')!;

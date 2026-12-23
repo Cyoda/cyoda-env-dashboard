@@ -55,6 +55,20 @@
   border-radius: var(--entity-side-radius);
 }
 
+/* Values in the colours the tree gives them. */
+.entity-side__value--number {
+  color: var(--entity-side-number);
+}
+
+.entity-side__value--boolean {
+  color: var(--entity-side-boolean);
+}
+
+.entity-side__value--null {
+  color: var(--entity-side-sub);
+  font-weight: 600;
+}
+
 .entity-side__actions {
   display: flex;
   flex-wrap: wrap;

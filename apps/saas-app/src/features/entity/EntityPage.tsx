@@ -16,7 +16,7 @@ import { CompareWith } from './CompareWith';
 import { Header } from './Header';
 import { Notice } from './Notice';
 import { PathBack, SearchLine, Toolbar } from './Toolbar';
-import { useEntity, useVersion, useVersionData } from './useEntity';
+import { isNotFound, statusOf, useEntity, useVersion, useVersionData } from './useEntity';
 import { useViewState } from './useViewState';
 import './EntityPage.css';
 
@@ -52,10 +52,6 @@ function instancesLink(ref: ModelRef | undefined): string {
   return `/instances?${params.toString()}`;
 }
 
-function statusOf(error: unknown): number | undefined {
-  return (error as { response?: { status?: number } } | null)?.response?.status;
-}
-
 /**
  * One entity: its data as a tree or as JSON, with search, the versions in
  * the address and the notices about what is shown. The address holds the
@@ -73,10 +69,18 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   const asked = view.version !== undefined && view.version !== latestTx ? view.version : undefined;
   const listed = versions.length > 0 ? versions.some((v) => v.transactionId === asked) : undefined;
   const other = useVersion(entityId, asked !== undefined && listed !== false ? asked : undefined);
-  const missingVersion = asked !== undefined && (listed === false || other.isError);
-  const envelope = asked !== undefined && !missingVersion ? other.data : latest.data;
+  // Missing: not in the list, or cyoda-go does not find it. Any other failure can be tried again.
+  const missingVersion = asked !== undefined && (listed === false || (other.isError && isNotFound(other.error)));
+  const failedVersion = asked !== undefined && !missingVersion && other.isError;
+  const askedNumber = asked === undefined ? undefined : versions.find((v) => v.transactionId === asked)?.number;
+  const wanted = asked !== undefined && !missingVersion && !failedVersion ? other.data : latest.data;
+  // While another version loads, the one shown before stays, so that the tree and the panel keep the focus.
+  const loadingVersion = asked !== undefined && !missingVersion && !failedVersion && other.data === undefined;
+  const [held, setHeld] = useState(wanted);
+  if (wanted !== undefined && wanted !== held) setHeld(wanted);
+  const envelope = wanted ?? (loadingVersion ? held : undefined);
   const shownTx = envelope?.meta?.transactionId;
-  const earlier = asked !== undefined && !missingVersion && envelope !== undefined && latestTx !== undefined;
+  const earlier = shownTx !== undefined && latestTx !== undefined && shownTx !== latestTx;
   const data = useMemo<Json | undefined>(() => (envelope ? ((envelope.data ?? {}) as Json) : undefined), [envelope]);
 
   const model = entity.model.data;
@@ -85,13 +89,25 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   const showUnset = unsetWanted && model !== undefined;
 
   // The part open alone, when the shown version has it.
-  const root = useMemo<Path>(() => {
-    const path = view.alone === undefined ? undefined : parsePath(view.alone);
-    if (!path || data === undefined) return [];
-    const at = getAt(data, path);
-    return at !== undefined && (kindOf(at) === 'object' || kindOf(at) === 'list') ? path : [];
+  const [root, partGone] = useMemo((): [Path, boolean] => {
+    if (view.alone === undefined || data === undefined) return [[], false];
+    const path = parsePath(view.alone);
+    const at = path && getAt(data, path);
+    return path && at !== undefined && (kindOf(at) === 'object' || kindOf(at) === 'list') ? [path, false] : [[], true];
   }, [view.alone, data]);
   const part = useMemo(() => (data === undefined ? undefined : getAt(data, root)), [data, root]);
+  // A part the shown version lacks leaves the address, and a notice says so until another version or part is shown.
+  const [missingPart, setMissingPart] = useState<{ path: string; tx?: string }>();
+  const goneAlone = partGone && !loadingVersion ? view.alone : undefined;
+  useEffect(() => {
+    if (goneAlone === undefined) return;
+    setMissingPart({ path: goneAlone, tx: shownTx });
+    setView({ alone: undefined }, 'replace');
+  }, [goneAlone, shownTx, setView]);
+  useEffect(() => {
+    if (root.length > 0) setMissingPart(undefined);
+  }, [root]);
+  useEffect(() => setMissingPart((now) => (now && now.tx !== shownTx ? undefined : now)), [shownTx]);
 
   // Comparing with the version in the address, when it is listed, has data and is not the one shown.
   const comparable = useMemo(
@@ -128,9 +144,14 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     () => (diff === undefined || data === undefined ? undefined : changedRows({ data, root, open: NONE, showUnset: false, diff })),
     [diff, data, root],
   );
-  const [changeAt, setChangeAt] = useState(-1);
+  // The step position belongs to one comparison: a new one starts before the first change.
+  const [stepped, setStepped] = useState<{ of?: typeof changes; at: number }>({ at: -1 });
+  const changeAt = changes !== undefined && stepped.of === changes ? stepped.at : -1;
   const [onlyChanges, setOnlyChanges] = useState(false);
-  useEffect(() => setChangeAt(-1), [changes]);
+  // Only changes ends with the comparison, also when Back ends it.
+  useEffect(() => {
+    if (!comparing) setOnlyChanges(false);
+  }, [comparing]);
 
   const [open, setOpen] = useState<ReadonlySet<string>>(NONE);
   const [selected, setSelected] = useState<string | undefined>(view.field);
@@ -147,14 +168,16 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     [q, data, model, root, showUnset],
   );
 
-  // A new query opens what it needs, once: a later Collapse all wins until the query changes.
+  // A new query opens what it needs, once: a later Collapse all wins until the query or the version changes.
+  const searchKey = (text: string) => `${shownTx ?? ''}\n${text}`;
   const searched = useRef('');
+  const key = searchKey(q);
   useEffect(() => {
-    if (q === searched.current) return;
-    searched.current = q;
+    if (key === searched.current) return;
+    searched.current = key;
     setHit(-1);
     if (found.here.length > 0) setOpen((now) => withAll(now, parentsOf(found.here)));
-  }, [q, found]);
+  }, [key, found]);
 
   // The field in the address is selected and shown.
   useEffect(() => {
@@ -195,7 +218,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   const compareSettling =
     view.compareWith !== undefined && diff === undefined && compareState !== 'failed' && !entity.versionsFailed;
   const missingField =
-    view.field !== undefined && places && !entity.model.isLoading && !compareSettling && !places.has(view.field)
+    view.field !== undefined && places && !loadingVersion && !entity.model.isLoading && !compareSettling && !places.has(view.field)
       ? view.field
       : undefined;
   const selectedRow = view.field === undefined ? undefined : places?.get(view.field);
@@ -212,7 +235,20 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     });
     return out;
   }, [markPath, versions, history.loaded]);
-  const timelineVersions = useMemo(() => versions.filter((v) => v.kind !== 'deleted'), [versions]);
+  // Without the audit, the shown and the latest version still have their state from the entity itself.
+  const shownState = envelope?.meta?.state;
+  const latestState = latest.data?.meta?.state;
+  const timelineVersions = useMemo(
+    () =>
+      versions
+        .filter((v) => v.kind !== 'deleted')
+        .map((v) => {
+          if (v.state !== undefined || v.transactionId === undefined) return v;
+          const state = v.transactionId === shownTx ? shownState : v.transactionId === latestTx ? latestState : undefined;
+          return state === undefined ? v : { ...v, state };
+        }),
+    [versions, shownTx, shownState, latestTx, latestState],
+  );
   const [timelineLayout, setTimelineLayout] = useState<TimelineLayout>();
 
   // Focus goes somewhere sensible when the control that had it goes away.
@@ -229,7 +265,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
-      if (inTextField(event.target)) return;
+      if (inTextField(event.target) || inDialog(event.target)) return;
       const input = searchRef.current?.input;
       if (!input || inHiddenTab(input)) return;
       event.preventDefault();
@@ -306,6 +342,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   );
   const onCopy = useCallback((row: Row, what: 'value' | 'path') => void copy(copyText(row, what)), [copy]);
   const onOpenAlone = useCallback((row: Row) => setView({ alone: formatPath(row.path) }), [setView]);
+  const [panelShown, setPanelShown] = useState(true);
 
   const count = tree ? found.here.length : jsonHits;
   const step = (direction: 1 | -1) => {
@@ -315,7 +352,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     const matches = late ? findInEntity(typed, { data, model, root, open: NONE, showUnset }).here : found.here;
     if (late) {
       // What the search effect would do once the deferred text arrives.
-      searched.current = typed;
+      searched.current = searchKey(typed);
       if (matches.length > 0) setOpen((was) => withAll(was, parentsOf(matches)));
     }
     const total = tree ? matches.length : count;
@@ -330,25 +367,33 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     }
   };
 
+  // The rows Only matches and Only changes keep, with their parents: stepping skips the others.
+  const kept = useMemo(() => {
+    if (!onlyIds) return undefined;
+    const out = new Set(onlyIds);
+    for (const id of onlyIds) for (const above of ancestorIds(id)) out.add(above);
+    return out;
+  }, [onlyIds]);
   const stepChange = (direction: 1 | -1) => {
     const list = changes?.top ?? [];
     const n = list.length;
-    if (n === 0) return;
-    const next = changeAt < 0 || changeAt >= n ? (direction > 0 ? 0 : n - 1) : (changeAt + direction + n) % n;
-    setChangeAt(next);
-    setOpen((now) => withAll(now, ancestorIds(list[next])));
-    onSelect(list[next], 'keyboard');
+    let next = changeAt;
+    for (let tries = 0; tries < n; tries++) {
+      next = next < 0 || next >= n ? (direction > 0 ? 0 : n - 1) : (next + direction + n) % n;
+      if (kept && !kept.has(list[next])) continue;
+      const id = list[next];
+      setStepped({ of: changes, at: next });
+      setOpen((now) => withAll(now, ancestorIds(id)));
+      onSelect(id, 'keyboard');
+      return;
+    }
   };
 
+  // A row only the other version has goes with it.
+  const removedField = selectedRow?.change === 'removed' ? { field: undefined } : {};
   const toggleCompare = () => {
-    if (comparing) {
-      setOnlyChanges(false);
-      // A row only the other version has goes with it.
-      const gone = selectedRow?.change === 'removed';
-      setView(gone ? { compareWith: undefined, field: undefined } : { compareWith: undefined });
-    } else if (defaultOther !== undefined) {
-      setView({ compareWith: defaultOther.transactionId });
-    }
+    if (comparing) setView({ compareWith: undefined, ...removedField });
+    else if (defaultOther !== undefined) setView({ compareWith: defaultOther.transactionId });
   };
 
   const expandAll = () => {
@@ -451,6 +496,10 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
       )}
       <Notice
         missingVersion={missingVersion}
+        failedVersion={failedVersion ? { number: askedNumber } : undefined}
+        onRetryVersion={() => void other.refetch()}
+        loadingVersion={loadingVersion && data !== undefined ? { number: askedNumber } : undefined}
+        missingPart={missingPart?.tx === shownTx ? missingPart?.path : undefined}
         missingField={missingField}
         earlier={
           earlier
@@ -506,7 +555,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         versions={versions}
         shown={shownTx}
         other={withVersion}
-        onChoose={(transactionId) => setView({ compareWith: transactionId })}
+        onChoose={(transactionId) => setView({ compareWith: transactionId, ...removedField })}
         state={compareState}
         onRetry={() => void otherQuery.refetch()}
         at={changeAt}
@@ -525,7 +574,7 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
         onOnly={() => setOnly((on) => !on)}
         unset={tree ? found.unset : 0}
         onUnset={showUnsetMatches}
-        outside={found.outside}
+        outside={tree ? found.outside : 0}
         onOutside={showOutside}
       />
       {root.length > 0 && <PathBack root={root} onOpen={openLevel} />}
@@ -544,6 +593,9 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
             onSelect={onPick}
             onOpenVersion={onOpenVersion}
             onCopy={(text) => void copy(text)}
+            onOpenAlone={onOpenAlone}
+            shown={panelShown}
+            onShown={setPanelShown}
           />
         )}
       </div>

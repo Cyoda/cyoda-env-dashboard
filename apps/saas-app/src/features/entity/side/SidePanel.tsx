@@ -1,6 +1,7 @@
 import { useId, useMemo, useState, type CSSProperties } from 'react';
 import { Button, theme, Typography } from 'antd';
-import type { Json } from '../lib/json';
+import { useValueColours } from '../../../components/themeMode';
+import { formatJson, kindOf, showValue, type Json } from '../lib/json';
 import { typesLabel, uniqueKeysOf, type Model } from '../lib/model';
 import { formatPath, getAt, type Path } from '../lib/path';
 import { copyText, hasFieldHistory, preview, visibleRows, type Row } from '../lib/rows';
@@ -22,6 +23,11 @@ export interface SidePanelProps {
   onSelect(id?: string): void;
   onOpenVersion(transactionId: string): void;
   onCopy(text: string): void;
+  /** Shows a set object or list by itself. */
+  onOpenAlone(row: Row): void;
+  /** Whether the panel is shown; the page keeps it, so it holds while versions change. */
+  shown: boolean;
+  onShown(shown: boolean): void;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -88,25 +94,27 @@ function Shortcuts() {
   );
 }
 
+/** Where the innermost list position is in the path; -1 outside a list. */
+function innermostList(path: Path): number {
+  return path.map((s) => typeof s).lastIndexOf('number');
+}
+
 /** The same for every element of the innermost list, so the siblings stay mounted (and keep the focus) when one is chosen. */
-function listKey(row: Row): string {
-  const at = row.path.map((s) => typeof s).lastIndexOf('number');
+function listKey(row: Row, at: number): string {
   return formatPath(row.path.map((s, k) => (k === at ? '*' : s)));
 }
 
 /** The same field in the other elements of the innermost list, the selected one among them. */
-function Siblings({ row, data, onSelect }: { row: Row; data: Json; onSelect(id: string): void }) {
+function Siblings({ row, at, data, onSelect }: { row: Row; at: number; data: Json; onSelect(id: string): void }) {
   const [all, setAll] = useState(false);
-  const at = row.path.map((s) => typeof s).lastIndexOf('number');
   const list = at < 0 ? undefined : getAt(data, row.path.slice(0, at));
   if (!Array.isArray(list) || list.length < 2) return null;
   const mine = row.path[at] as number;
   const indexes = all || list.length <= FIRST + 1 ? list.map((_, i) => i) : [...new Set([...list.slice(0, FIRST).keys(), mine])];
-  const label = at > 0 ? String(row.path[at - 1]) : 'the list';
   const pathAt = (i: number): Path => row.path.map((s, k) => (k === at ? i : s));
   return (
     <>
-      <h3>In every element of {label}</h3>
+      <h3>In every element of {formatPath(row.path.slice(0, at))}</h3>
       <ul className="entity-side__entries" aria-label="The same field in every element">
         {indexes.map((i) => {
           const other = getAt(data, pathAt(i));
@@ -135,9 +143,10 @@ function Siblings({ row, data, onSelect }: { row: Row; data: Json; onSelect(id: 
 }
 
 /** The whole entity, or the selected field with its history. Can be hidden. */
-export function SidePanel({ row, data, model, versions, history, otherVersion, onSelect, onOpenVersion, onCopy }: SidePanelProps) {
+export function SidePanel(props: SidePanelProps) {
+  const { row, data, model, versions, history, otherVersion, onSelect, onOpenVersion, onCopy, onOpenAlone, shown, onShown } = props;
   const { token } = theme.useToken();
-  const [shown, setShown] = useState(true);
+  const values = useValueColours();
   const bodyId = useId();
 
   const removed = row?.change === 'removed';
@@ -154,6 +163,8 @@ export function SidePanel({ row, data, model, versions, history, otherVersion, o
     '--entity-side-selected': token.colorPrimaryBg,
     '--entity-side-radius': `${token.borderRadius}px`,
     '--entity-side-mono': token.fontFamilyCode,
+    '--entity-side-number': values.number,
+    '--entity-side-boolean': values.boolean,
   } as CSSProperties;
 
   const toggle = (
@@ -161,7 +172,7 @@ export function SidePanel({ row, data, model, versions, history, otherVersion, o
       size="small"
       aria-expanded={shown}
       aria-controls={bodyId}
-      onClick={() => setShown((on) => !on)}
+      onClick={() => onShown(!shown)}
     >
       {shown ? 'Hide the side panel' : 'Show the side panel'}
     </Button>
@@ -201,10 +212,12 @@ export function SidePanel({ row, data, model, versions, history, otherVersion, o
       </>
     );
   } else if (shown && row !== undefined) {
-    const value = row.set || removed ? copyText(row, 'value') : undefined;
+    // The value as JSON, so that the string "5" does not read as the number 5.
+    const value = (row.set || removed) && row.value !== undefined ? row.value : undefined;
+    const text = value === undefined ? undefined : row.shape === 'leaf' ? showValue(value) : formatJson(value);
     const other = otherVersion ?? 'the other version';
     const name = removed ? `${String(row.name)} in ${other}` : row.id;
-    const inList = row.path.some((s) => typeof s === 'number');
+    const at = innermostList(row.path);
     body = (
       <>
         <h2>Field</h2>
@@ -217,13 +230,13 @@ export function SidePanel({ row, data, model, versions, history, otherVersion, o
           <p className="entity-side__sub">Not set in this version.</p>
         ) : (
           <div
-            className="entity-side__value"
+            className={`entity-side__value entity-side__value--${kindOf(value)}`}
             role="region"
             aria-label={`Value of ${name}`}
             tabIndex={0}
             style={{ maxHeight: '18em', overflow: 'auto' }}
           >
-            {value}
+            {text}
           </div>
         )}
         <div className="entity-side__actions">
@@ -237,6 +250,11 @@ export function SidePanel({ row, data, model, versions, history, otherVersion, o
               Copy path
             </Button>
           )}
+          {!removed && row.set && row.shape !== 'leaf' && !row.empty && (
+            <Button size="small" onClick={() => onOpenAlone(row)}>
+              Open alone
+            </Button>
+          )}
           <Button size="small" onClick={() => onSelect(undefined)}>
             Whole entity
           </Button>
@@ -245,16 +263,16 @@ export function SidePanel({ row, data, model, versions, history, otherVersion, o
         {hasHistory && (
           <>
             <h3>{row.shape === 'leaf' ? 'History of this field' : 'Versions that changed something inside'}</h3>
-            {inList && (
+            {at >= 0 && (
               <p className="entity-side__sub">
                 This follows the position, not the element: if one was inserted before it, position{' '}
-                {String(row.path[row.path.map((s) => typeof s).lastIndexOf('number')])} was another element.
+                {String(row.path[at])} was another element.
               </p>
             )}
             <FieldHistory versions={versions} path={row.path} data={history} onOpenVersion={onOpenVersion} />
           </>
         )}
-        {!removed && <Siblings key={listKey(row)} row={row} data={data} onSelect={onSelect} />}
+        {!removed && <Siblings key={listKey(row, at)} row={row} at={at} data={data} onSelect={onSelect} />}
       </>
     );
   }

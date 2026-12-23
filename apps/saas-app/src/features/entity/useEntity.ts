@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { getInstancesGateway } from '../../api/instances';
 import type { AuditEvent, EntityChange } from '../../api/instances';
 import type { EntityEnvelopeResponse } from '../../api/instances/InstancesGateway';
@@ -17,8 +17,25 @@ const PARALLEL = 4;
 /** The length of the latest version's JSON text stands for bytes. */
 const LARGE = 1_000_000;
 
-function isNotFound(error: unknown): boolean {
-  return (error as { response?: { status?: number } } | null)?.response?.status === 404;
+/** The HTTP status of a failed call, if it got an answer. */
+export function statusOf(error: unknown): number | undefined {
+  return (error as { response?: { status?: number } } | null)?.response?.status;
+}
+
+export function isNotFound(error: unknown): boolean {
+  return statusOf(error) === 404;
+}
+
+/** The app's tries, but none more for an answer that will not change: not found. */
+function retryUnlessNotFound(client: QueryClient): (failures: number, error: Error) => boolean {
+  const base = client.getDefaultOptions().queries?.retry;
+  return (failures, error) => {
+    if (isNotFound(error)) return false;
+    if (typeof base === 'function') return base(failures, error);
+    if (typeof base === 'number') return failures < base;
+    // React Query's own default is three tries.
+    return base ?? failures < 3;
+  };
 }
 
 function changesQuery(entityId: string) {
@@ -81,17 +98,25 @@ export function useEntity(entityId: string, ref: ModelRef | undefined): {
   const client = useQueryClient();
 
   const changes = useQuery(changesQuery(entityId));
+  const retry = useMemo(() => retryUnlessNotFound(client), [client]);
 
   const latest = useQuery({
     queryKey: ['entity', entityId, 'latest'],
     staleTime: 0,
+    retry,
     queryFn: async (): Promise<EntityEnvelopeResponse> => {
       try {
         return await getInstancesGateway().load(entityId, { muteErrors: true });
       } catch (error) {
         if (!isNotFound(error)) throw error;
         // A deleted entity answers 404; its last version can still be read.
-        const list = await client.fetchQuery({ ...changesQuery(entityId), staleTime: 10_000 });
+        let list: EntityChange[];
+        try {
+          list = await client.fetchQuery({ ...changesQuery(entityId), staleTime: 10_000 });
+        } catch {
+          // Without the versions it stays: not found.
+          throw error;
+        }
         const transactionId = list.some((c) => c.changeType === 'DELETE') ? newestLiveTransaction(list) : undefined;
         if (transactionId === undefined) throw error;
         return client.fetchQuery(versionQuery(entityId, transactionId));
@@ -116,11 +141,13 @@ export function useEntity(entityId: string, ref: ModelRef | undefined): {
     void latest.refetch();
   }, [changes.data, latest.data, latest.isFetching, latest]);
 
-  const resolvedRef = ref ?? modelRefOf(latest.data?.meta);
+  // The entity's own model, once it is known; the link's only until then, so that the model loads early.
+  const resolvedRef = modelRefOf(latest.data?.meta) ?? ref;
   const model = useQuery({
     queryKey: ['entity', 'model', resolvedRef?.entityName, resolvedRef?.modelVersion],
     enabled: resolvedRef !== undefined,
     staleTime: MODEL_STALE,
+    retry,
     queryFn: async () => parseSimpleView(await loadSimpleView(resolvedRef as ModelRef)),
   });
 

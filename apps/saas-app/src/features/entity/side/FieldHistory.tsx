@@ -2,6 +2,7 @@ import { Button, Typography } from 'antd';
 import { showValue, type Json } from '../lib/json';
 import type { Path } from '../lib/path';
 import { historyOf, versionLabel, type Version } from '../lib/versions';
+import { utcText, whenText } from '../timeline/format';
 import type { useVersionData } from '../useEntity';
 
 type Loader = ReturnType<typeof useVersionData>;
@@ -15,16 +16,6 @@ export interface FieldHistoryProps {
   path: Path;
   data: Loader;
   onOpenVersion(transactionId: string): void;
-}
-
-function utc(time: string): string {
-  const date = new Date(time);
-  return Number.isNaN(date.getTime()) ? time : `${date.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
-}
-
-function local(time: string): string {
-  const date = new Date(time);
-  return Number.isNaN(date.getTime()) ? time : date.toLocaleString();
 }
 
 function valueText(value: Json | undefined): { text: string; full: string } {
@@ -70,8 +61,8 @@ export function FieldHistory({ versions, path, data, onOpenVersion }: FieldHisto
                     {shown.text}
                   </span>
                   <small>
-                    <time dateTime={version.time} title={utc(version.time)}>
-                      {local(version.time)}
+                    <time dateTime={version.time} title={utcText(version.time)}>
+                      {whenText(version.time)}
                     </time>
                     {version.person !== undefined && `, ${version.person}`}, {versionLabel(version)}
                   </small>
