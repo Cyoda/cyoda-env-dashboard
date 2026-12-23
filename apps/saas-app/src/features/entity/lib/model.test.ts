@@ -33,6 +33,34 @@ describe('parseSimpleView', () => {
     expect(uniqueKeysOf(model, ['n'])).toEqual(['by-n']);
   });
 
+  it('keeps a field named __proto__ as a field, and the prototype untouched', () => {
+    const m = parseSimpleView(
+      JSON.parse('{"model":{"$":{".__proto__":"STRING","#.o":"OBJECT"},"$.o":{".__proto__":"INTEGER"}}}'),
+    );
+    expect(typesLabel(nodeAt(m, ['__proto__'])!)).toBe('STRING');
+    expect(typesLabel(nodeAt(m, ['o', '__proto__'])!)).toBe('INTEGER');
+    expect(nodeAt(m, ['toString'])).toBeUndefined();
+    expect(({} as { types?: unknown }).types).toBeUndefined();
+  });
+
+  it('reads a section that comes before its parent', () => {
+    const m = parseSimpleView({
+      model: { '$.o.p': { '.q': 'INTEGER' }, $: { '#.o': 'OBJECT' }, '$.o': { '#.p': 'OBJECT', '.r': 'STRING' } },
+    });
+    expect(typesLabel(nodeAt(m, ['o'])!)).toBe('OBJECT');
+    expect(typesLabel(nodeAt(m, ['o', 'p'])!)).toBe('OBJECT');
+    expect(typesLabel(nodeAt(m, ['o', 'p', 'q'])!)).toBe('INTEGER');
+    expect(typesLabel(nodeAt(m, ['o', 'r'])!)).toBe('STRING');
+  });
+
+  it('reads a place that may be a value, an object and a list', () => {
+    const m = parseSimpleView({ model: { $: { '.x': 'INTEGER', '#.x': 'OBJECT', '.x[*]': 'STRING' }, '$.x': { '.y': 'STRING' } } });
+    expect(typesLabel(nodeAt(m, ['x'])!)).toBe('INTEGER | OBJECT | ARRAY of STRING');
+    expect(choices(nodeAt(m, ['x'])!)).toEqual(['INTEGER', 'OBJECT', 'ARRAY']);
+    expect(typesLabel(nodeAt(m, ['x', 'y'])!)).toBe('STRING');
+    expect(typesLabel(nodeAt(m, ['x', 2])!)).toBe('STRING');
+  });
+
   it('throws on forms it does not know', () => {
     expect(() => parseSimpleView({ model: 5 })).toThrow();
     expect(() => parseSimpleView(null)).toThrow();

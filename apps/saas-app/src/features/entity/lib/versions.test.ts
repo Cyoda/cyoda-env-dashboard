@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { ExactNumber } from '../../../api/exactJson';
 import type { AuditEvent, EntityChange } from '../../../api/instances';
 import type { Json } from './json';
 import { buildVersions, historyOf, markOf, versionLabel, workflowOf } from './versions';
@@ -92,9 +93,12 @@ describe('marks and history', () => {
     expect(markOf(versions, part, 1, ['n'])).toBe('unknown');
     expect(markOf(versions, new Map([['a', data(1)]]), 1, ['n'])).toBe('unknown');
   });
-  it('compares numbers by text', () => {
-    const l = new Map<string, Json>([['a', { n: 1.0 }], ['b', { n: 1 }], ['c', { n: 1 }]]);
-    expect(markOf(versions, l, 1, ['n'])).toBe('same');
+  it('compares numbers by text: 1.0 and 1 differ, 1.0 and 1.0 do not', () => {
+    const l = new Map<string, Json>([['a', { n: new ExactNumber('1.0') }], ['b', { n: 1 }], ['c', { n: 1 }]]);
+    expect(markOf(versions, l, 1, ['n'])).toBe('changed');
+    expect(markOf(versions, l, 2, ['n'])).toBe('same');
+    const same = new Map<string, Json>([['a', { n: new ExactNumber('1.0') }], ['b', { n: new ExactNumber('1.0') }]]);
+    expect(markOf(versions, same, 1, ['n'])).toBe('same');
   });
   it('treats a deletion as unknown', () => {
     const vs = buildVersions([del(), upd('a')], []);
