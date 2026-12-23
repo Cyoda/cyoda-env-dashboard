@@ -80,67 +80,60 @@ test.describe.serial('a person with the role', () => {
       await expect(page.getByRole('row', { name: /demo-order/ })).toContainText('Active');
     });
 
-    const quantity = page.locator('.monaco-editor .view-line').filter({ hasText: '"quantity"' });
-    // The entity screen opens on the Data tab; the editor and loopback are on Details.
-    const openDetails = () => page.getByRole('tab', { name: 'Details' }).click();
-    const save = async () => {
-      await page.getByRole('button', { name: 'loopback' }).click();
-      await page.getByRole('dialog').getByRole('button', { name: 'Fire' }).click();
-    };
+    // The entity's page: Edit, then Review changes and Save.
+    const fields = page.getByRole('tree', { name: 'Fields of the entity' });
+    const value = fields.locator('[role="treeitem"][data-id="$.quantity"]').getByTestId('value');
+    const edit = page.getByRole('button', { name: 'Edit', exact: true });
     const change = async (): Promise<string> => {
-      const before = /\d+/.exec(await quantity.innerText())![0];
+      const before = /\d+/.exec(await value.innerText())![0];
       const after = String(Number(before) + 1);
-      await quantity.getByText(before, { exact: true }).dblclick();
-      await page.keyboard.type(after);
-      await expect(quantity).toContainText(after);
+      await expect(edit).not.toHaveAttribute('aria-disabled');
+      await edit.click();
+      await page.getByRole('textbox', { name: 'Value of $.quantity' }).fill(after);
       return after;
     };
-
-    const saveAndSucceed = async (): Promise<string> => {
+    const reviewChanges = () => page.getByRole('button', { name: 'Review changes' }).click();
+    const saveAndSucceed = async (): Promise<void> => {
+      await reviewChanges();
+      const dialog = page.getByRole('dialog', { name: '1 change to save' });
+      await expect(dialog.getByText('The data fits the model.')).toBeVisible();
       const answer = page.waitForResponse((r) => r.request().method() === 'PUT');
-      await save();
-      const response = await answer;
-      expect(response.status()).toBe(200);
-      await expect(page.getByText('Loopback fired')).toBeVisible();
-      return (await response.json()).transactionId;
+      await dialog.getByRole('button', { name: 'Save' }).click();
+      expect((await answer).status()).toBe(200);
+      await expect(page.getByRole('status').filter({ hasText: /Saved as version \d+\./ })).toBeVisible();
     };
 
-    let transaction = '';
     await test.step('a changed field is there after a reload', async () => {
       await page.goto(list);
       await expect(page.getByRole('heading', { name: 'Instances' })).toBeVisible();
       await page.getByRole('row', { name: new RegExp(fixture.entityId) }).getByRole('button', { name: 'Open' }).click();
-      await openDetails();
       const changed = await change();
-      transaction = await saveAndSucceed();
+      await saveAndSucceed();
       await page.reload();
-      await openDetails();
-      await expect(quantity).toContainText(changed);
+      await expect(value).toHaveText(changed);
     });
 
     await test.step("the history names ada's id for the change", async () => {
-      await page.getByRole('tab', { name: 'Audit' }).click();
-      const row = page.getByRole('row').filter({ hasText: transaction });
-      await expect(row.getByRole('cell', { name: ada.id, exact: true })).toBeVisible();
-      await expect(row).toContainText('UPDATE');
+      // The version shown is the latest, the one just saved.
+      const shown = page.getByRole('listbox', { name: 'Versions' }).getByRole('option', { selected: true });
+      // After the person, the mark of the selected field may follow.
+      await expect(shown).toHaveAccessibleName(new RegExp(`^Version \\d+, .*, ${ada.id}(, .*)?$`));
     });
     await watch.storage(page);
 
     await test.step('with the role, work goes on after a recheck', async () => {
-      await openDetails();
       await waitUntilRecheckIsDue(page);
       const changed = await change();
       await saveAndSucceed();
       await page.reload();
-      await openDetails();
-      await expect(quantity).toContainText(changed);
+      await expect(value).toHaveText(changed);
     });
 
     await test.step('without the role, the next action ends the session', async () => {
       await provider.setRole(ada.id, false);
       await waitUntilRecheckIsDue(page);
       await change();
-      await save();
+      await reviewChanges();
       await expect(page).toHaveURL(/\/login\?/, { timeout: 15_000 });
       await expect(page.getByText('Your session has ended')).toBeVisible();
       expect((await session(page)).person).toBeUndefined();

@@ -114,7 +114,11 @@ async function loadAudit(entityId: string): Promise<AuditEvent[]> {
   return all;
 }
 
-export function useEntity(entityId: string, ref: ModelRef | undefined): {
+/**
+ * One entity: its latest version, its versions and events, and its own model,
+ * which the entity names (`meta.modelKey`).
+ */
+export function useEntity(entityId: string): {
   latest: UseQueryResult<EntityEnvelopeResponse>;
   /** The workflow events of the entity, newest first. */
   events: UseQueryResult<AuditEvent[]>;
@@ -172,8 +176,8 @@ export function useEntity(entityId: string, ref: ModelRef | undefined): {
     void latest.refetch();
   }, [changes.data, latest.data, latest.isFetching, latest]);
 
-  // The entity's own model, once it is known; the link's only until then, so that the model loads early.
-  const resolvedRef = modelRefOf(latest.data?.meta) ?? ref;
+  // The entity's own model, once the entity is there.
+  const resolvedRef = modelRefOf(latest.data?.meta);
   const model = useQuery({
     ...modelQuery(resolvedRef ?? { entityName: '', modelVersion: 0 }),
     enabled: resolvedRef !== undefined,

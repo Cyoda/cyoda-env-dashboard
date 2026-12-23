@@ -125,20 +125,4 @@ export interface InstancesGateway {
    * shows them. Answers the transaction id of the save.
    */
   save(entityId: string, data: unknown, ifMatch: string, transition?: string): Promise<{ transactionId: string }>;
-
-  /**
-   * `ifMatch` is the transactionId of the version the caller loaded. cyoda-go
-   * refuses the call when somebody saved since. Failures are not notified:
-   * the caller shows them.
-   */
-  fireTransition(entityId: string, transition: string, body: unknown, ifMatch: string): Promise<void>;
-
-  /**
-   * Loopback update: PUT /entity/JSON/{entityId} with no transition path segment.
-   * Saves the body in place; if an automated exit transition's criteria pass,
-   * the engine drives the entity out of the current state on its own.
-   */
-  fireLoopback(entityId: string, body: unknown, ifMatch: string): Promise<void>;
-
-  delete(entityId: string): Promise<void>;
 }

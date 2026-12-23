@@ -1,11 +1,10 @@
 import { test, expect } from '../fixtures/testModel';
 import { openOrder } from './open';
 
-test('the state machine audit of a transaction shows its state machine events and no data change', async ({ page, cyoda, order }) => {
+test('the workflow events of a version show its state machine events and no data change', async ({ page, cyoda, order }) => {
   await openOrder(page, order);
-  await page.getByRole('tab', { name: 'Audit' }).click();
-  const transactionId = (await page.getByRole('row', { name: /CREATE/ }).getByRole('cell').first().textContent())!;
-  await page.getByTitle('State Machine Audit for this transaction').click();
+  const transactionId = JSON.parse(await cyoda.readEntity(order.id)).meta.transactionId;
+  await page.getByRole('button', { name: 'Workflow events' }).click();
   const audit = page.getByRole('dialog', { name: /Workflow events/ });
   // The events cyoda-go records when it creates an entity are INFO events.
   await expect(audit.getByRole('cell', { name: 'STATE_MACHINE_FINISH' })).toBeVisible();
@@ -17,4 +16,14 @@ test('the state machine audit of a transaction shows its state machine events an
   // The window says how many it holds, whatever page of its table is shown.
   const shown = kinds('StateMachine');
   await expect(audit.getByText(shown === 1 ? '1 event' : `${shown} events`, { exact: true })).toBeVisible();
+});
+
+test('Workflow leads to the graph of the entity\'s workflow, and back', async ({ page, order }) => {
+  await openOrder(page, order);
+  await page.getByRole('link', { name: 'Workflow', exact: true }).click();
+  await expect(page).toHaveURL(`/instances/${order.id}/workflow`);
+  await expect(page.getByRole('heading', { name: 'Workflow demo-order' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reset positions' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to the entity' }).click();
+  await expect(page).toHaveURL(`/instances/${order.id}`);
 });

@@ -54,7 +54,7 @@ test('with 10,000 leaves open, typing, selecting and opening paint within 100 ms
   test.setTimeout(180_000);
   const data = `{"items":[${Array.from({ length: ELEMENTS }, (_, i) => element(i)).join(',')}]}`;
   const id = await storeEntity(cyoda, model, data, [`{"items":[${element(0)}]}`]);
-  await openEntity(page, model, id);
+  await openEntity(page, id);
 
   await page.getByRole('button', { name: 'Expand all' }).click();
   await expect(row(page, '$.items[0].f9')).toBeVisible();

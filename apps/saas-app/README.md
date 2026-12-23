@@ -77,7 +77,6 @@ build.
 apps/saas-app/src/
   main.tsx            start-up
   App.tsx             providers, theme, router
-  monaco.ts           the code editor, served by the app and not by a CDN
   routes/index.tsx    the routes
   auth/               session, login state, start-up clean-up
   pages/Login.tsx     the login page
@@ -87,21 +86,23 @@ apps/saas-app/src/
   api/workflows/      reading and importing the workflows of a model
   features/workflows/ the Workflows screens: the list, one workflow read-only,
                       and the checked actions
-  features/instances/ the Instances screens: the list, and one entity in tabs
-  features/graph/     the graph of a workflow, which both of them show
+  features/instances/ the Instances screen: the list of a model's entities
+  features/entity/    one entity: the viewer, editing, transitions, its workflow
+  features/graph/     the graph of a workflow, which the screens share
 ```
 
 Imports go one way, so that each part can be read and changed alone:
 
 - `features/` imports from `api/` and `components/`, never the other way round.
-- `features/workflows/` and `features/instances/` both import from
-  `features/graph/`, and never from each other. What both of them need goes into
-  `features/graph/` if it belongs to the graph, and otherwise into `api/` or
-  `components/`.
+- The features never import from each other, except from `features/graph/`,
+  which the Workflows screens and the entity's workflow both show. What two of
+  them need goes into `features/graph/` if it belongs to the graph, and otherwise
+  into `api/` or `components/`. The routes put the features together.
 
-The screens, the graph and the code editor are loaded after the login page, with
-the first screen that needs them (`src/routes/index.tsx`). Import them from
-there only, or they end up in the part that every visitor loads first.
+The screens and the graph are loaded after the login page, with the first screen
+that needs them (`src/routes/index.tsx`); the JSON view of an entity
+(`components/CodeView.tsx`) when it is first shown. Import them from there only,
+or they end up in the part that every visitor loads first.
 
 [docs/feature-matrix.md](../../docs/feature-matrix.md) lists the routes, the
 screens behind them, and the cyoda-go calls they make.

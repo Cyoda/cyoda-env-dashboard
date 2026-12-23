@@ -1,14 +1,19 @@
 import { test, expect } from '../fixtures/testModel';
-import { openDetails, openOrder } from './open';
+import { openOrder, stateTag } from './open';
 
-test('fire a manual transition', async ({ page, order }) => {
+test('fires a manual transition after a question that names both states', async ({ page, cyoda, order }) => {
   await openOrder(page, order);
-  await openDetails(page);
-  const state = page.locator('.instance-meta-row').filter({ hasText: 'State' });
-  await expect(state).toContainText('Open');
-  await page.getByRole('button', { name: 'Ship' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Fire' }).click();
-  await expect(page.getByText('Transition "Ship" fired')).toBeVisible();
-  await expect(state).toContainText('Shipped');
-  await expect(page.getByText('No manual transitions from this state')).toBeVisible();
+  await expect(stateTag(page)).toHaveText('Open');
+
+  await page.getByRole('button', { name: 'Transitions' }).click();
+  await page.getByRole('menuitem', { name: 'Ship to Shipped' }).click();
+  const ask = page.getByRole('dialog', { name: 'Fire Ship?' });
+  await expect(ask).toContainText('The state goes from Open to Shipped.');
+  await ask.getByRole('button', { name: 'Fire Ship' }).click();
+  await expect(ask).toBeHidden();
+
+  await expect(stateTag(page)).toHaveText('Shipped');
+  expect(JSON.parse(await cyoda.readEntity(order.id)).meta.state).toBe('Shipped');
+  await page.getByRole('button', { name: 'Transitions' }).click();
+  await expect(page.getByRole('menuitem', { name: 'No manual transition leads out of Shipped.' })).toBeVisible();
 });

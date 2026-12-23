@@ -31,7 +31,7 @@ async function tabTo(page: Page, target: Locator, backwards = false): Promise<vo
 
 test('shows the data, its structure and every digit, also deep down', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
-  await openEntity(page, model, id);
+  await openEntity(page, id);
 
   await expect(value(page, '$.amount')).toHaveText(BIG);
   await expect(value(page, '$.customer')).toHaveText('{ address: {…}, name: "Ada" }');
@@ -49,7 +49,7 @@ test('shows the data, its structure and every digit, also deep down', async ({ p
 
 test('finds fields and values, steps through them, and opens one part alone', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
-  await openEntity(page, model, id);
+  await openEntity(page, id);
   const results = page.getByRole('group', { name: 'Search results' });
 
   await search(page).fill('JFK');
@@ -80,7 +80,7 @@ test('finds fields and values, steps through them, and opens one part alone', as
 test('copies the JSON and any part of it, every digit kept', async ({ page, cyoda, model }) => {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const id = await storeEntity(cyoda, model, DATA);
-  await openEntity(page, model, id);
+  await openEntity(page, id);
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
 
   await page.getByRole('button', { name: 'Copy JSON' }).click();
@@ -98,7 +98,7 @@ test('copies the JSON and any part of it, every digit kept', async ({ page, cyod
 
 test('shows the whole model on request, with the unset fields as unset', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA, [DATA, OTHER_SAMPLE]);
-  await openEntity(page, model, id);
+  await openEntity(page, id);
   await expect(row(page, '$.extra')).toHaveCount(0);
 
   const toggle = page.getByRole('button', { name: 'Show unset fields' });
@@ -111,7 +111,7 @@ test('shows the whole model on request, with the unset fields as unset', async (
 
 test('shows every type a field may have', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA, [DATA, OTHER_SAMPLE]);
-  await openEntity(page, model, id);
+  await openEntity(page, id);
 
   const types = row(page, '$.code').getByTestId('types');
   await expect(types).toHaveText(/ \| /);
@@ -129,7 +129,7 @@ test('shows the past values of a selected field, and marks the versions that cha
   await cyoda.updateEntity(id, withNote('second'));
   await cyoda.updateEntity(id, DATA.replace('"Leeds"', '"York"').replace('"via JFK"', '"second"'));
   await cyoda.updateEntity(id, DATA.replace('"Leeds"', '"York"').replace('"via JFK"', '"third"'));
-  await openEntity(page, model, id);
+  await openEntity(page, id);
 
   await row(page, '$.note').click();
   const history = panel(page).getByRole('list', { name: 'Versions that changed the field' });
@@ -150,7 +150,7 @@ test('shows the past values of a selected field, and marks the versions that cha
 test('opens any earlier version and goes back to the latest', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
   await cyoda.updateEntity(id, withNote('second'));
-  await openEntity(page, model, id);
+  await openEntity(page, id);
   await expect(value(page, '$.note')).toHaveText('"second"');
 
   await versions(page).getByRole('option', { name: /^Version 1,/ }).click();
@@ -170,7 +170,7 @@ test('opens any earlier version and goes back to the latest', async ({ page, cyo
 test('shows the timeline as a line while the versions fit, as a list by day when there are many', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
   await cyoda.updateEntity(id, withNote('second'));
-  await openEntity(page, model, id);
+  await openEntity(page, id);
   await expect(versions(page)).toHaveAttribute('aria-orientation', 'horizontal');
   await expect(versions(page).getByRole('option')).toHaveCount(2);
 
@@ -189,7 +189,7 @@ test('shows the timeline as a line while the versions fit, as a list by day when
 test('compares two versions and names the other one, never "was"', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
   await cyoda.updateEntity(id, DATA.replace('"via JFK"', '"second"').replace('{"from":"JFK","to":"SFO"}', '{"from":"JFK","to":"SFO"},{"from":"SFO","to":"HNL"}'));
-  await openEntity(page, model, id);
+  await openEntity(page, id);
 
   await page.getByRole('button', { name: 'Compare' }).click();
   const comparison = page.getByRole('group', { name: 'Comparison' });
@@ -207,7 +207,7 @@ test('a deleted entity opens at its last version', async ({ page, cyoda, model }
   const id = await storeEntity(cyoda, model, DATA);
   await cyoda.updateEntity(id, withNote('last words'));
   await cyoda.deleteEntity(id);
-  await openEntity(page, model, id);
+  await openEntity(page, id);
 
   await expect(page.getByRole('status')).toContainText(
     /This entity was deleted on \d{1,2} [A-Z][a-z]{2}( \d{4})? \d\d:\d\d by demo-seed\. You see its last version\./,
@@ -221,20 +221,17 @@ test('a deleted entity opens at its last version', async ({ page, cyoda, model }
 });
 
 test('an unknown entity says so plainly and leads back to Instances', async ({ page, model }) => {
-  await page.goto(entityUrl(model, randomUUID()));
+  // A model in the address is not the entity's: without the entity, no model is known.
+  await page.goto(`${entityUrl(randomUUID())}?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
   await expect(page.getByText('There is no entity with this id, or you may not see it.')).toBeVisible();
-  // The other tabs are still there.
-  await page.getByRole('tab', { name: 'Workflow' }).click();
-  await expect(page.getByRole('tab', { name: 'Workflow' })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', { name: 'Data', exact: true }).click();
-  await page.getByRole('tabpanel').getByRole('link', { name: 'Back to Instances' }).click();
-  await expect(page).toHaveURL(`/instances?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
+  await page.getByRole('link', { name: 'Back to Instances' }).click();
+  await expect(page).toHaveURL('/instances');
 });
 
 test('works by keyboard alone', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
   await cyoda.updateEntity(id, withNote('second'));
-  await openEntity(page, model, id);
+  await openEntity(page, id);
   const fields = tree(page);
 
   // `/` searches; Enter goes to the match; Escape clears the search.
@@ -325,7 +322,7 @@ for (const mode of ['light', 'dark'] as const) {
   test(`axe finds nothing in the ${mode} theme: tree, compare, list and JSON`, async ({ page, cyoda, model }) => {
     const id = await storeEntity(cyoda, model, DATA, [DATA, OTHER_SAMPLE]);
     await cyoda.updateEntity(id, withNote('second'));
-    await openEntity(page, model, id);
+    await openEntity(page, id);
     await useTheme(page, mode);
 
     // The tree with unset fields, a search and a selected field: its marks on the timeline.
@@ -363,7 +360,7 @@ test('at 1100 px the data keeps 480 px and its types beside the list and the sid
   const id = await storeEntity(cyoda, model, DATA);
   await cyoda.updateEntity(id, withNote('second'));
   await page.setViewportSize({ width: 1100, height: 800 });
-  await openEntity(page, model, id, `&field=${encodeURIComponent('$.note')}`);
+  await openEntity(page, id, `&field=${encodeURIComponent('$.note')}`);
   await page.locator('label').filter({ has: page.getByRole('radio', { name: 'List' }) }).click();
   await expect(versions(page)).toHaveAttribute('aria-orientation', 'vertical');
   await expect(panel(page).getByRole('heading', { name: 'Field', exact: true })).toBeVisible();
@@ -380,7 +377,7 @@ test('at 390 px nothing scrolls sideways, the types are in the side panel, and t
   const id = await storeEntity(cyoda, model, DATA);
   await cyoda.updateEntity(id, withNote('second'));
   await page.setViewportSize({ width: 390, height: 800 });
-  await openEntity(page, model, id, `&field=${encodeURIComponent('$.note')}`);
+  await openEntity(page, id, `&field=${encodeURIComponent('$.note')}`);
   await expectNoSideways(page);
   await expect(row(page, '$.note').getByTestId('types')).toBeHidden();
   await expect(page.locator('.entity-tree__head > :nth-child(3)')).toBeHidden();
@@ -423,7 +420,7 @@ for (const mode of ['light', 'dark'] as const) {
   test(`axe finds nothing at 390 px in the ${mode} theme, with the menu shut and open`, async ({ page, cyoda, model }) => {
     const id = await storeEntity(cyoda, model, DATA, [DATA, OTHER_SAMPLE]);
     await cyoda.updateEntity(id, withNote('second'));
-    await openEntity(page, model, id, `&field=${encodeURIComponent('$.note')}`);
+    await openEntity(page, id, `&field=${encodeURIComponent('$.note')}`);
     // The theme switch is in the menu, which is beside the page at this width.
     await useTheme(page, mode);
     await page.setViewportSize({ width: 390, height: 800 });

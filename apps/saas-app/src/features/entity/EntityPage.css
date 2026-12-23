@@ -5,6 +5,15 @@
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+  /* As on the list of Instances. */
+  padding: 16px;
+}
+
+/* On a narrow screen the width goes to the data. */
+@media (max-width: 767.98px) {
+  .entity-page {
+    padding: 16px 0;
+  }
 }
 
 .entity-page__header {
@@ -169,4 +178,8 @@
   font-family: var(--entity-page-mono);
   white-space: normal;
   text-align: left;
+}
+
+.entity-page__back {
+  align-self: flex-start;
 }

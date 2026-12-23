@@ -12,7 +12,6 @@ import { ENTITY_DRAFT_KEY, SESSION_QUERY_KEY } from '../../auth/session';
 import { unsavedWork } from '../../auth/unsavedWork';
 import { storeDraft } from './edit/useDraft';
 import type { EntityChange } from '../../api/instances';
-import type { ModelRef } from '../../api/workflows/workflowDocTypes';
 import { fakeCodeLayout } from '../../components/__tests__/codeLayout';
 import { allowRouterRequests } from '../../components/__tests__/dataRouter';
 import { formatJson, type Json } from './lib/json';
@@ -50,7 +49,6 @@ const MODEL = {
     '$.legs[*]': { '#': 'ARRAY_ELEMENT', '.code': 'STRING', '.from': 'STRING', '.m': 'STRING', '.to': 'STRING' },
   },
 };
-const REF: ModelRef = { entityName: 'shipment', modelVersion: 1 };
 const BASE = '/instances/e1?entityName=shipment&modelVersion=1&workflowName=wf';
 
 const T1 = '2026-12-01T10:00:00Z';
@@ -87,7 +85,7 @@ const href = () => `${seen.location!.pathname}${seen.location!.search}${seen.loc
 const PERSON = 'person-1';
 
 /** The page in a data router, as in the app, signed in as `person`. Every other address shows "somewhere else". */
-function renderPage(url = BASE, props: { modelRef?: ModelRef; embedded?: boolean } = { modelRef: REF }, person = PERSON) {
+function renderPage(url = BASE, person = PERSON) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(SESSION_QUERY_KEY, {
     environmentName: 'test',
@@ -100,7 +98,7 @@ function renderPage(url = BASE, props: { modelRef?: ModelRef; embedded?: boolean
         path: '/instances/:instanceId',
         element: (
           <>
-            <EntityPage entityId="e1" modelRef={props.modelRef} embedded={props.embedded ?? true} />
+            <EntityPage entityId="e1" />
             <Spy />
           </>
         ),
@@ -166,11 +164,23 @@ describe('EntityPage', () => {
     await waitFor(() => expect(within(item('$.amount')!).getByTestId('types').textContent).toBe('BIG_INTEGER'));
   });
 
-  it('takes the model from meta.modelKey when the link has no entityName', async () => {
-    renderPage('/instances/e1', { modelRef: undefined });
+  it('takes the model from meta.modelKey: the address names the entity alone', async () => {
+    renderPage('/instances/e1');
     await loaded();
     await waitFor(() => expect(within(item('$.note')!).getByTestId('types').textContent).toBe('STRING'));
     expect(models.loadSimpleView).toHaveBeenCalledWith({ entityName: 'shipment', modelVersion: 1 });
+  });
+
+  it('ignores a model in an address from before, and keeps it there', async () => {
+    const old = '/instances/e1?entityName=other&modelVersion=9&workflowName=wf';
+    renderPage(old);
+    await loaded();
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('types').textContent).toBe('STRING'));
+    expect(models.loadSimpleView).toHaveBeenCalledTimes(1);
+    expect(models.loadSimpleView).toHaveBeenCalledWith({ entityName: 'shipment', modelVersion: 1 });
+    expect(screen.getByRole('link', { name: 'Back to Instances' })).toHaveAttribute('href', '/instances?entityName=shipment&modelVersion=1');
+    expect(screen.getByRole('heading', { name: 'shipment.1' })).toBeInTheDocument();
+    expect(href()).toBe(old);
   });
 
   it('shows the latest version when the version in the link is unknown', async () => {
@@ -589,37 +599,26 @@ describe('EntityPage tools', () => {
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it.each([404, 403])('says plainly when the entity cannot be found (%i), with the way back to Instances', async (status) => {
+  it.each([404, 403])('says plainly when the entity cannot be found (%i), with one way back to all Instances', async (status) => {
     gateway.load.mockRejectedValue({ response: { status } });
     gateway.loadChanges.mockResolvedValue([]);
+    // The model in an address from before is not the entity's: without the entity, no model is known.
     renderPage();
     expect(await screen.findByText('There is no entity with this id, or you may not see it.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to Instances' })).toHaveAttribute(
-      'href',
-      '/instances?entityName=shipment&modelVersion=1',
-    );
+    expect(screen.getAllByRole('link', { name: 'Back to Instances' })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Back to Instances' })).toHaveAttribute('href', '/instances');
     expect(screen.queryByText('Loading…')).toBeNull();
   });
 
-  it('leads back to the whole list of Instances when the model is not known', async () => {
-    gateway.load.mockRejectedValue(notFound);
-    gateway.loadChanges.mockResolvedValue([]);
-    renderPage('/instances/e1', { modelRef: undefined });
-    expect(await screen.findByRole('link', { name: 'Back to Instances' })).toHaveAttribute('href', '/instances');
-  });
-
-  it('has a header of its own only when not embedded', async () => {
-    const { unmount } = renderPage(BASE, { modelRef: REF, embedded: false });
+  it("has the header: model, id with copy, state; and the way back to the Instances of the entity's model", async () => {
+    renderPage('/instances/e1');
     await loaded();
     const header = screen.getByRole('banner');
     expect(header).toHaveTextContent('shipment.1');
     expect(header).toHaveTextContent('e1');
     expect(within(header).getByRole('button', { name: 'Copy id' })).toBeInTheDocument();
     await waitFor(() => expect(header).toHaveTextContent('SENT'));
-    unmount();
-    renderPage();
-    await loaded();
-    expect(screen.queryByRole('banner')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Back to Instances' })).toHaveAttribute('href', '/instances?entityName=shipment&modelVersion=1');
   });
 describe('EntityPage side panel', () => {
   const panel = () => screen.getByRole('complementary', { name: 'Selected field' });
@@ -1596,13 +1595,17 @@ describe('EntityPage review', () => {
     });
   }
 
-  it('is a dialog: nothing behind it can be edited, and Back to editing returns the focus to Review changes', async () => {
+  it('is a dialog: nothing behind it can be edited or read, and Back to editing returns the focus to Review changes', async () => {
     const { user, dialog } = await reviewNote();
     expect(within(dialog).getByRole('list', { name: 'Changes' })).toHaveTextContent('"via JFK" → now "via JFK!"');
-    expect(document.querySelector('.entity-page')).toHaveAttribute('inert');
+    // All the screen around the page goes with it: the dialog is outside, in a child of the body of its own.
+    const behind = document.querySelector('.entity-page')!.closest('body > *')!;
+    expect(behind).toHaveAttribute('inert');
+    expect(behind.contains(dialog)).toBe(false);
+    expect(dialog.closest('[inert]')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(document.querySelector('.entity-page')).not.toHaveAttribute('inert');
+    expect(behind).not.toHaveAttribute('inert');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Review changes' })).toHaveFocus());
     expect(box('$.note')).toHaveValue('via JFK!');
   });
@@ -1713,7 +1716,7 @@ describe('EntityPage leaving', () => {
 
   async function edit(person = PERSON) {
     const user = userEvent.setup();
-    const page = renderPage(BASE, { modelRef: REF }, person);
+    const page = renderPage(BASE, person);
     await loaded();
     await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
     await user.click(editButton());
@@ -1871,7 +1874,7 @@ describe('EntityPage leaving', () => {
 
   it("deletes another person's draft unseen, whatever entity it is of", async () => {
     storeDraft({ entityId: 'e9', person: PERSON, base: {}, data: { note: 'mine' }, inputs: [], overlapping: [], unplaced: [] });
-    renderPage(BASE, { modelRef: REF }, 'person-2');
+    renderPage(BASE, 'person-2');
     await loaded();
     await waitFor(() => expect(stored()).toBeNull());
   });
@@ -1886,7 +1889,7 @@ describe('EntityPage leaving', () => {
 
   it('gives another person no draft, and deletes it', async () => {
     await leftBySessionEnd();
-    renderPage(BASE, { modelRef: REF }, 'person-2');
+    renderPage(BASE, 'person-2');
     await loaded();
     await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
     expect(screen.queryByText(BACK)).toBeNull();

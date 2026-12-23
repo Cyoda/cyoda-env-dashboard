@@ -298,46 +298,6 @@ describe('HttpInstancesGateway.loadAuditEvents', () => {
   });
 });
 
-describe('HttpInstancesGateway.fireTransition', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
-
-  it('PUTs /entity/JSON/{entityId}/{transition} with the body verbatim', async () => {
-    (axios.put as any).mockResolvedValueOnce({ data: {} });
-    const gw = new HttpInstancesGateway();
-    const body = { foo: 'bar', baz: 42 };
-    await gw.fireTransition('eid', 'submit', body, 'tx-1');
-    expect(axios.put).toHaveBeenCalledWith('/entity/JSON/eid/submit', body,
-      expect.objectContaining({ headers: { 'If-Match': 'tx-1' }, muteErrors: true }));
-  });
-
-  it('URL-encodes entityId and transition', async () => {
-    (axios.put as any).mockResolvedValueOnce({ data: {} });
-    const gw = new HttpInstancesGateway();
-    await gw.fireTransition('a/b', 'go to next', {}, 'tx-1');
-    expect(axios.put).toHaveBeenCalledWith('/entity/JSON/a%2Fb/go%20to%20next', {}, expect.anything());
-  });
-});
-
-describe('HttpInstancesGateway.fireLoopback', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
-
-  it('PUTs /entity/JSON/{entityId} with no transition path segment', async () => {
-    (axios.put as any).mockResolvedValueOnce({ data: {} });
-    const gw = new HttpInstancesGateway();
-    const body = { foo: 'bar' };
-    await gw.fireLoopback('eid', body, 'tx-1');
-    expect(axios.put).toHaveBeenCalledWith('/entity/JSON/eid', body,
-      expect.objectContaining({ headers: { 'If-Match': 'tx-1' }, muteErrors: true }));
-  });
-
-  it('URL-encodes entityId', async () => {
-    (axios.put as any).mockResolvedValueOnce({ data: {} });
-    const gw = new HttpInstancesGateway();
-    await gw.fireLoopback('a/b', {}, 'tx-1');
-    expect(axios.put).toHaveBeenCalledWith('/entity/JSON/a%2Fb', {}, expect.anything());
-  });
-});
-
 describe('HttpInstancesGateway.save', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
@@ -380,17 +340,6 @@ describe('HttpInstancesGateway.loadTransitionNames', () => {
     await expect(new HttpInstancesGateway().loadTransitionNames('eid')).resolves.toEqual(['Book']);
     (axios.get as any).mockResolvedValueOnce({ data: {} });
     await expect(new HttpInstancesGateway().loadTransitionNames('eid')).resolves.toEqual([]);
-  });
-});
-
-describe('HttpInstancesGateway.delete', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
-
-  it('DELETEs /entity/{entityId}', async () => {
-    (axios.delete as any).mockResolvedValueOnce({ data: undefined });
-    const gw = new HttpInstancesGateway();
-    await gw.delete('eid');
-    expect(axios.delete).toHaveBeenCalledWith('/entity/eid');
   });
 });
 

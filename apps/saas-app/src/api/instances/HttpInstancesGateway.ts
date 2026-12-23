@@ -167,13 +167,4 @@ export class HttpInstancesGateway implements InstancesGateway {
     const transactionId = response.data?.transactionId;
     return { transactionId: typeof transactionId === 'string' ? transactionId : '' };
   }
-  async fireTransition(entityId: string, transition: string, body: unknown, ifMatch: string): Promise<void> {
-    await this.save(entityId, body, ifMatch, transition);
-  }
-  async fireLoopback(entityId: string, body: unknown, ifMatch: string): Promise<void> {
-    await this.save(entityId, body, ifMatch);
-  }
-  async delete(entityId: string): Promise<void> {
-    await axios.delete(`/entity/${encodeURIComponent(entityId)}`);
-  }
 }

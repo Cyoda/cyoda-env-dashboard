@@ -239,6 +239,11 @@
   display: flex;
 }
 
+/* While editing, a row with an editor keeps it clear to click: its actions are in the side panel. */
+.entity-tree__row:hover:has(.entity-tree__editor) .entity-tree__actions {
+  display: none;
+}
+
 /* The app's default buttons have teal text, too faint on light rows: text colour here. */
 .entity-tree__actions .ant-btn.ant-btn-default,
 .entity-tree__actions .ant-btn.ant-btn-default:hover:not(:disabled) {
@@ -344,6 +349,11 @@
   flex: none;
   height: 22px;
   padding: 0 4px;
+}
+
+/* A wrong value has the red of its reason as its border, also hovered or focused: 3:1 and more (WCAG AA). */
+[data-theme] .entity-page .entity-tree .ant-input.entity-tree__input.ant-input-status-error {
+  border-color: var(--entity-tree-problem) !important;
 }
 
 .entity-tree__problem {

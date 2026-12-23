@@ -15,7 +15,7 @@ vi.mock('../graph/GraphicalStateMachine', () => ({
   },
 }));
 
-const gateway = { load: vi.fn(), loadChanges: vi.fn(), loadAuditEvents: vi.fn(), fireTransition: vi.fn(), save: vi.fn() };
+const gateway = { load: vi.fn(), loadChanges: vi.fn(), loadAuditEvents: vi.fn(), save: vi.fn() };
 vi.mock('../../api/instances', () => ({ getInstancesGateway: () => gateway }));
 vi.mock('../../api/models', () => ({ loadSimpleView: () => new Promise(() => {}) }));
 const workflows = { loadWorkflow: vi.fn() };
@@ -33,7 +33,7 @@ const found = (workflowName: string) => ({
   transactionId: 'tx-1', data: { workflowName },
 });
 
-// The hook the page is given, for when the events name no workflow: stable answers.
+// The hook for when the events name no workflow: stable answers.
 const FIRST_ACTIVE = { workflowName: 'first', isLoading: false };
 const NONE_FOUND = { workflowName: undefined, isLoading: false };
 const retryFallback = vi.fn();
@@ -41,6 +41,9 @@ const FALLBACK_FAILED = { workflowName: undefined, isLoading: false, isError: tr
 const fallback = vi.fn<
   (ref: ModelRef | null, named: string | undefined) => { workflowName?: string; isLoading: boolean; isError?: boolean; retry?(): void }
 >();
+vi.mock('./useResolvedWorkflowName', () => ({
+  useResolvedWorkflowName: (ref: ModelRef | null, named: string | undefined) => ({ isError: false, retry: () => undefined, ...fallback(ref, named) }),
+}));
 
 function renderIt() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -48,7 +51,7 @@ function renderIt() {
     <App>
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <WorkflowPage entityId="eid" useFallbackName={fallback} />
+          <WorkflowPage entityId="eid" />
         </MemoryRouter>
       </QueryClientProvider>
     </App>,
@@ -99,10 +102,8 @@ describe('WorkflowPage', () => {
     expect(screen.queryByRole('button', { name: 'submit' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Fire/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'loopback' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Back to the entity' })).toHaveAttribute(
-      'href',
-      '/instances/eid?entityName=Order&modelVersion=2',
-    );
+    // The address names the entity alone: the entity names its model.
+    expect(screen.getByRole('link', { name: 'Back to the entity' })).toHaveAttribute('href', '/instances/eid');
   });
 
   it('says when the workflow cannot be loaded', async () => {

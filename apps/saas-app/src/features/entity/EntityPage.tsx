@@ -23,7 +23,7 @@ import { Timeline, type TimelineLayout } from './timeline/Timeline';
 import { Tree } from './tree/Tree';
 import { CompareWith } from './CompareWith';
 import type { TransitionsProps } from './edit/Transitions';
-import { Actions, Header, type EditActionsProps } from './Header';
+import { Header, type EditActionsProps } from './Header';
 import { Notice } from './Notice';
 import { PathBack, SearchLine, Toolbar } from './Toolbar';
 import { isNotFound, statusOf, useEntity, useVersion, useVersionData } from './useEntity';
@@ -49,10 +49,6 @@ const NOTHING: Found = { here: [], outside: 0, unset: 0 };
 
 export interface EntityPageProps {
   entityId: string;
-  /** From the link; without it the model named by the entity is used. */
-  modelRef?: ModelRef;
-  /** Shown as a tab of another screen, without a header of its own. */
-  embedded: boolean;
 }
 
 /** The set with the ids added; the same set when it has them all already. */
@@ -78,15 +74,17 @@ function instancesLink(ref: ModelRef | undefined): string {
 
 /**
  * One entity: its data as a tree or as JSON, with search, the versions in
- * the address and the notices about what is shown. The address holds the
- * version, the field, the view and the part open alone; never a value.
+ * the address and the notices about what is shown. The id names the entity,
+ * and the entity names its model. The address holds the version, the field,
+ * the view and the part open alone; never a value. Other parameters, such as
+ * the model in an address from before, are left as they are and not read.
  */
-export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
+export function EntityPage({ entityId }: EntityPageProps) {
   const { message, modal } = App.useApp();
   const { token } = theme.useToken();
   const [view, setView] = useViewState();
   const person = useSession().session?.person?.id;
-  const entity = useEntity(entityId, modelRef);
+  const entity = useEntity(entityId);
   const { latest, versions, deleted } = entity;
 
   // The version shown: the one in the address, if it exists, else the latest.
@@ -840,15 +838,21 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     return { number: 0, transactionId: loadedTx, time: '', kind: 'saved', transitions: [], state };
   }, [loadedTx, versions, latestTx, latestState]);
 
-  // Behind the review nothing can be used, the JSON editor included.
+  // Behind the review nothing can be used or read, the JSON editor included: not the page, nor
+  // the menu and the header around it. The dialog is a child of the body of its own, which stays.
   const pageRef = useRef<HTMLDivElement>(null);
   const reviewOpen = reviewing && editing;
   useLayoutEffect(() => {
-    pageRef.current?.toggleAttribute('inert', reviewOpen);
+    const behind = pageRef.current?.closest('body > *');
+    if (!reviewOpen || !behind) return;
+    behind.setAttribute('inert', '');
+    return () => behind.removeAttribute('inert');
   }, [reviewOpen]);
 
   const jsonText = useMemo(() => (!tree && part !== undefined ? formatJson(part) : ''), [tree, part]);
 
+  // Not found, or not to be seen: one sentence, with the way back.
+  const notFound = data === undefined && latest.isError && [403, 404].includes(statusOf(latest.error) ?? 0);
   let body: React.ReactNode;
   if (data !== undefined) {
     body = tree ? (
@@ -906,13 +910,12 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
       </Suspense>
     );
   } else if (latest.isError) {
-    const status = statusOf(latest.error);
     body = (
       <div className="entity-page__wait">
-        {status === 404 || status === 403 ? (
+        {notFound ? (
           <>
             <Typography.Text>There is no entity with this id, or you may not see it.</Typography.Text>{' '}
-            <Link to={instancesLink(modelRef ?? entity.ref)}>Back to Instances</Link>
+            <Link to={instancesLink(entity.ref)}>Back to Instances</Link>
           </>
         ) : (
           <>
@@ -938,24 +941,16 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
 
   return (
     <div ref={pageRef} className="entity-page" style={colours}>
-      {embedded ? (
-        // The screen around has the model and the id: here only the header's actions.
-        <div className="entity-page__header">
-          <span className="entity-page__end">
-            <Actions entityId={entityId} transitions={transitions} edit={editActions} />
-          </span>
-        </div>
-      ) : (
-        <Header
-          entityId={entityId}
-          modelRef={entity.ref}
-          state={envelope?.meta?.state}
-          deleted={deleted !== undefined}
-          onCopyId={() => void copy(entityId)}
-          transitions={transitions}
-          edit={editActions}
-        />
-      )}
+      {!notFound && <Link to={instancesLink(entity.ref)} className="entity-page__back">Back to Instances</Link>}
+      <Header
+        entityId={entityId}
+        modelRef={entity.ref}
+        state={envelope?.meta?.state}
+        deleted={deleted !== undefined}
+        onCopyId={() => void copy(entityId)}
+        transitions={transitions}
+        edit={editActions}
+      />
       <Notice
         missingVersion={missingVersion}
         failedVersion={failedVersion ? { number: askedNumber } : undefined}

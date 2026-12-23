@@ -89,12 +89,8 @@ export const Instances: React.FC = () => {
       width: 96,
       fixed: 'right' as const,
       render: (_: any, row: EntitySummary) => (
-        <Button size="small" onClick={() => navigate(
-          `/instances/${encodeURIComponent(row.entityId)}` +
-          `?entityName=${encodeURIComponent(row.entityName)}` +
-          `&modelVersion=${row.modelVersion}` +
-          (row.currentWorkflowName ? `&workflowName=${encodeURIComponent(row.currentWorkflowName)}` : ''),
-        )}>Open</Button>
+        // The id names the entity, and the entity names its model.
+        <Button size="small" onClick={() => navigate(`/instances/${encodeURIComponent(row.entityId)}`)}>Open</Button>
       ),
     },
   ];

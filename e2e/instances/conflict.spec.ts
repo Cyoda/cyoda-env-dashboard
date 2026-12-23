@@ -1,35 +1,37 @@
 import { test, expect, workflow } from '../fixtures/testModel';
-import { openDetails, openOrder } from './open';
+import { openOrder, stateTag } from './open';
 
-test('a save is refused when somebody else saved first', async ({ page, cyoda, order }) => {
+test('a transition is refused when somebody else saved first, and overwrites nothing', async ({ page, cyoda, order }) => {
   await openOrder(page, order);
-  await openDetails(page);
-  await expect(page.getByRole('button', { name: 'loopback' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Transitions' }).click();
+  await page.getByRole('menuitem', { name: 'Ship to Shipped' }).click();
+  const ask = page.getByRole('dialog', { name: 'Fire Ship?' });
 
-  // Somebody else saves while the page is open.
+  // Somebody else saves while the question is open.
   await cyoda.updateEntity(order.id, { ...order.data, quantity: 7 });
 
-  await page.getByRole('button', { name: 'loopback' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Fire' }).click();
-  await expect(page.getByText('Somebody else saved this entity')).toBeVisible();
-
+  await ask.getByRole('button', { name: 'Fire Ship' }).click();
+  await expect(ask.getByText(/saved version 2 at .*, after you opened this one\./)).toBeVisible();
   const stored = JSON.parse(await cyoda.readEntity(order.id));
-  expect((stored.data ?? stored).quantity).toBe(7);
+  expect(stored.data.quantity).toBe(7);
+  expect(stored.meta.state).toBe('Open');
+  await expect(stateTag(page)).toHaveText('Open');
 });
 
-test('a long number keeps its digits through a loopback', async ({ page, cyoda, model }) => {
+test('a long number keeps its digits through a transition', async ({ page, cyoda, model }) => {
   const big = '12345678901234567890';
   await cyoda.importModel(model, `{"quantity":${big}}`);
-  await cyoda.importWorkflow(model, workflow('wf', { open: { transitions: [] } }));
+  await cyoda.importWorkflow(model, workflow('wf', { open: { transitions: [{ name: 'close', next: 'closed', manual: true }] }, closed: { transitions: [] } }));
   await cyoda.lockModel(model);
   const id = await cyoda.createEntity(model, `{"quantity":${big}}`);
 
-  await page.goto(`/instances?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
-  await page.getByRole('row', { name: new RegExp(id) }).getByRole('button', { name: 'Open' }).click();
-  await openDetails(page);
-  await page.getByRole('button', { name: 'loopback' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Fire' }).click();
-  await expect(page.getByText('Loopback fired')).toBeVisible();
+  await page.goto(`/instances/${id}`);
+  await page.getByRole('button', { name: 'Transitions' }).click();
+  await page.getByRole('menuitem', { name: 'close to closed' }).click();
+  await page.getByRole('dialog', { name: 'Fire close?' }).getByRole('button', { name: 'Fire close' }).click();
+  await expect(stateTag(page)).toHaveText('closed');
 
-  expect(await cyoda.readEntity(id)).toContain(`"quantity":${big}`);
+  const stored = await cyoda.readEntity(id);
+  expect(stored).toContain(`"quantity":${big}`);
+  expect(JSON.parse(stored).meta.state).toBe('closed');
 });
