@@ -284,3 +284,8 @@ export function copyText(row: Row, what: 'value' | 'path'): string {
   if (value === undefined) return '';
   return typeof value === 'string' ? value : formatJson(value);
 }
+
+/** A field has a history unless it is only in the other version or stands for every element of a list. */
+export function hasFieldHistory(row: Row | undefined): row is Row {
+  return row !== undefined && row.change !== 'removed' && !row.path.includes('*');
+}

@@ -144,11 +144,11 @@ describe('EntityPage', () => {
   it('says which earlier version it shows; Back after choosing another shows it again', async () => {
     const user = userEvent.setup();
     renderPage(`${BASE}&v=a`);
-    const notice = await screen.findByText(/This is version 1 of 2, Created, from/);
+    const notice = await screen.findByText(/^This is version 1 of 2, from 1 Dec \d\d:\d\d\.$/);
     expect(notice).toBeInTheDocument();
     await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
 
-    await user.click(screen.getByRole('button', { name: 'Show the latest version' }));
+    await user.click(screen.getByRole('button', { name: 'Back to the latest' }));
     await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"via JFK"'));
     expect(screen.queryByText(/This is version 1 of 2/)).toBeNull();
     expect(new URLSearchParams(seen.location!.search).get('v')).toBeNull();
@@ -579,4 +579,105 @@ describe('EntityPage side panel', () => {
     expect(screen.queryByText('History of this field')).toBeNull();
   });
 });
+});
+
+describe('EntityPage timeline', () => {
+  const versionsBox = () => screen.findByRole('listbox', { name: 'Versions' });
+  const version = (name: RegExp) => within(screen.getByRole('listbox', { name: 'Versions' })).getByRole('option', { name });
+  const v = () => new URLSearchParams(seen.location!.search).get('v');
+
+  it('shows the versions between the notices and the toolbar; a click opens one, Back returns', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    const box = await versionsBox();
+    await waitFor(() => expect(within(box).getAllByRole('option')).toHaveLength(2));
+    const notices = screen.getByRole('status');
+    expect(notices.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(box.compareDocumentPosition(search()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(version(/^Version 2,/)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('button', { name: 'Workflow events' })).toBeNull();
+
+    await user.click(version(/^Version 1,/));
+    expect(v()).toBe('a');
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    expect(version(/^Version 1,/)).toHaveAttribute('aria-selected', 'true');
+    await user.click(version(/^Version 2,/));
+    // The latest version has no v in the address.
+    expect(v()).toBeNull();
+    seen.back!();
+    await waitFor(() => expect(v()).toBe('a'));
+  });
+
+  it('opens the previous and next version with [ and ], not while typing in the search', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await versionsBox();
+    await waitFor(() => expect(version(/^Version 2,/)).toHaveAttribute('aria-selected', 'true'));
+    (document.activeElement as HTMLElement | null)?.blur();
+    await user.keyboard('[[');
+    expect(v()).toBe('a');
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    await user.keyboard(']');
+    await waitFor(() => expect(v()).toBeNull());
+    seen.back!();
+    await waitFor(() => expect(v()).toBe('a'));
+    await user.click(search());
+    await user.keyboard(']');
+    expect(v()).toBe('a');
+    expect(search()).toHaveValue(']');
+  });
+
+  it('loads no other version while no field is selected', async () => {
+    renderPage();
+    await loaded();
+    await versionsBox();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(gateway.load.mock.calls.filter(([, o]) => (o as { transactionId?: string } | undefined)?.transactionId)).toEqual([]);
+    expect(screen.queryByRole('list', { name: 'What the marks say' })).toBeNull();
+  });
+
+  it('marks the versions that changed the selected field, with the legend', async () => {
+    renderPage(`${BASE}&field=${encodeURIComponent('$.customer.name')}`);
+    await loaded();
+    await versionsBox();
+    expect(screen.getByRole('list', { name: 'What the marks say' })).toBeInTheDocument();
+    await waitFor(() => expect(version(/^Version 2,/)).toHaveAccessibleName(/, changed this field$/));
+    await waitFor(() => expect(version(/^Version 1,/)).toHaveAccessibleName(/, did not change it$/));
+    // The panel and the timeline share one loader: each version is loaded once.
+    const calls = gateway.load.mock.calls.filter(([, o]) => (o as { transactionId?: string } | undefined)?.transactionId === 'a');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('shows the deletion as the last entry, which cannot be opened', async () => {
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === undefined) throw notFound;
+      return envelope(o.transactionId, LATEST);
+    });
+    gateway.loadChanges.mockResolvedValue([
+      change('', 'DELETE', '2026-12-03T09:15:00Z', 'bob'), change('b', 'UPDATE', T2), change('a', 'CREATE', T1),
+    ]);
+    renderPage();
+    await loaded();
+    const box = await versionsBox();
+    await waitFor(() => expect(within(box).getAllByRole('option')).toHaveLength(3));
+    const gone = within(box).getAllByRole('option')[2];
+    expect(gone).toHaveAccessibleName(/^Deleted, .*, bob$/);
+    expect(gone).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('says when the versions could not be loaded, still shows the data, and tries again', async () => {
+    const user = userEvent.setup();
+    gateway.loadChanges.mockRejectedValue(new Error('down'));
+    renderPage();
+    await loaded();
+    expect(await screen.findByText('The versions could not be loaded.', { exact: false })).toBeInTheDocument();
+    expect(item('$.note')).toBeDefined();
+    gateway.loadChanges.mockResolvedValue([change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    const box = await versionsBox();
+    await waitFor(() => expect(within(box).getAllByRole('option')).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText('The versions could not be loaded.', { exact: false })).toBeNull());
+  });
 });

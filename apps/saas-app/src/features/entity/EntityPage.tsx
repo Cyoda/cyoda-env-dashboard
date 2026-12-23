@@ -2,15 +2,18 @@ import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useR
 import { App, Button, theme, Typography, type InputRef } from 'antd';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
 import { formatJson, kindOf, type Json } from './lib/json';
+import { inDialog, inHiddenTab, inTextField } from './lib/keys';
 import { formatPath, getAt, parsePath, type Path } from './lib/path';
-import { ancestorIds, copyText, visibleRows, type Row } from './lib/rows';
+import { ancestorIds, copyText, hasFieldHistory, visibleRows, type Row } from './lib/rows';
 import { findInEntity, parentsOf, type Found } from './lib/search';
+import { markOf, type Mark } from './lib/versions';
 import { SidePanel } from './side/SidePanel';
+import { Timeline, type TimelineLayout } from './timeline/Timeline';
 import { Tree } from './tree/Tree';
 import { Header } from './Header';
 import { Notice } from './Notice';
 import { PathBack, SearchLine, Toolbar } from './Toolbar';
-import { useEntity, useVersion } from './useEntity';
+import { useEntity, useVersion, useVersionData } from './useEntity';
 import { useViewState } from './useViewState';
 import './EntityPage.css';
 
@@ -130,6 +133,21 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     view.field !== undefined && places && !entity.model.isLoading && !places.has(view.field) ? view.field : undefined;
   const selectedRow = view.field === undefined ? undefined : places?.get(view.field);
 
+  // One loader of the versions' data for the page: the side panel's history and the timeline's marks.
+  const markRow = hasFieldHistory(selectedRow) ? selectedRow : undefined;
+  const history = useVersionData(entityId, versions, markRow !== undefined);
+  const markPath = markRow?.path;
+  const marks = useMemo(() => {
+    if (markPath === undefined) return undefined;
+    const out = new Map<string, Mark>();
+    versions.forEach((v, i) => {
+      if (v.kind !== 'deleted' && v.transactionId !== undefined) out.set(v.transactionId, markOf(versions, history.loaded, i, markPath));
+    });
+    return out;
+  }, [markPath, versions, history.loaded]);
+  const timelineVersions = useMemo(() => versions.filter((v) => v.kind !== 'deleted'), [versions]);
+  const [timelineLayout, setTimelineLayout] = useState<TimelineLayout>();
+
   // Focus goes somewhere sensible when the control that had it goes away.
   const searchRef = useRef<InputRef>(null);
   const dataRef = useRef<HTMLDivElement>(null);
@@ -144,10 +162,9 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
-      const target = event.target as Element | null;
-      if (target?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+      if (inTextField(event.target)) return;
       const input = searchRef.current?.input;
-      if (!input || input.closest('[hidden], .ant-tabs-tabpane-hidden')) return;
+      if (!input || inHiddenTab(input)) return;
       event.preventDefault();
       input.focus();
     };
@@ -161,10 +178,9 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     if (!fieldSelected) return undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      const target = event.target as Element | null;
-      if (target?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"]')) return;
+      if (inTextField(event.target) || inDialog(event.target)) return;
       // Not in a tab that is hidden.
-      if (dataRef.current?.closest('[hidden], .ant-tabs-tabpane-hidden')) return;
+      if (inHiddenTab(dataRef.current)) return;
       setSelected(undefined);
       setView({ field: undefined }, 'replace');
       setFocusTo('data');
@@ -216,7 +232,11 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
     },
     [onSelect, setView],
   );
-  const onOpenVersion = useCallback((transactionId: string) => setView({ version: transactionId }), [setView]);
+  // Choosing a version is a new place in the history; the latest one has no version in the address.
+  const onOpenVersion = useCallback(
+    (transactionId: string) => setView({ version: transactionId === latestTx ? undefined : transactionId }),
+    [setView, latestTx],
+  );
   const onCopy = useCallback((row: Row, what: 'value' | 'path') => void copy(copyText(row, what)), [copy]);
   const onOpenAlone = useCallback((row: Row) => setView({ alone: formatPath(row.path) }), [setView]);
 
@@ -342,7 +362,17 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
           setFocusTo('data');
         }}
       />
-      {/* The timeline goes here, between the notices and the toolbar. */}
+      <Timeline
+        versions={timelineVersions}
+        shown={shownTx}
+        marks={marks}
+        deleted={deleted}
+        failed={entity.versionsFailed || entity.auditFailed}
+        onRetry={entity.retryVersions}
+        onOpen={onOpenVersion}
+        layout={timelineLayout}
+        onLayout={setTimelineLayout}
+      />
       <Toolbar
         searchRef={searchRef}
         query={query}
@@ -386,8 +416,8 @@ export function EntityPage({ entityId, modelRef, embedded }: EntityPageProps) {
             row={selectedRow}
             data={data}
             model={model}
-            entityId={entityId}
             versions={versions}
+            history={history}
             onSelect={onPick}
             onOpenVersion={onOpenVersion}
             onCopy={(text) => void copy(text)}

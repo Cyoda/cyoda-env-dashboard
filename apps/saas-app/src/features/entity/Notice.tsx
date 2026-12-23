@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Alert, Button } from 'antd';
-import dayjs from 'dayjs';
-import { versionLabel, type Version } from './lib/versions';
+import type { Version } from './lib/versions';
+import { whenText } from './timeline/format';
 
 export interface NoticeProps {
   /** The version named in the link does not exist. */
@@ -13,12 +13,6 @@ export interface NoticeProps {
   /** The deletion, when the entity was deleted. */
   deleted?: Version;
   onLatest(): void;
-}
-
-/** A time as the notices write it. */
-function whenText(time: string): string {
-  const day = dayjs(time);
-  return day.isValid() ? day.format('D MMM YYYY, HH:mm') : time;
 }
 
 /** What the person must know about what is shown. A polite live region, always there. */
@@ -41,11 +35,11 @@ export function Notice({ missingVersion, missingField, earlier, deleted, onLates
       key: 'earlier',
       type: 'warning',
       text: version
-        ? `This is version ${version.number} of ${of}, ${versionLabel(version)}, from ${whenText(version.time)}.`
+        ? `This is version ${version.number} of ${of}, from ${whenText(version.time)}.`
         : 'This is an earlier version.',
       action: (
         <Button size="small" onClick={onLatest}>
-          Show the latest version
+          Back to the latest
         </Button>
       ),
     });

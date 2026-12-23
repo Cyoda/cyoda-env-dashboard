@@ -8,6 +8,7 @@ import { visibleRows } from '../lib/rows';
 import type { Version } from '../lib/versions';
 
 type Loader = ReturnType<typeof import('../useEntity').useVersionData>;
+// The page loads the versions once, for the panel and the timeline; the panel only reads them.
 const loader = {
   loaded: new Map<string, Json>(),
   failed: new Set<string>(),
@@ -18,9 +19,6 @@ const loader = {
   agree: vi.fn(),
   retry: vi.fn(),
 };
-const useVersionData = vi.fn();
-vi.mock('../useEntity', () => ({ useVersionData: (...a: unknown[]) => useVersionData(...a) }));
-
 import { SidePanel } from './SidePanel';
 
 const parse = (text: string) => parseExact(text) as Json;
@@ -66,8 +64,8 @@ function setup({ data = WHOLE, model = MODEL, id, versions = VERSIONS }: Opts = 
       row={id === undefined ? undefined : rowOf(json, id, model)}
       data={json}
       model={model}
-      entityId="e1"
       versions={versions}
+      history={loader as Loader}
       onSelect={onSelect}
       onOpenVersion={onOpenVersion}
       onCopy={onCopy}
@@ -82,7 +80,6 @@ beforeEach(() => {
   loader.loading = false;
   loader.older = 0;
   loader.tooLarge = undefined;
-  useVersionData.mockReturnValue(loader as Loader);
 });
 
 describe('SidePanel without a field', () => {
@@ -95,7 +92,7 @@ describe('SidePanel without a field', () => {
     const { rerender } = setup({ data: '{"a":1}', model: parseSimpleView({ model: { $: { '.a': 'INTEGER', '.b': 'STRING' } } }) });
     expect(screen.getByText('1 value set. The model has 1 more field that is not set here.')).toBeInTheDocument();
     rerender(
-      <SidePanel data={parse('{"a":1}')} entityId="e1" versions={VERSIONS} onSelect={onSelect} onOpenVersion={onOpenVersion} onCopy={onCopy} />,
+      <SidePanel data={parse('{"a":1}')} versions={VERSIONS} history={loader as Loader} onSelect={onSelect} onOpenVersion={onOpenVersion} onCopy={onCopy} />,
     );
     expect(screen.getByText('1 value set.')).toBeInTheDocument();
   });
@@ -106,11 +103,6 @@ describe('SidePanel without a field', () => {
     for (const key of ['/', '[ ]', '↑ ↓', '→ ←', 'Esc']) expect(screen.getByText(key)).toBeInTheDocument();
     expect(screen.queryByText('Space')).toBeNull();
   });
-
-  it('does not load the history', () => {
-    setup();
-    expect(useVersionData).toHaveBeenCalledWith('e1', VERSIONS, false);
-  });
 });
 
 describe('SidePanel with a field', () => {
@@ -120,7 +112,6 @@ describe('SidePanel with a field', () => {
     expect(screen.getByRole('region', { name: 'Value of $.k0' })).toHaveTextContent('v');
     expect(screen.getByText('STRING')).toBeInTheDocument();
     expect(screen.getByText(/Part of the unique key/)).toHaveTextContent('Part of the unique key by-k0.');
-    expect(useVersionData).toHaveBeenLastCalledWith('e1', VERSIONS, true);
   });
 
   it('says what the model has seen when a field only has null', () => {
@@ -146,7 +137,6 @@ describe('SidePanel with a field', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Copy path' }));
     expect(onCopy).toHaveBeenLastCalledWith('$.legs[*].m');
     expect(screen.queryByRole('heading', { name: /History/ })).toBeNull();
-    expect(useVersionData).toHaveBeenLastCalledWith('e1', VERSIONS, false);
   });
 
   it('goes back to the whole entity', async () => {
@@ -173,7 +163,7 @@ describe('SidePanel with a field', () => {
   it('offers no path for a removed row', () => {
     const removed = { ...rowOf(parse(WHOLE), '$.k0'), change: 'removed' as const, id: '$.legs[-2]' };
     render(
-      <SidePanel row={removed} data={parse(WHOLE)} entityId="e1" versions={VERSIONS} onSelect={onSelect} onOpenVersion={onOpenVersion} onCopy={onCopy} />,
+      <SidePanel row={removed} data={parse(WHOLE)} versions={VERSIONS} history={loader as Loader} onSelect={onSelect} onOpenVersion={onOpenVersion} onCopy={onCopy} />,
     );
     expect(screen.queryByRole('button', { name: 'Copy path' })).toBeNull();
     expect(screen.queryByText('$.legs[-2]')).toBeNull();

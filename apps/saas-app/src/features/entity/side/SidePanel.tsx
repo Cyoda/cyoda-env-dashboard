@@ -3,9 +3,9 @@ import { Button, theme, Typography } from 'antd';
 import type { Json } from '../lib/json';
 import { typesLabel, uniqueKeysOf, type Model } from '../lib/model';
 import { formatPath, getAt, type Path } from '../lib/path';
-import { copyText, preview, visibleRows, type Row } from '../lib/rows';
+import { copyText, hasFieldHistory, preview, visibleRows, type Row } from '../lib/rows';
 import type { Version } from '../lib/versions';
-import { useVersionData } from '../useEntity';
+import type { useVersionData } from '../useEntity';
 import { FieldHistory } from './FieldHistory';
 import './side.css';
 
@@ -14,8 +14,9 @@ export interface SidePanelProps {
   row?: Row;
   data: Json;
   model?: Model;
-  entityId: string;
   versions: Version[];
+  /** The versions loaded for the selected field; the page loads them once, for the timeline too. */
+  history: ReturnType<typeof useVersionData>;
   onSelect(id?: string): void;
   onOpenVersion(transactionId: string): void;
   onCopy(text: string): void;
@@ -132,14 +133,13 @@ function Siblings({ row, data, onSelect }: { row: Row; data: Json; onSelect(id: 
 }
 
 /** The whole entity, or the selected field with its history. Can be hidden. */
-export function SidePanel({ row, data, model, entityId, versions, onSelect, onOpenVersion, onCopy }: SidePanelProps) {
+export function SidePanel({ row, data, model, versions, history, onSelect, onOpenVersion, onCopy }: SidePanelProps) {
   const { token } = theme.useToken();
   const [shown, setShown] = useState(true);
   const bodyId = useId();
 
   const removed = row?.change === 'removed';
-  const hasHistory = row !== undefined && !removed && !row.path.includes('*');
-  const history = useVersionData(entityId, versions, hasHistory);
+  const hasHistory = hasFieldHistory(row);
 
   const whole = row === undefined;
   const counts = useMemo(() => (whole ? countRows(data, model) : undefined), [whole, data, model]);
