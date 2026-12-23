@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -35,7 +35,12 @@ const found = (workflowName: string) => ({
 
 // The hook the page is given, for when the events name no workflow: stable answers.
 const FIRST_ACTIVE = { workflowName: 'first', isLoading: false };
-const fallback = vi.fn<(ref: ModelRef | null, named: string | undefined) => { workflowName?: string; isLoading: boolean }>();
+const NONE_FOUND = { workflowName: undefined, isLoading: false };
+const retryFallback = vi.fn();
+const FALLBACK_FAILED = { workflowName: undefined, isLoading: false, isError: true, retry: retryFallback };
+const fallback = vi.fn<
+  (ref: ModelRef | null, named: string | undefined) => { workflowName?: string; isLoading: boolean; isError?: boolean; retry?(): void }
+>();
 
 function renderIt() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -105,5 +110,46 @@ describe('WorkflowPage', () => {
     renderIt();
     expect(await screen.findByText('The workflow named could not be loaded.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  describe('when it cannot find out', () => {
+    const EVENTS_FAILED = 'The events of this entity could not be loaded, so it is not known which workflow it runs in.';
+
+    it('says the events could not be loaded, shows no graph, and tries again', async () => {
+      gateway.loadAuditEvents.mockRejectedValueOnce(new Error('down'));
+      fallback.mockImplementation((_ref, named) => (named === undefined ? NONE_FOUND : { workflowName: named, isLoading: false }));
+      renderIt();
+      expect(await screen.findByText(EVENTS_FAILED)).toBeInTheDocument();
+      expect(screen.queryByTestId('graph-stub')).toBeNull();
+      expect(screen.queryByText(/has no workflow/)).toBeNull();
+      expect(screen.queryByText(/do not name its workflow/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => expect(screen.getByTestId('graph-stub')).toBeInTheDocument());
+      expect(captured.props!.workflowId).toBe('Order/2/named');
+      expect(screen.queryByText(EVENTS_FAILED)).toBeNull();
+    });
+
+    it('says what it shows when the events failed and the model has an active workflow', async () => {
+      gateway.loadAuditEvents.mockRejectedValue(new Error('down'));
+      renderIt();
+      await waitFor(() => expect(screen.getByTestId('graph-stub')).toBeInTheDocument());
+      expect(captured.props!.workflowId).toBe('Order/2/first');
+      expect(
+        screen.getByText('The events could not be loaded; this is the first active workflow of the model, which may not be the one it runs in.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/do not name its workflow/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    });
+
+    it('says the workflows of the model could not be loaded, and tries again', async () => {
+      gateway.loadAuditEvents.mockResolvedValue({ items: [], hasNext: false });
+      fallback.mockImplementation((_ref, named) => (named === undefined ? FALLBACK_FAILED : { workflowName: named, isLoading: false }));
+      renderIt();
+      expect(await screen.findByText('The workflows of this model could not be loaded.')).toBeInTheDocument();
+      expect(screen.queryByText(/has no workflow/)).toBeNull();
+      expect(screen.queryByTestId('graph-stub')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(retryFallback).toHaveBeenCalled();
+    });
   });
 });

@@ -15,9 +15,19 @@ import { useEntity } from './useEntity';
 const { Title, Text } = Typography;
 
 const GUESSED = 'The events of this entity do not name its workflow. This is a workflow of its model, which may not be the one the entity is in.';
+const EVENTS_FAILED = 'The events of this entity could not be loaded, so it is not known which workflow it runs in.';
+const GUESSED_WITHOUT_EVENTS =
+  'The events could not be loaded; this is the first active workflow of the model, which may not be the one it runs in.';
+const WORKFLOWS_FAILED = 'The workflows of this model could not be loaded.';
 
-/** Finds a workflow of the model when the events name none; `named` is the one they name. */
-export type FallbackName = (ref: ModelRef | null, named: string | undefined) => { workflowName?: string; isLoading: boolean };
+/**
+ * Finds a workflow of the model when the events name none; `named` is the one
+ * they name. `isError` when the model's workflows could not be loaded.
+ */
+export type FallbackName = (
+  ref: ModelRef | null,
+  named: string | undefined,
+) => { workflowName?: string; isLoading: boolean; isError?: boolean; retry?(): void };
 
 export interface WorkflowPageProps {
   entityId: string;
@@ -67,11 +77,21 @@ export function WorkflowPage({ entityId, useFallbackName, embedded = false }: Wo
   const entity = useEntity(entityId, undefined);
   const { latest, events, ref } = entity;
   const named = events.isSuccess ? workflowOf(events.data) : undefined;
-  // Only once the events have nothing to say is the model asked.
+  // Only once the events have nothing to say, or could not be loaded, is the model asked.
   const guessing = !events.isPending && named === undefined;
   const fallback = useFallbackName(guessing && ref !== undefined ? ref : null, named);
-  const name = named ?? (guessing && ref !== undefined ? fallback.workflowName : undefined);
+  const guessed = guessing && ref !== undefined && fallback.isError !== true ? fallback.workflowName : undefined;
+  const name = named ?? guessed;
   const finding = latest.isPending || events.isPending || (guessing && (ref === undefined || fallback.isLoading));
+  const tryAgain = (what: () => void) => (
+    <Button size="small" onClick={what}>
+      Try again
+    </Button>
+  );
+  const retryEvents = () => {
+    void events.refetch();
+    if (fallback.isError) fallback.retry?.();
+  };
 
   const doc = useQuery({
     queryKey: ref && name ? queryKeys.workflowDoc(ref, name) : ['workflowDoc', null],
@@ -92,6 +112,19 @@ export function WorkflowPage({ entityId, useFallbackName, embedded = false }: Wo
     );
   } else if (finding) {
     body = <Text>Loading…</Text>;
+  } else if (events.isError && name === undefined) {
+    // Without the events, nothing is shown as its workflow unless the model has one to offer.
+    body = (
+      <Text>
+        {EVENTS_FAILED} {tryAgain(retryEvents)}
+      </Text>
+    );
+  } else if (name === undefined && fallback.isError) {
+    body = (
+      <Text>
+        {WORKFLOWS_FAILED} {tryAgain(() => fallback.retry?.())}
+      </Text>
+    );
   } else if (ref === undefined || name === undefined) {
     body = <Text>This entity's model has no workflow.</Text>;
   } else if (doc.isError) {
@@ -108,7 +141,14 @@ export function WorkflowPage({ entityId, useFallbackName, embedded = false }: Wo
   } else {
     body = (
       <>
-        {named === undefined && <Text type="secondary">{GUESSED}</Text>}
+        {named === undefined &&
+          (events.isError ? (
+            <Text type="secondary">
+              {GUESSED_WITHOUT_EVENTS} {tryAgain(retryEvents)}
+            </Text>
+          ) : (
+            <Text type="secondary">{GUESSED}</Text>
+          ))}
         <Graph key={`${ref.entityName}/${ref.modelVersion}/${name}`} modelRef={ref} name={name} doc={doc.data} state={state} />
       </>
     );
