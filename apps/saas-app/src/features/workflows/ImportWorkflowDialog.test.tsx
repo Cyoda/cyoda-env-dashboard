@@ -8,6 +8,7 @@ import { checkAction, writeChecked, type Checked } from './actions/runCheck';
 import { readWorkflowFile } from './actions/importFile';
 import { useEntityModelList } from '../../api/queries';
 import type { WorkflowDoc } from '../../api/workflows';
+import { Unstyled } from '../../components/__tests__/unstyled';
 
 vi.mock('./actions/runCheck', async () => {
   const actual = await vi.importActual<typeof import('./actions/runCheck')>('./actions/runCheck');
@@ -36,6 +37,7 @@ function renderDialog() {
     <QueryClientProvider client={client}>
       <ImportWorkflowDialog open initialModel={model} onDone={onDone} onCancel={vi.fn()} />
     </QueryClientProvider>,
+    { wrapper: Unstyled },
   );
   return { onDone };
 }
@@ -129,7 +131,6 @@ describe('ImportWorkflowDialog', () => {
     expect(screen.getByRole('checkbox', { name: 'Import "orders" with the cycle Open → Wait → Check → Wait → Open' })).toBeInTheDocument();
   });
 
-  // Reads two files into the antd dialog, one held back, styles included: about 3 s on a busy machine.
   it('does not carry a confirmation over to a file chosen while it was being read', async () => {
     const looping = (name: string) => ({
       ...stored, name, states: { Open: { transitions: [{ name: 'again', next: 'Open', manual: false }] } },
@@ -149,7 +150,7 @@ describe('ImportWorkflowDialog', () => {
     const second = await screen.findByRole('checkbox', { name: 'Import "second" with the cycle Open → Open' });
     expect(second).not.toBeChecked();
     expect(await screen.findByRole('button', { name: 'Import "second"' })).toBeDisabled();
-  }, 20_000);
+  });
 
   it('asks for no confirmation of a file without such a cycle', async () => {
     renderDialog();

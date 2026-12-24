@@ -7,6 +7,7 @@ import { App } from 'antd';
 import { Workflows } from './Workflows';
 import { useEntityModelList, useWorkflowsList } from '../../api/queries';
 import { checkAction, writeChecked } from './actions/runCheck';
+import { Unstyled } from '../../components/__tests__/unstyled';
 
 vi.mock('./actions/runCheck', async () => {
   const actual = await vi.importActual<typeof import('./actions/runCheck')>('./actions/runCheck');
@@ -31,7 +32,8 @@ function renderPage(initialPath: string = '/workflows') {
           <Workflows />
         </App>
       </MemoryRouter>
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    { wrapper: Unstyled },
   );
 }
 
@@ -161,7 +163,6 @@ describe('Workflows', () => {
     });
   });
 
-  // Renders the Workflows page and types into its antd picker, styles included: about 3 s on a busy machine.
   it('writes the picker selection back to the URL', async () => {
     vi.mocked(useEntityModelList).mockReturnValue({
       data: [
@@ -191,7 +192,7 @@ describe('Workflows', () => {
     await waitFor(() => {
       expect(useWorkflowsList).toHaveBeenLastCalledWith({ entityName: 'Customer', modelVersion: 1 });
     });
-  }, 20_000);
+  });
 
   it('returns null modelRef when only entityName is in the URL (malformed)', () => {
     vi.mocked(useEntityModelList).mockReturnValue({
@@ -238,7 +239,6 @@ describe('Workflows: the actions on a workflow', () => {
     verdict: { refusals: [], stuck: [] },
   });
 
-  // Renders the Workflows page and two antd dialogs, styles included: about 3 s on a busy machine.
   it('checks a deactivation first, and writes it when the person goes ahead', async () => {
     vi.mocked(checkAction).mockResolvedValue(passed('Premium'));
     vi.mocked(writeChecked).mockResolvedValue();
@@ -249,9 +249,8 @@ describe('Workflows: the actions on a workflow', () => {
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Deactivate "Premium"' }));
     expect(writeChecked).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('Deactivated "Premium"')).toBeInTheDocument();
-  }, 20_000);
+  });
 
-  // Renders the Workflows page and types a name key by key into an antd dialog, styles included: about 7 s on a busy machine.
   it('checks a copy under the name given', async () => {
     vi.mocked(checkAction).mockResolvedValue(passed('Premium'));
     renderPage('/workflows?entityName=Customer&modelVersion=1');
@@ -261,9 +260,8 @@ describe('Workflows: the actions on a workflow', () => {
     await userEvent.click(screen.getByRole('button', { name: /^OK$/ }));
     expect(await screen.findByRole('dialog', { name: 'Copy workflow "Premium"' })).toBeInTheDocument();
     expect(checkAction).toHaveBeenCalledWith(model, { kind: 'copy', name: 'Premium', newName: 'Premium 2' });
-  }, 20_000);
+  });
 
-  // Renders the Workflows page and types a name key by key into an antd dialog, styles included: about 7.5 s on a busy machine.
   it('checks a rename under the name given', async () => {
     vi.mocked(checkAction).mockResolvedValue(passed('Premium'));
     renderPage('/workflows?entityName=Customer&modelVersion=1');
@@ -273,9 +271,8 @@ describe('Workflows: the actions on a workflow', () => {
     await userEvent.click(screen.getByRole('button', { name: /^OK$/ }));
     expect(await screen.findByRole('dialog', { name: 'Rename workflow "Premium"' })).toBeInTheDocument();
     expect(checkAction).toHaveBeenCalledWith(model, { kind: 'rename', name: 'Premium', newName: 'Gold' });
-  }, 20_000);
+  });
 
-  // Renders the Workflows page and an antd dialog until it closes, styles included: about 5.5 s on a busy machine.
   it('closes the dialog, without a check, when a rename keeps the name', async () => {
     vi.mocked(checkAction).mockClear();
     vi.mocked(writeChecked).mockClear();
@@ -286,9 +283,8 @@ describe('Workflows: the actions on a workflow', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(checkAction).not.toHaveBeenCalled();
     expect(writeChecked).not.toHaveBeenCalled();
-  }, 20_000);
+  });
 
-  // Renders the Workflows page and the antd import dialog, styles included: about 3 s on a busy machine.
   it('offers to import a workflow file, and no Delete', async () => {
     renderPage('/workflows?entityName=Customer&modelVersion=1');
     await screen.findByText('Premium');
@@ -296,5 +292,5 @@ describe('Workflows: the actions on a workflow', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Import workflow' }));
     expect(await screen.findByRole('dialog', { name: 'Import a workflow' })).toBeInTheDocument();
     expect(screen.getByLabelText('Workflow file')).toBeInTheDocument();
-  }, 20_000);
+  });
 });
