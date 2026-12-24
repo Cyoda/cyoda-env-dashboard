@@ -221,3 +221,51 @@ test('at 1100 px with the tray open, the tree keeps its types beside the list an
     await expect.poll(() => page.locator(box).evaluate((el) => el.scrollWidth - el.clientWidth), box).toBeLessThanOrEqual(0);
   }
 });
+
+test('at 390 px the tray and the results stay in the page, and a long value is cut short and shown whole', async ({ page, cyoda, model }) => {
+  // A value without spaces, longer than the screen is wide.
+  const LONG = `https://example.org/${'a1b2c3d4'.repeat(40)}`;
+  const data = (note: string) => JSON.stringify({ code: 'A1', legs: [{ from: 'LHR' }, { from: 'JFK' }], note, ref: LONG });
+  const id = await storeEntity(cyoda, model, data('first'));
+  await cyoda.updateEntity(id, data('second'));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openEntity(page, id);
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  const sideways = async () => {
+    for (const box of ['.saas-app-content', '.entity-page', '.entity-tray']) {
+      await expect.poll(() => page.locator(box).evaluate((el) => el.scrollWidth - el.clientWidth), box).toBeLessThanOrEqual(0);
+    }
+  };
+
+  // Every part of the tray: the long value, two conditions in one list, one from another version, the state.
+  await tick(page, '$.ref');
+  await tick(page, '$.legs[0].from');
+  await versions(page).getByRole('option', { name: /^Version 1,/ }).click();
+  await expect(row(page, '$.note').getByTestId('value')).toHaveText('"first"');
+  await tick(page, '$.legs[1].from');
+  await expect(tray(page)).toContainText('These may be met by different elements of legs.');
+  await expect(tray(page)).toContainText('from version 2');
+  await tray(page).getByRole('button', { name: /^and state = / }).click();
+  await expect(chips(page).getByRole('listitem')).toHaveCount(4);
+  await expect(count(page)).toHaveText('1 entity matches');
+  await sideways();
+
+  // Usable: the list choice opens and takes a choice.
+  const where = tray(page).locator('.ant-select').filter({ has: page.getByRole('combobox', { name: 'Where in the list' }) }).first();
+  await where.click();
+  await page.getByRole('option', { name: 'at this position' }).click();
+  await expect(count(page)).toHaveText('1 entity matches');
+  await sideways();
+
+  await tray(page).getByRole('button', { name: 'Show them' }).click();
+  await expect(found(page)).toHaveText('1 found');
+  const sidewaysInInstances = () => page.locator('.saas-app-content').evaluate((el) => el.scrollWidth - el.clientWidth);
+  await expect.poll(sidewaysInInstances).toBeLessThanOrEqual(0);
+  // The long chip is cut short; its button shows it whole, by keyboard.
+  const text = `$.ref = "${LONG}"`;
+  const longChip = chips(page).getByRole('listitem').filter({ hasText: LONG });
+  await expect.poll(() => longChip.locator('code').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  await tabTo(page, page.getByRole('button', { name: `Remove ${text}` }));
+  await expect(page.getByRole('tooltip')).toHaveText(text);
+  await expect.poll(sidewaysInInstances).toBeLessThanOrEqual(0);
+});

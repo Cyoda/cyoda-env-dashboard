@@ -13,7 +13,7 @@ test('Search by id leaves only that row', async ({ page, order }) => {
   // The demo's own order and this test's.
   await expect(rows.nth(1)).toBeVisible();
   await page.getByPlaceholder('Search by id').fill(order.id);
-  await page.getByRole('button', { name: 'Search' }).click();
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(rows).toHaveCount(1);
   await expect(page.getByRole('row', { name: new RegExp(order.id) })).toBeVisible();
 });
