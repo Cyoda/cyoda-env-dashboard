@@ -1,5 +1,8 @@
-import { useCallback, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
+// UNSAFE_DataRouterContext: no public API gives the router's location before React renders it, and the page
+// needs a data router anyway (useBlocker). UNSAFE_ exports are outside semver; the lockfile pins
+// react-router-dom, and the tests of this hook and of EntityPage catch an upgrade that changes it.
+import { UNSAFE_DataRouterContext, useLocation, useNavigate } from 'react-router-dom';
 
 /** What the address says about the viewer. Entity values never go into it. */
 export interface ViewState {
@@ -17,26 +20,52 @@ export interface ViewState {
 const PARAMS = { version: 'v', field: 'field', compareWith: 'with', alone: 'alone' } as const;
 type Named = keyof typeof PARAMS;
 
+/** The data router of the app, whose state is current the moment a navigation is done. */
+function useRouter() {
+  const context = useContext(UNSAFE_DataRouterContext);
+  if (!context) throw new Error('useViewState needs a data router');
+  return context.router;
+}
+
 /**
  * The view state in the search parameters `v`, `field`, `with`, `view=json`
  * and `alone`. Every other parameter stays as it is. A change pushes a new
  * history entry unless `replace` is asked for, and nothing happens when
  * nothing changes.
+ *
+ * It follows the router's own location, at once, not the location React
+ * Router renders in a transition a frame or more later. The arrow keys move
+ * the selection at once: with the rendered location the side panel and its
+ * Copy path showed and copied the field selected before, an address arriving
+ * late took the selection back, and a change built from it could undo a newer
+ * one. Back and links count the moment they are done, like a change made here.
  */
 export function useViewState(): [ViewState, (change: Partial<ViewState>, how?: 'push' | 'replace') => void] {
-  const [params, setParams] = useSearchParams();
+  const router = useRouter();
+  const current = useSyncExternalStore(router.subscribe, () => router.state.location);
+  // Once the router is on another page, this one shows its own address until it is gone, and changes nothing.
+  // The app's router has no basename, so the two pathnames compare as they are.
+  const rendered = useLocation();
+  const here = rendered.pathname;
+  const search = current.pathname === here ? current.search : rendered.search;
+  const navigate = useNavigate();
 
   const state = useMemo<ViewState>(() => {
+    const params = new URLSearchParams(search);
     const read: ViewState = { view: params.get('view') === 'json' ? 'json' : 'tree' };
     for (const [key, name] of Object.entries(PARAMS) as [Named, string][]) {
       const value = params.get(name);
       if (value) read[key] = value;
     }
     return read;
-  }, [params]);
+  }, [search]);
 
   const change = useCallback(
     (next: Partial<ViewState>, how: 'push' | 'replace' = 'push') => {
+      // From the address as it is now, also after another change in the same event.
+      const now = router.state.location;
+      if (now.pathname !== here) return;
+      const params = new URLSearchParams(now.search);
       const out = new URLSearchParams(params);
       for (const [key, name] of Object.entries(PARAMS) as [Named, string][]) {
         if (!(key in next)) continue;
@@ -49,9 +78,9 @@ export function useViewState(): [ViewState, (change: Partial<ViewState>, how?: '
         else out.delete('view');
       }
       if (out.toString() === params.toString()) return;
-      setParams(out, { replace: how === 'replace' });
+      void navigate({ search: `?${out.toString()}` }, { replace: how === 'replace' });
     },
-    [params, setParams],
+    [router, navigate, here],
   );
 
   return [state, change];

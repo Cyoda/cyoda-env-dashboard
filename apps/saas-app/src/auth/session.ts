@@ -11,6 +11,9 @@ export interface SessionInfo {
 
 export const SESSION_QUERY_KEY = ['auth', 'session'] as const;
 
+/** Where an entity edit is kept in the tab while the person signs in again. Logging out deletes it. */
+export const ENTITY_DRAFT_KEY = 'entity-draft';
+
 /** Never answers 401: a signed-out person is a session without `person` or `status`. */
 export async function fetchSession(): Promise<SessionInfo> {
   const response = await fetch('/auth/session', {
@@ -63,6 +66,11 @@ export async function logout(): Promise<void> {
     // keep /login
   }
   queryClient.removeQueries({ queryKey: SESSION_QUERY_KEY });
+  try {
+    sessionStorage.removeItem(ENTITY_DRAFT_KEY);
+  } catch {
+    // Storage that cannot be used holds nothing.
+  }
   // A stray 401 from a call still in flight must not override this navigation.
   suppressLoginRedirect();
   window.location.assign(endSessionUrl);

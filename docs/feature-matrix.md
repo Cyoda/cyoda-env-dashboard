@@ -17,7 +17,8 @@ The routes are in `apps/saas-app/src/routes/index.tsx`; the menu is in
 | `/workflow/:entityName/:modelVersion/:workflowName` | `WorkflowReadOnly` | One workflow, read-only, as a graph or as JSON, with Export |
 | `/workflow/:entityName/:modelVersion/new` | `WorkflowReadOnly` | The address of the former new-workflow page: shows a workflow named `new` if the model has one, and otherwise leads to the model's list of workflows |
 | `/instances` | `Instances` | The entities of a model; search by id, and an advanced search by condition |
-| `/instances/:instanceId` | `InstanceDetail`, with `EntityPage` in its first tab | One entity in five tabs. Data, open at first, is the entity viewer for reading ([design](./superpowers/specs/2026-12-16-entity-viewer-design.md)): the data as a tree with the model's types, or as JSON; search, copy, unset fields, the timeline of the versions, earlier versions, the past values of a field and Compare. A deleted entity opens at its last version. Then Details, Workflow, Audit and Data Lineage: its data, which can be changed, its transitions, which can be fired, its history, the state machine audit and the data lineage |
+| `/instances/:instanceId` | `EntityPage` | One entity, the entity viewer ([design](./superpowers/specs/2026-12-16-entity-viewer-design.md)). The id names the entity and the entity names its model, so the address carries no model; other parameters of an older address are left alone. The data as a tree with the model's types, or as JSON; search, copy, unset fields, the timeline of the versions, earlier versions, the past values of a field, Compare, and the workflow events of a version. Its data can be edited in the tree or as JSON and saved after a review, which says whether the data fits the model; its manual transitions can be fired. A deleted entity opens at its last version |
+| `/instances/:instanceId/workflow` | `WorkflowPage` | The workflow of one entity as a graph, with its present state |
 | anything else | | Redirects to `/workflows` |
 
 The menu has Workflow, Instances, Logout, the version of the app and the
@@ -32,14 +33,16 @@ call on to cyoda-go only if it is on its allow-list,
 | Call | Used for |
 | --- | --- |
 | `GET /model/` | The model picker |
-| `GET /model/{name}/{version}/workflow/export` | Listing and opening workflows |
-| `GET /model/export/SIMPLE_VIEW/{name}/{version}` | The types and unique keys of a model, for the Data tab; only this format |
+| `GET /model/{name}/{version}/workflow/export` | Listing and opening workflows, and where the transitions of an entity lead |
+| `GET /model/export/SIMPLE_VIEW/{name}/{version}` | The types and unique keys of a model, for the entity viewer; only this format |
+| `POST /model/validate/{name}/{version}` | Whether edited data fits the model, before it is saved; it changes nothing |
 | `POST /model/{name}/{version}/workflow/import` | Every workflow action |
 | `POST /entity/stats/{name}/{version}/query` | The check before a workflow action |
 | `GET /entity/{name}/{version}` | The list of entities |
 | `POST /search/direct/{name}/{version}` | The advanced search |
-| `GET /entity/{id}`, `GET /entity/{id}/changes`, `GET /audit/entity/{id}` | One entity, its versions (`?transactionId=`), its history and its audit |
-| `PUT /entity/JSON/{id}`, `PUT /entity/JSON/{id}/{transition}` | Changing an entity, firing a transition |
+| `GET /entity/{id}`, `GET /entity/{id}/changes`, `GET /audit/entity/{id}` | One entity, its versions (`?transactionId=`), its history and its workflow events |
+| `GET /entity/{id}/transitions` | The names of the transitions an entity can take now |
+| `PUT /entity/JSON/{id}`, `PUT /entity/JSON/{id}/{transition}` | Saving an entity, with or without a transition, with `If-Match` |
 
 Any other call answers 404 without reaching cyoda-go, among them deleting an
 entity and exporting a model in any format other than `SIMPLE_VIEW`. A new

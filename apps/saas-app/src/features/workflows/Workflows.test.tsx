@@ -7,6 +7,7 @@ import { App } from 'antd';
 import { Workflows } from './Workflows';
 import { useEntityModelList, useWorkflowsList } from '../../api/queries';
 import { checkAction, writeChecked } from './actions/runCheck';
+import { Unstyled } from '../../components/__tests__/unstyled';
 
 vi.mock('./actions/runCheck', async () => {
   const actual = await vi.importActual<typeof import('./actions/runCheck')>('./actions/runCheck');
@@ -31,7 +32,8 @@ function renderPage(initialPath: string = '/workflows') {
           <Workflows />
         </App>
       </MemoryRouter>
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    { wrapper: Unstyled },
   );
 }
 

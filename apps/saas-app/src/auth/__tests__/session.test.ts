@@ -4,7 +4,7 @@ import { queryClient } from '../../queryClient';
 const suppress = vi.hoisted(() => vi.fn());
 vi.mock('../../api', () => ({ suppressLoginRedirect: suppress }));
 
-import { fetchSession, logout, safeReturnTo, startLogin, SESSION_QUERY_KEY } from '../session';
+import { ENTITY_DRAFT_KEY, fetchSession, logout, safeReturnTo, startLogin, SESSION_QUERY_KEY } from '../session';
 
 const assign = vi.fn();
 const originalLocation = window.location;
@@ -75,10 +75,21 @@ describe('session', () => {
 
   it('does not navigate or drop the session when the backend does not confirm', async () => {
     queryClient.setQueryData(SESSION_QUERY_KEY, { environmentName: 'x' });
+    sessionStorage.setItem(ENTITY_DRAFT_KEY, '{}');
     answer(503, {});
     await expect(logout()).rejects.toThrow();
     expect(assign).not.toHaveBeenCalled();
     expect(queryClient.getQueryData(SESSION_QUERY_KEY)).toBeDefined();
+    expect(sessionStorage.getItem(ENTITY_DRAFT_KEY)).toBe('{}');
+    sessionStorage.clear();
+  });
+
+  it('deletes the edit kept for signing in again once the logout is confirmed', async () => {
+    sessionStorage.setItem(ENTITY_DRAFT_KEY, '{}');
+    answer(200, {});
+    await logout();
+    expect(ENTITY_DRAFT_KEY).toBe('entity-draft');
+    expect(sessionStorage.getItem(ENTITY_DRAFT_KEY)).toBeNull();
   });
 
   it.each([

@@ -2,16 +2,22 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { Instances } from '../Instances';
 import { getInstancesGateway } from '../../../api/instances';
+import { Unstyled } from '../../../components/__tests__/unstyled';
 
 vi.mock('../../../api/instances', async () => {
   const actual = await vi.importActual<any>('../../../api/instances');
   return { ...actual, getInstancesGateway: vi.fn() };
 });
+
+function Where() {
+  const location = useLocation();
+  return <p>{`at ${location.pathname}${location.search}`}</p>;
+}
 
 function renderAt(url: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -21,10 +27,12 @@ function renderAt(url: string) {
         <MemoryRouter initialEntries={[url]}>
           <Routes>
             <Route path="/instances" element={<Instances />} />
+            <Route path="/instances/:id" element={<Where />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>
     </App>,
+    { wrapper: Unstyled },
   );
 }
 
@@ -37,7 +45,6 @@ describe('Instances — basic shell', () => {
     vi.mocked(getInstancesGateway).mockReturnValue({
       list: vi.fn().mockResolvedValue(mkPage([])),
       search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
-      fireTransition: vi.fn(), delete: vi.fn(),
     } as any);
     renderAt('/instances');
     expect(screen.getByRole('heading', { name: /Instances/ })).toBeInTheDocument();
@@ -52,7 +59,6 @@ describe('Instances — basic shell', () => {
     ]));
     vi.mocked(getInstancesGateway).mockReturnValue({
       list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
-      fireTransition: vi.fn(), delete: vi.fn(),
     } as any);
     renderAt('/instances?entityName=Customer&modelVersion=1');
     await waitFor(() => expect(screen.getByText('e1')).toBeInTheDocument());
@@ -63,11 +69,22 @@ describe('Instances — basic shell', () => {
     );
   });
 
+  it('opens an entity at its id alone: the entity names its model', async () => {
+    const list = vi.fn().mockResolvedValue(mkPage([
+      { entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW', currentWorkflowName: 'wf' },
+    ]));
+    vi.mocked(getInstancesGateway).mockReturnValue({
+      list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
+    } as any);
+    renderAt('/instances?entityName=Customer&modelVersion=1');
+    await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    expect(await screen.findByText('at /instances/e1')).toBeInTheDocument();
+  });
+
   it('Next page click increments pageNumber', async () => {
     const list = vi.fn().mockResolvedValue(mkPage([{ entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW' }], true));
     vi.mocked(getInstancesGateway).mockReturnValue({
       list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
-      fireTransition: vi.fn(), delete: vi.fn(),
     } as any);
     renderAt('/instances?entityName=Customer&modelVersion=1');
     await waitFor(() => expect(screen.getByText('e1')).toBeInTheDocument());
@@ -88,7 +105,6 @@ describe('Instances — entity-IDs filter', () => {
     const list = vi.fn().mockResolvedValue(mkPage([]));
     vi.mocked(getInstancesGateway).mockReturnValue({
       list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
-      fireTransition: vi.fn(), delete: vi.fn(),
     } as any);
     renderAt('/instances?entityName=Customer&modelVersion=1');
     await waitFor(() => expect(list).toHaveBeenCalled());
@@ -104,17 +120,19 @@ describe('Instances — entity-IDs filter', () => {
   });
 
   it('with >100 IDs: shows a banner and does NOT call list', async () => {
+    const user = userEvent.setup();
     const list = vi.fn().mockResolvedValue(mkPage([]));
     vi.mocked(getInstancesGateway).mockReturnValue({
       list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
-      fireTransition: vi.fn(), delete: vi.fn(),
     } as any);
     renderAt('/instances?entityName=Customer&modelVersion=1');
     await waitFor(() => expect(list).toHaveBeenCalledTimes(1));   // initial load
     list.mockClear();
     const ids = Array.from({ length: 101 }, (_, i) => `id-${i}`).join(',');
-    await userEvent.type(screen.getByPlaceholderText(/Search by id/i), ids);
-    await userEvent.click(screen.getByRole('button', { name: /^Search$/i }));
+    // A list of ids is pasted, not typed.
+    await user.click(screen.getByPlaceholderText(/Search by id/i));
+    await user.paste(ids);
+    await user.click(screen.getByRole('button', { name: /^Search$/i }));
     expect(await screen.findByText(/Too many IDs/i)).toBeInTheDocument();
     expect(list).not.toHaveBeenCalled();
   });

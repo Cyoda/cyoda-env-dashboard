@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import sample from './model.fixture.json';
-import { choices, nodeAt, parseSimpleView, typesLabel, uniqueKeysOf } from './model';
+import { choices, modelChanges, nodeAt, parseSimpleView, typesLabel, uniqueKeysOf } from './model';
 import type { Path } from './path';
 
 const answer = {
@@ -109,5 +109,37 @@ describe('the cyoda-go 0.9.1 sample', () => {
   it('knows an object marker without a section', () => {
     const m = parseSimpleView({ model: { $: { '#.a': 'OBJECT' } } });
     expect(nodeAt(m, ['a'])!.fields?.size).toBe(0);
+  });
+});
+
+describe('modelChanges', () => {
+  const view = (root: Record<string, unknown>) => parseSimpleView({ model: root });
+  const before = view({ $: { '#.o': 'OBJECT', '.a': 'INTEGER', '.tags[*]': 'STRING' }, '$.o': { '.q': 'INTEGER' } });
+
+  it('says nothing when nothing changed', () => {
+    expect(modelChanges(before, view({ $: { '#.o': 'OBJECT', '.a': 'INTEGER', '.tags[*]': 'STRING' }, '$.o': { '.q': 'INTEGER' } }))).toEqual([]);
+  });
+
+  it('names a new field with its types, and a type a field now also takes', () => {
+    const after = view({
+      $: { '#.o': 'OBJECT', '.a': '[INTEGER, STRING]', '.tags[*]': 'STRING', '.zz': 'INTEGER' },
+      '$.o': { '.q': 'INTEGER' },
+    });
+    expect(modelChanges(before, after)).toEqual(['$.a now also takes STRING', '$.zz, INTEGER, is new']);
+  });
+
+  it('names the fields of a new object, a new list with its elements, and new list elements', () => {
+    const after = view({
+      $: { '#.n': 'OBJECT', '#.o': 'OBJECT', '#.e': 'OBJECT', '.a': 'INTEGER', '.l[*]': 'STRING', '.tags[*]': '[STRING, BOOLEAN]' },
+      '$.n': { '.x': 'STRING' },
+      '$.o': { '.q': 'INTEGER', '.r[*]': 'INTEGER' },
+    });
+    expect(modelChanges(before, after)).toEqual([
+      '$.e, OBJECT, is new',
+      '$.l, ARRAY of STRING, is new',
+      '$.n.x, STRING, is new',
+      '$.o.r, ARRAY of INTEGER, is new',
+      '$.tags[*] now also takes BOOLEAN',
+    ]);
   });
 });

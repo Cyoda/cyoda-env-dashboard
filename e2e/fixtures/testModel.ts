@@ -7,6 +7,9 @@ export interface ModelRef {
   modelVersion: number;
 }
 
+/** cyoda-go's change levels, from the strictest. */
+export type ChangeLevel = 'ARRAY_LENGTH' | 'ARRAY_ELEMENTS' | 'TYPE' | 'STRUCTURAL';
+
 /** A workflow that cyoda-go accepts, with the given states. */
 export const workflow = (name: string, states: Record<string, unknown>) => ({
   version: '1.5',
@@ -33,6 +36,16 @@ export class Cyoda {
     const data = typeof sample === 'string' ? sample : JSON.stringify(sample);
     const headers = { 'Content-Type': 'application/json' };
     await accepted(this.api.post(`model/import/JSON/SAMPLE_DATA/${model.entityName}/${model.modelVersion}`, { data, headers }));
+  }
+
+  /** What a locked model lets an entity write change in it. Set it before the model is locked. */
+  async setChangeLevel(model: ModelRef, level: ChangeLevel): Promise<void> {
+    await accepted(this.api.post(`model/${model.entityName}/${model.modelVersion}/changeLevel/${level}`));
+  }
+
+  /** The model as the viewer reads it, as text. */
+  async exportModel(model: ModelRef): Promise<string> {
+    return (await accepted(this.api.get(`model/export/SIMPLE_VIEW/${model.entityName}/${model.modelVersion}`))).text();
   }
 
   async lockModel(model: ModelRef): Promise<void> {

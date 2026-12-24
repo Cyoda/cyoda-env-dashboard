@@ -2,5 +2,5 @@
 export { Workflows } from './workflows/Workflows';
 export { WorkflowReadOnly } from './workflows/WorkflowReadOnly';
 export { Instances } from './instances/Instances';
-export { InstanceDetail } from './instances/InstanceDetail';
 export { EntityPage } from './entity/EntityPage';
+export { WorkflowPage } from './entity/WorkflowPage';

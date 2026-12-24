@@ -5,6 +5,15 @@
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+  /* As on the list of Instances. */
+  padding: 16px;
+}
+
+/* On a narrow screen the width goes to the data. */
+@media (max-width: 767.98px) {
+  .entity-page {
+    padding: 16px 0;
+  }
 }
 
 .entity-page__header {
@@ -121,4 +130,56 @@
 .entity-page__wait {
   display: block;
   padding: 12px;
+}
+
+.entity-page__json {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.entity-page__code {
+  flex: 1;
+  min-height: 0;
+}
+
+.entity-page__json-error {
+  padding: 0 12px;
+}
+
+.entity-page__json-error:not(:empty) {
+  padding: 6px 12px;
+  border-top: 1px solid var(--entity-page-line);
+}
+
+.entity-page__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* What is left to redo after a rebase. */
+.entity-page__redo-why {
+  margin: 0;
+}
+
+.entity-page__redo {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+
+.entity-page__redo-path.ant-btn {
+  height: auto;
+  padding: 0;
+  font-family: var(--entity-page-mono);
+  white-space: normal;
+  text-align: left;
+}
+
+.entity-page__back {
+  align-self: flex-start;
 }

@@ -154,15 +154,17 @@ export class HttpInstancesGateway implements InstancesGateway {
       nextCursor: response.data?.pagination?.nextCursor,
     };
   }
-  async fireTransition(entityId: string, transition: string, body: unknown, ifMatch: string): Promise<void> {
-    const url = `/entity/JSON/${encodeURIComponent(entityId)}/${encodeURIComponent(transition)}`;
-    await axios.put(url, body, saving(ifMatch));
+  async loadTransitionNames(entityId: string): Promise<string[]> {
+    const url = `/entity/${encodeURIComponent(entityId)}/transitions`;
+    const response = await axios.get<unknown>(url, requestConfig({}, true));
+    const names = response.data;
+    return Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : [];
   }
-  async fireLoopback(entityId: string, body: unknown, ifMatch: string): Promise<void> {
-    const url = `/entity/JSON/${encodeURIComponent(entityId)}`;
-    await axios.put(url, body, saving(ifMatch));
-  }
-  async delete(entityId: string): Promise<void> {
-    await axios.delete(`/entity/${encodeURIComponent(entityId)}`);
+  async save(entityId: string, data: unknown, ifMatch: string, transition?: string): Promise<{ transactionId: string }> {
+    let url = `/entity/JSON/${encodeURIComponent(entityId)}`;
+    if (transition !== undefined) url += `/${encodeURIComponent(transition)}`;
+    const response = await axios.put<{ transactionId?: unknown } | undefined>(url, data, saving(ifMatch));
+    const transactionId = response.data?.transactionId;
+    return { transactionId: typeof transactionId === 'string' ? transactionId : '' };
   }
 }

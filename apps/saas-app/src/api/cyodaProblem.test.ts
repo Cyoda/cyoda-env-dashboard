@@ -32,6 +32,14 @@ describe('problemOf', () => {
     expect(problemOf(axiosError(409, 'CONFLICT', 'changed'))).toEqual({ status: 409, code: 'CONFLICT', detail: 'changed' });
   });
 
+  it('reads the field path cyoda-go names', () => {
+    const data = { status: 400, detail: 'bad', properties: { errorCode: 'INCOMPATIBLE_TYPE', fieldPath: 'legs[0].m' } };
+    const error = new AxiosError('failed', 'ERR_BAD_REQUEST', undefined, undefined, {
+      status: 400, data, statusText: '', headers: {}, config: {} as never,
+    });
+    expect(problemOf(error)).toEqual({ status: 400, code: 'INCOMPATIBLE_TYPE', detail: 'bad', fieldPath: 'legs[0].m' });
+  });
+
   it('gives only the message of a plain error', () => {
     expect(problemOf(new Error('offline'))).toEqual({ status: undefined, code: undefined, detail: 'offline' });
   });

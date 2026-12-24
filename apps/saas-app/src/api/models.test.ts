@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { loadSimpleView } from './models';
+import { loadSimpleView, validateData } from './models';
 import axios from './axios';
-import { exactResponse } from './exactJson';
+import { ExactNumber, exactResponse } from './exactJson';
 
-vi.mock('./axios', () => ({ default: { get: vi.fn() } }));
+vi.mock('./axios', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
 
 describe('loadSimpleView', () => {
   beforeEach(() => {
@@ -24,5 +24,37 @@ describe('loadSimpleView', () => {
     vi.mocked(axios.get).mockResolvedValue({ data: {} });
     await loadSimpleView({ entityName: 'Purchase Order/x', modelVersion: 12 });
     expect(vi.mocked(axios.get).mock.calls[0][0]).toBe('/model/export/SIMPLE_VIEW/Purchase%20Order%2Fx/12');
+  });
+});
+
+describe('validateData', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('posts the data, muted, every digit kept, and tells whether it fits', async () => {
+    vi.mocked(axios.post).mockResolvedValue({ data: { success: true, message: 'ok' } });
+    const data = { big: new ExactNumber('12345678901234567890'), price: new ExactNumber('532.50') };
+    await expect(validateData({ entityName: 'Purchase Order', modelVersion: 2 }, data)).resolves.toEqual({ fits: true, message: 'ok' });
+    const [url, body, config] = vi.mocked(axios.post).mock.calls[0];
+    expect(url).toBe('/model/validate/Purchase%20Order/2');
+    expect(JSON.stringify(body)).toBe('{"big":12345678901234567890,"price":532.50}');
+    expect(config).toEqual(expect.objectContaining({ muteErrors: true }));
+  });
+
+  it('gives cyoda-go\'s text when the data does not fit', async () => {
+    const message = 'Validation failed: zz: unexpected field not present in model';
+    vi.mocked(axios.post).mockResolvedValue({ data: { success: false, message } });
+    await expect(validateData({ entityName: 'Order', modelVersion: 1 }, { zz: 1 })).resolves.toEqual({ fits: false, message });
+  });
+
+  it('does not take an answer without success: true for a fit', async () => {
+    vi.mocked(axios.post).mockResolvedValue({ data: {} });
+    await expect(validateData({ entityName: 'Order', modelVersion: 1 }, {})).resolves.toEqual({ fits: false, message: '' });
+  });
+
+  it('fails when the call fails', async () => {
+    vi.mocked(axios.post).mockRejectedValue(new Error('offline'));
+    await expect(validateData({ entityName: 'Order', modelVersion: 1 }, {})).rejects.toThrow('offline');
   });
 });

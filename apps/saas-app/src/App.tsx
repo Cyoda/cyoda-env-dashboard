@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect } from 'react';
-import { BrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider, Spin, theme as antdTheme, App as AntdApp } from 'antd';
 import type { ThemeConfig } from 'antd';
@@ -252,6 +252,20 @@ const LoadingFallback: React.FC = () => (
   </div>
 );
 
+// A data router, so that a page can ask before it is left (useBlocker). The routes stay in AppRoutes.
+const router = createBrowserRouter([
+  {
+    path: '*',
+    element: (
+      <Suspense fallback={<LoadingFallback />}>
+        <ErrorBoundary>
+          <AppRoutes />
+        </ErrorBoundary>
+      </Suspense>
+    ),
+  },
+]);
+
 // Inner component for theme management
 const ThemedApp: React.FC = () => {
   const mode = useThemeStore((state) => state.mode);
@@ -266,13 +280,7 @@ const ThemedApp: React.FC = () => {
     <ConfigProvider theme={theme}>
       <AntdApp>
         <QueryClientProvider client={queryClient}>
-          <BrowserRouter>
-            <Suspense fallback={<LoadingFallback />}>
-              <ErrorBoundary>
-                <AppRoutes />
-              </ErrorBoundary>
-            </Suspense>
-          </BrowserRouter>
+          <RouterProvider router={router} />
         </QueryClientProvider>
       </AntdApp>
     </ConfigProvider>

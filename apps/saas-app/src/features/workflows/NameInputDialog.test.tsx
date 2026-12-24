@@ -3,9 +3,10 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from 'antd';
 import { NameInputDialog } from './NameInputDialog';
+import { Unstyled } from '../../components/__tests__/unstyled';
 
 function renderWithApp(node: React.ReactNode) {
-  return render(<App>{node}</App>);
+  return render(<App>{node}</App>, { wrapper: Unstyled });
 }
 
 describe('NameInputDialog', () => {

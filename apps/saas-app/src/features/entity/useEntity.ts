@@ -4,7 +4,8 @@ import { getInstancesGateway } from '../../api/instances';
 import type { AuditEvent, EntityChange } from '../../api/instances';
 import type { EntityEnvelopeResponse } from '../../api/instances/InstancesGateway';
 import { loadSimpleView } from '../../api/models';
-import type { ModelRef } from '../../api/workflows/workflowDocTypes';
+import { readStoredWorkflows } from '../../api/workflows/HttpWorkflowGateway';
+import type { ModelRef, WorkflowDoc } from '../../api/workflows/workflowDocTypes';
 import { formatJson, type Json } from './lib/json';
 import { parseSimpleView, type Model } from './lib/model';
 import { buildVersions, type Version } from './lib/versions';
@@ -46,7 +47,35 @@ function changesQuery(entityId: string) {
   };
 }
 
-function versionQuery(entityId: string, transactionId: string) {
+/** The model of an entity, as the page and the review load it. */
+export function modelQuery(ref: ModelRef) {
+  return {
+    queryKey: ['entity', 'model', ref.entityName, ref.modelVersion] as const,
+    queryFn: async (): Promise<Model> => parseSimpleView(await loadSimpleView(ref)),
+    staleTime: MODEL_STALE,
+  };
+}
+
+/** The names of the transitions cyoda-go offers on a version, read afresh. */
+export function transitionNamesQuery(entityId: string, transactionId: string | undefined) {
+  return {
+    queryKey: ['entity', entityId, 'transitions', transactionId] as const,
+    queryFn: (): Promise<string[]> => getInstancesGateway().loadTransitionNames(entityId),
+    staleTime: 0,
+  };
+}
+
+/** The workflows of a model, as stored, read afresh: what the transitions lead to. */
+export function workflowsQuery(ref: ModelRef) {
+  return {
+    queryKey: ['entity', 'workflows', ref.entityName, ref.modelVersion] as const,
+    queryFn: (): Promise<WorkflowDoc[]> => readStoredWorkflows(ref),
+    staleTime: 0,
+  };
+}
+
+/** One version of the entity. A version never changes once written. */
+export function versionQuery(entityId: string, transactionId: string) {
   return {
     queryKey: ['entity', entityId, 'version', transactionId] as const,
     queryFn: (): Promise<EntityEnvelopeResponse> =>
@@ -85,8 +114,14 @@ async function loadAudit(entityId: string): Promise<AuditEvent[]> {
   return all;
 }
 
-export function useEntity(entityId: string, ref: ModelRef | undefined): {
+/**
+ * One entity: its latest version, its versions and events, and its own model,
+ * which the entity names (`meta.modelKey`).
+ */
+export function useEntity(entityId: string): {
   latest: UseQueryResult<EntityEnvelopeResponse>;
+  /** The workflow events of the entity, newest first. */
+  events: UseQueryResult<AuditEvent[]>;
   deleted?: Version;
   ref?: ModelRef;
   model: UseQueryResult<Model>;
@@ -141,14 +176,12 @@ export function useEntity(entityId: string, ref: ModelRef | undefined): {
     void latest.refetch();
   }, [changes.data, latest.data, latest.isFetching, latest]);
 
-  // The entity's own model, once it is known; the link's only until then, so that the model loads early.
-  const resolvedRef = modelRefOf(latest.data?.meta) ?? ref;
+  // The entity's own model, once the entity is there.
+  const resolvedRef = modelRefOf(latest.data?.meta);
   const model = useQuery({
-    queryKey: ['entity', 'model', resolvedRef?.entityName, resolvedRef?.modelVersion],
+    ...modelQuery(resolvedRef ?? { entityName: '', modelVersion: 0 }),
     enabled: resolvedRef !== undefined,
-    staleTime: MODEL_STALE,
     retry,
-    queryFn: async () => parseSimpleView(await loadSimpleView(resolvedRef as ModelRef)),
   });
 
   const versions = useMemo(
@@ -166,6 +199,7 @@ export function useEntity(entityId: string, ref: ModelRef | undefined): {
 
   return {
     latest,
+    events,
     deleted,
     ref: resolvedRef,
     model,

@@ -12,14 +12,15 @@ export async function storeEntity(cyoda: Cyoda, model: ModelRef, data: string, s
   return cyoda.createEntity(model, data);
 }
 
-/** The address of the entity's page; `more` adds query parameters such as `&v=…`. */
-export function entityUrl(model: ModelRef, id: string, more = ''): string {
-  return `/instances/${id}?entityName=${model.entityName}&modelVersion=${model.modelVersion}${more}`;
+/** The address of the entity's page: the id names it. `more` adds query parameters such as `&v=…`. */
+export function entityUrl(id: string, more = ''): string {
+  const query = more.replace(/^[?&]/, '');
+  return `/instances/${id}${query ? `?${query}` : ''}`;
 }
 
-/** Opens the entity on its Data tab and waits for the tree. */
-export async function openEntity(page: Page, model: ModelRef, id: string, more = ''): Promise<void> {
-  await page.goto(entityUrl(model, id, more));
+/** Opens the entity's page and waits for the tree. */
+export async function openEntity(page: Page, id: string, more = ''): Promise<void> {
+  await page.goto(entityUrl(id, more));
   await expect(tree(page)).toBeVisible();
 }
 

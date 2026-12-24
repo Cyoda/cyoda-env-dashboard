@@ -1,37 +1,27 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Outlet } from 'react-router-dom';
+import { createMemoryRouter, Outlet, RouterProvider } from 'react-router-dom';
+import { allowRouterRequests } from '../../components/__tests__/dataRouter';
 
 vi.mock('../../components/AppLayout', () => ({ AppLayout: () => <Outlet /> }));
 vi.mock('../../pages/Login', () => ({ default: () => <div>login page</div> }));
-vi.mock('../../monaco', () => ({}));
 vi.mock('../../features', () => {
   const Workflows = () => <div>workflows screen</div>;
   const WorkflowReadOnly = () => <div>workflow screen</div>;
   const Instances = () => <div>instances screen</div>;
-  const InstanceDetail = ({ dataTab }: { dataTab?: React.ReactNode }) => (
-    <div>
-      instance detail screen
-      {dataTab}
-    </div>
-  );
-  const EntityPage = (p: { entityId: string; modelRef?: { entityName: string; modelVersion: number }; embedded: boolean }) => (
-    <div>
-      {`entity page ${p.entityId}, ${p.modelRef ? `${p.modelRef.entityName}.${p.modelRef.modelVersion}` : 'model from the entity'}${p.embedded ? ', embedded' : ''}`}
-    </div>
-  );
-  return { Workflows, WorkflowReadOnly, Instances, InstanceDetail, EntityPage };
+  const WorkflowPage = (p: { entityId: string }) => <div>{`workflow page ${p.entityId}`}</div>;
+  const EntityPage = (p: Record<string, unknown>) => <div>{`entity page ${JSON.stringify(p)}`}</div>;
+  return { Workflows, WorkflowReadOnly, Instances, EntityPage, WorkflowPage };
 });
 
 import { AppRoutes } from '../index';
 
+allowRouterRequests();
+
+// As in App: one data route that holds every route.
 const at = (path: string) =>
-  render(
-    <MemoryRouter initialEntries={[path]}>
-      <AppRoutes />
-    </MemoryRouter>,
-  );
+  render(<RouterProvider router={createMemoryRouter([{ path: '*', element: <AppRoutes /> }], { initialEntries: [path] })} />);
 
 describe('routes', () => {
   it.each([
@@ -53,25 +43,24 @@ describe('routes', () => {
     ['/workflow/Order/1/new', 'workflow screen'],
     ['/workflow/Order/1/main', 'workflow screen'],
     ['/instances', 'instances screen'],
-    ['/instances/abc', /instance detail screen/],
+    ['/instances/abc', /entity page/],
     ['/login', 'login page'],
   ])('keeps %s', async (path, text) => {
     at(path);
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
-  it('puts the viewer into the entity screen as its data tab', async () => {
-    at('/instances/abc?entityName=Order&modelVersion=2&workflowName=wf');
-    expect(await screen.findByText('entity page abc, Order.2, embedded')).toBeInTheDocument();
-  });
-
   it.each([
     '/instances/abc',
-    '/instances/abc?entityName=Order',
-    '/instances/abc?entityName=Order&modelVersion=x',
-    '/instances/abc?modelVersion=2',
-  ])('lets the viewer take the model from the entity on %s', async (path) => {
+    '/instances/abc?entityName=Order&modelVersion=2&workflowName=wf',
+    '/instances/abc?v=t1&field=%24.note',
+  ])('shows the entity of the id alone on %s: the entity names its model', async (path) => {
     at(path);
-    expect(await screen.findByText('entity page abc, model from the entity, embedded')).toBeInTheDocument();
+    expect(await screen.findByText('entity page {"entityId":"abc"}')).toBeInTheDocument();
+  });
+
+  it('shows the workflow of an entity on its own page', async () => {
+    at('/instances/abc/workflow');
+    expect(await screen.findByText('workflow page abc')).toBeInTheDocument();
   });
 });

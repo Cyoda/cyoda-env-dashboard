@@ -30,6 +30,9 @@ export class ExactNumber {
   }
 }
 
+/** A JSON value as read with every digit kept: a number may be an ExactNumber. */
+export type Json = null | boolean | string | number | ExactNumber | Json[] | { [field: string]: Json };
+
 export function parseKeepingNumbers(text: string): unknown {
   try {
     return parseExact(text);

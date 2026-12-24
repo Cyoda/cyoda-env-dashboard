@@ -1,13 +1,12 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { Order } from '../fixtures/testModel';
 
-/** Opens the order the way a person does: from the list. */
+/** Opens the order the way a person does: from the list, and waits for its data. */
 export async function openOrder(page: Page, order: Order): Promise<void> {
   await page.goto(order.list);
   await page.getByRole('row', { name: new RegExp(order.id) }).getByRole('button', { name: 'Open' }).click();
+  await expect(page.getByRole('tree', { name: 'Fields of the entity' })).toBeVisible();
 }
 
-/** The entity screen opens on the Data tab: this goes to the Details tab, where the editor and transitions are. */
-export async function openDetails(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: 'Details' }).click();
-}
+/** The state of the latest version, in the header of the entity's page. */
+export const stateTag = (page: Page) => page.locator('.entity-page__header .ant-tag').first();

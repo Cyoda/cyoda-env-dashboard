@@ -1,6 +1,6 @@
-import { ExactNumber } from '../../../api/exactJson';
+import { ExactNumber, type Json } from '../../../api/exactJson';
 
-export type Json = null | boolean | string | number | ExactNumber | Json[] | { [field: string]: Json };
+export type { Json };
 export type Kind = 'null' | 'boolean' | 'string' | 'number' | 'list' | 'object';
 
 export function kindOf(value: Json): Kind {

@@ -1,12 +1,14 @@
 import { memo } from 'react';
-import type { MouseEvent } from 'react';
+import type { FocusEvent, MouseEvent } from 'react';
 import { Button } from 'antd';
 import { CaretDownOutlined, CaretRightOutlined } from '@ant-design/icons';
+import { editsOf, type TreeEditor } from '../edit/useDraft';
 import { typesLabel } from '../lib/model';
 import type { Row } from '../lib/rows';
 import { indentOf, isEachElement } from './layout';
 import type { TreeProps } from './Tree';
 import { Marked, ValueCell } from './ValueCell';
+import { ValueEditor } from './ValueEditor';
 
 interface RowViewProps extends Pick<TreeProps, 'onSelect' | 'onToggle' | 'onCopy' | 'onOpenAlone'> {
   row: Row;
@@ -19,9 +21,15 @@ interface RowViewProps extends Pick<TreeProps, 'onSelect' | 'onToggle' | 'onCopy
   typed: boolean;
   otherVersion: string;
   query?: string;
+  /** While editing. */
+  editor?: TreeEditor;
 }
 
-/** One row of the tree: name, value, types, and on hover Copy, Path and Open alone. */
+/**
+ * One row of the tree: name, value, types, and on hover Copy, Path and Open alone.
+ * While editing the value has its editor, a change says what it was, and the
+ * row offers Undo, Set to null and Remove field where they apply.
+ */
 export const RowView = memo(function RowView({
   row,
   domId,
@@ -35,6 +43,7 @@ export const RowView = memo(function RowView({
   onToggle,
   onCopy,
   onOpenAlone,
+  editor,
 }: RowViewProps) {
   // An empty object or list opens to nothing: no twisty.
   const container = row.shape !== 'leaf' && !row.empty;
@@ -54,6 +63,14 @@ export const RowView = memo(function RowView({
   };
   const keepFocus = (event: MouseEvent) => event.preventDefault();
 
+  const edits = editor ? editsOf(row, editor) : undefined;
+  const problem = edits?.value ? editor!.inputOf(row).problem : undefined;
+  const problemId = `${domId}-problem`;
+  // An input that takes the focus makes its row the selected one, so that the side panel shows it.
+  const onFocus = (event: FocusEvent) => {
+    if (!selected && (event.target as Element).closest('.entity-tree__editor')) onSelect(row.id, 'keyboard');
+  };
+
   return (
     <div
       role="treeitem"
@@ -67,6 +84,7 @@ export const RowView = memo(function RowView({
       className={classes.join(' ')}
       style={{ transform: `translateY(${top}px)` }}
       onClick={() => onSelect(row.id, 'pointer')}
+      onFocus={editor ? onFocus : undefined}
     >
       <span
         className="entity-tree__name"
@@ -88,23 +106,48 @@ export const RowView = memo(function RowView({
           </span>
         )}
       </span>
-      <ValueCell row={row} otherVersion={otherVersion} query={query} />
-      {typed && (
+      <ValueCell
+        row={row}
+        otherVersion={otherVersion}
+        query={query}
+        editing={editor !== undefined}
+        control={edits?.value ? <ValueEditor row={row} editor={editor!} problemId={problemId} /> : undefined}
+        onUndo={edits?.undo ? () => editor!.undo(row) : undefined}
+      />
+      {problem !== undefined ? (
+        <span className="entity-tree__types entity-tree__problem" id={problemId} title={problem}>
+          {problem}
+        </span>
+      ) : typed && (
         <span className="entity-tree__types" data-testid="types" title={row.node ? typesLabel(row.node) : undefined}>
           {row.node ? typesLabel(row.node) : 'not in the model'}
         </span>
       )}
-      {actions && (
+      {(actions || edits?.setNull || edits?.remove) && (
         <span className="entity-tree__actions">
-          <Button size="small" tabIndex={-1} onMouseDown={keepFocus} onClick={(e) => act(e, () => onCopy(row, 'value'))}>
-            Copy
-          </Button>
-          <Button size="small" tabIndex={-1} onMouseDown={keepFocus} onClick={(e) => act(e, () => onCopy(row, 'path'))}>
-            Path
-          </Button>
-          {container && (
+          {actions && (
+            <>
+              <Button size="small" tabIndex={-1} onMouseDown={keepFocus} onClick={(e) => act(e, () => onCopy(row, 'value'))}>
+                Copy
+              </Button>
+              <Button size="small" tabIndex={-1} onMouseDown={keepFocus} onClick={(e) => act(e, () => onCopy(row, 'path'))}>
+                Path
+              </Button>
+            </>
+          )}
+          {actions && container && (
             <Button size="small" tabIndex={-1} onMouseDown={keepFocus} onClick={(e) => act(e, () => onOpenAlone(row))}>
               Open alone
+            </Button>
+          )}
+          {edits?.setNull && (
+            <Button size="small" tabIndex={-1} onMouseDown={keepFocus} onClick={(e) => act(e, () => editor!.setNull(row))}>
+              Set to null
+            </Button>
+          )}
+          {edits?.remove && (
+            <Button size="small" tabIndex={-1} onMouseDown={keepFocus} onClick={(e) => act(e, () => editor!.remove(row))}>
+              Remove field
             </Button>
           )}
         </span>

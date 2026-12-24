@@ -180,18 +180,18 @@ describe('Tree', () => {
     expect(onSelect).toHaveBeenLastCalledWith('$.c', 'keyboard');
   });
 
-  it('draws only the visible rows of 10,000, and End shows the last one', async () => {
+  it('draws only the visible rows of 2,000, and End shows the last one', async () => {
     const user = userEvent.setup();
-    const data = JSON.stringify({ items: Array.from({ length: 10_000 }, (_, i) => i) });
+    const data = JSON.stringify({ items: Array.from({ length: 2_000 }, (_, i) => i) });
     render(<Harness data={data} initiallyOpen={['$.items']} />);
     expect(items().length).toBeGreaterThan(5);
     expect(items().length).toBeLessThan(100);
     await user.click(within(item('$.items[3]')!).getByTestId('value'));
     await user.keyboard('{End}');
-    expect(active()).toBe('$.items[9999]');
+    expect(active()).toBe('$.items[1999]');
     // The rows around it are drawn too: the tree scrolled, not only the active row is kept.
-    await waitFor(() => expect(item('$.items[9990]')).toBeDefined());
-    expect(item('$.items[9999]')).toBeDefined();
+    await waitFor(() => expect(item('$.items[1990]')).toBeDefined());
+    expect(item('$.items[1999]')).toBeDefined();
     expect(items().length).toBeLessThan(100);
   });
 

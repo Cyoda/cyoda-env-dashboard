@@ -1,10 +1,10 @@
 import { test, expect } from '../fixtures/testModel';
 import { openOrder } from './open';
 
-test('list → row Open → detail URL', async ({ page, order }) => {
+test('Open in the list shows the entity at its own address', async ({ page, order }) => {
   await openOrder(page, order);
-  await expect(page).toHaveURL(`/instances/${order.id}?entityName=DemoOrder&modelVersion=1`);
-  await expect(page.getByText(`ID: ${order.id}`)).toBeVisible();
+  await expect(page).toHaveURL(`/instances/${order.id}`);
+  await expect(page.locator('.entity-page__header')).toContainText(order.id);
 });
 
 test('Search by id leaves only that row', async ({ page, order }) => {

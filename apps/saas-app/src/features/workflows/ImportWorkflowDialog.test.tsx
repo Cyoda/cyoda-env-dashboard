@@ -8,6 +8,7 @@ import { checkAction, writeChecked, type Checked } from './actions/runCheck';
 import { readWorkflowFile } from './actions/importFile';
 import { useEntityModelList } from '../../api/queries';
 import type { WorkflowDoc } from '../../api/workflows';
+import { Unstyled } from '../../components/__tests__/unstyled';
 
 vi.mock('./actions/runCheck', async () => {
   const actual = await vi.importActual<typeof import('./actions/runCheck')>('./actions/runCheck');
@@ -36,6 +37,7 @@ function renderDialog() {
     <QueryClientProvider client={client}>
       <ImportWorkflowDialog open initialModel={model} onDone={onDone} onCancel={vi.fn()} />
     </QueryClientProvider>,
+    { wrapper: Unstyled },
   );
   return { onDone };
 }

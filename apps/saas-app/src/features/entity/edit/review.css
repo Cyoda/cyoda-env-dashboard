@@ -1,0 +1,122 @@
+/* The review before saving. Colours come from the antd theme through the variables Review sets. */
+
+.entity-review {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.entity-review p {
+  margin: 0;
+}
+
+.entity-review__changes {
+  max-height: 46vh;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--entity-review-line);
+  border-radius: var(--entity-review-radius);
+}
+
+.entity-review__change {
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+}
+
+.entity-review__change + .entity-review__change {
+  border-top: 1px solid var(--entity-review-line);
+}
+
+.entity-review__kind {
+  color: var(--entity-review-sub);
+}
+
+.entity-review__values {
+  margin-top: 2px;
+}
+
+.entity-review__value {
+  font-family: var(--entity-review-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+pre.entity-review__value {
+  margin: 2px 0;
+}
+
+.entity-review__unset,
+.entity-review__sub {
+  color: var(--entity-review-sub);
+}
+
+.entity-review__note {
+  margin-top: 4px !important;
+}
+
+.entity-review__refused {
+  font-weight: 600;
+}
+
+.entity-review__rest {
+  font-family: var(--entity-review-mono);
+  overflow-wrap: anywhere;
+}
+
+.entity-review__part ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.entity-review__choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 6px;
+}
+
+.entity-review__how {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.entity-review__how legend {
+  margin-bottom: 4px;
+  font-size: inherit;
+  font-weight: 600;
+  border: 0;
+}
+
+.entity-review__how .ant-radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.entity-review__hint {
+  margin: -2px 0 4px 24px !important;
+  font-size: 12px;
+}
+
+/* Live regions stay for screen readers, without taking a gap of their own. */
+.entity-review__outcome:empty {
+  margin-top: -12px;
+}
+
+.entity-review__outcome {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.entity-review__buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

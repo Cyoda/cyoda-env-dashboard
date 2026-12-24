@@ -25,14 +25,13 @@ const event = (tx: string, eventType: string, data: unknown): AuditEvent => ({
   auditEventType: 'StateMachine', severity: 'INFO', utcTime: T, transactionId: tx, eventType, data,
 });
 const envelope = (tx: string, data: Record<string, unknown> = { n: 1 }, extra: Record<string, unknown> = {}) => ({
-  data, meta: { transactionId: tx, state: 'S', ...extra },
+  data, meta: { transactionId: tx, state: 'S', modelKey: { name: 'order', version: 1 }, ...extra },
 });
 
 let client: QueryClient;
 const wrapper = ({ children }: { children: React.ReactNode }) => (
   <QueryClientProvider client={client}>{children}</QueryClientProvider>
 );
-const REF = { entityName: 'order', modelVersion: 1 };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -45,7 +44,7 @@ beforeEach(() => {
 
 describe('useEntity', () => {
   it('loads latest and changes muted and builds versions', async () => {
-    const { result } = renderHook(() => useEntity('e1', REF), { wrapper });
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(result.current.versions.length).toBe(2));
     expect(gateway.load).toHaveBeenCalledWith('e1', { muteErrors: true });
     expect(gateway.loadChanges).toHaveBeenCalledWith('e1', { muteErrors: true });
@@ -55,7 +54,7 @@ describe('useEntity', () => {
 
   it('reads the audit with StateMachine events, 1000 at a time, at most 10 pages', async () => {
     gateway.loadAuditEvents.mockImplementation(async () => ({ items: [], hasNext: true, nextCursor: 'next' }));
-    renderHook(() => useEntity('e1', REF), { wrapper });
+    renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(gateway.loadAuditEvents).toHaveBeenCalledTimes(10));
     expect(gateway.loadAuditEvents).toHaveBeenNthCalledWith(1, 'e1', { eventType: 'StateMachine', limit: 1000, cursor: undefined, muteErrors: true });
     expect(gateway.loadAuditEvents).toHaveBeenNthCalledWith(2, 'e1', { eventType: 'StateMachine', limit: 1000, cursor: 'next', muteErrors: true });
@@ -65,13 +64,13 @@ describe('useEntity', () => {
 
   it('takes states from the audit', async () => {
     gateway.loadAuditEvents.mockResolvedValue({ items: [event('b', 'STATE_MACHINE_FINISH', { state: 'DONE' })], hasNext: false });
-    const { result } = renderHook(() => useEntity('e1', REF), { wrapper });
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(result.current.versions[1]?.state).toBe('DONE'));
   });
 
   it('keeps the versions complete when the audit fails', async () => {
     gateway.loadAuditEvents.mockRejectedValue(new Error('x'));
-    const { result } = renderHook(() => useEntity('e1', REF), { wrapper });
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(result.current.auditFailed).toBe(true));
     expect(result.current.versions.map((v) => v.transactionId)).toEqual(['a', 'b']);
     expect(result.current.versions.every((v) => v.state === undefined)).toBe(true);
@@ -79,23 +78,31 @@ describe('useEntity', () => {
 
   it('reports failed changes and retries them', async () => {
     gateway.loadChanges.mockRejectedValueOnce(new Error('x'));
-    const { result } = renderHook(() => useEntity('e1', REF), { wrapper });
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(result.current.versionsFailed).toBe(true));
     act(() => result.current.retryVersions());
     await waitFor(() => expect(result.current.versions.length).toBe(2));
     expect(result.current.versionsFailed).toBe(false);
   });
 
-  it('takes the model from meta.modelKey when no ref is given', async () => {
+  it('asks for no model while the entity names none', async () => {
+    gateway.load.mockResolvedValue({ data: { n: 1 }, meta: { transactionId: 'b', state: 'S' } });
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
+    await waitFor(() => expect(result.current.latest.isSuccess).toBe(true));
+    expect(result.current.ref).toBeUndefined();
+    expect(sandbox.loadSimpleView).not.toHaveBeenCalled();
+  });
+
+  it('takes the model the entity names in meta.modelKey', async () => {
     gateway.load.mockResolvedValue(envelope('b', { n: 1 }, { modelKey: { name: 'order', version: 3 } }));
     sandbox.loadSimpleView.mockResolvedValue({});
-    const { result } = renderHook(() => useEntity('e1', undefined), { wrapper });
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(result.current.ref).toEqual({ entityName: 'order', modelVersion: 3 }));
     await waitFor(() => expect(sandbox.loadSimpleView).toHaveBeenCalledWith({ entityName: 'order', modelVersion: 3 }));
   });
 
   it('leaves model.isError when the model does not load, without throwing', async () => {
-    const { result } = renderHook(() => useEntity('e1', REF), { wrapper });
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(result.current.model.isError).toBe(true));
   });
 
@@ -105,7 +112,7 @@ describe('useEntity', () => {
       return envelope(o.transactionId);
     });
     gateway.loadChanges.mockResolvedValue([change('', 'DELETE'), change('b'), change('a', 'CREATE')]);
-    const { result } = renderHook(() => useEntity('e1', REF), { wrapper });
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(result.current.latest.data?.meta?.transactionId).toBe('b'));
     expect(gateway.load).toHaveBeenCalledWith('e1', { transactionId: 'b', muteErrors: true });
     await waitFor(() => expect(result.current.deleted).toMatchObject({ kind: 'deleted', number: 3 }));
@@ -113,7 +120,7 @@ describe('useEntity', () => {
 
   it('keeps a 404 an error when nothing was deleted', async () => {
     gateway.load.mockRejectedValue({ response: { status: 404 } });
-    const { result } = renderHook(() => useEntity('e1', REF), { wrapper });
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(result.current.latest.isError).toBe(true));
     expect(result.current.deleted).toBeUndefined();
   });
@@ -121,7 +128,7 @@ describe('useEntity', () => {
   it('keeps the 404 when the versions of a deleted entity cannot be read either', async () => {
     gateway.load.mockRejectedValue({ response: { status: 404 } });
     gateway.loadChanges.mockRejectedValue(new Error('down'));
-    const { result } = renderHook(() => useEntity('e1', REF), { wrapper });
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(result.current.latest.isError).toBe(true));
     expect(result.current.latest.error).toEqual({ response: { status: 404 } });
   });
@@ -130,34 +137,39 @@ describe('useEntity', () => {
     client = new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 0 } } });
     gateway.load.mockRejectedValue({ response: { status: 404 } });
     gateway.loadChanges.mockResolvedValue([change('b'), change('a', 'CREATE')]);
-    sandbox.loadSimpleView.mockRejectedValue({ response: { status: 404 } });
-    const { result } = renderHook(() => useEntity('e1', REF), { wrapper });
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(result.current.latest.isError).toBe(true));
-    await waitFor(() => expect(result.current.model.isError).toBe(true));
     expect(gateway.load).toHaveBeenCalledTimes(1);
+
+    // The model the entity names, not found.
+    gateway.load.mockReset().mockResolvedValue(envelope('b'));
+    sandbox.loadSimpleView.mockRejectedValue({ response: { status: 404 } });
+    const found = renderHook(() => useEntity('e3'), { wrapper });
+    await waitFor(() => expect(found.result.current.model.isError).toBe(true));
     expect(sandbox.loadSimpleView).toHaveBeenCalledTimes(1);
 
     gateway.load.mockReset().mockRejectedValue({ response: { status: 500 } });
-    const again = renderHook(() => useEntity('e2', REF), { wrapper });
+    const again = renderHook(() => useEntity('e2'), { wrapper });
     await waitFor(() => expect(again.result.current.latest.isError).toBe(true));
     expect(gateway.load).toHaveBeenCalledTimes(2);
   });
 
-  it("uses the entity's own model once it is known, the link's until then", async () => {
+  it('asks for the model only once the entity is there: an address names no model', async () => {
     let answer: (value: unknown) => void = () => {};
     gateway.load.mockReturnValue(new Promise((r) => (answer = r)));
     sandbox.loadSimpleView.mockResolvedValue({});
-    const { result } = renderHook(() => useEntity('e1', REF), { wrapper });
-    expect(result.current.ref).toEqual(REF);
-    await waitFor(() => expect(sandbox.loadSimpleView).toHaveBeenCalledWith(REF));
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
+    expect(result.current.ref).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(sandbox.loadSimpleView).not.toHaveBeenCalled();
     act(() => answer(envelope('b', { n: 1 }, { modelKey: { name: 'order', version: 3 } })));
     await waitFor(() => expect(result.current.ref).toEqual({ entityName: 'order', modelVersion: 3 }));
-    await waitFor(() => expect(sandbox.loadSimpleView).toHaveBeenLastCalledWith({ entityName: 'order', modelVersion: 3 }));
+    await waitFor(() => expect(sandbox.loadSimpleView).toHaveBeenCalledWith({ entityName: 'order', modelVersion: 3 }));
   });
 
   it('reads latest again once when the changes name a newer version', async () => {
     gateway.load.mockResolvedValueOnce(envelope('a')).mockResolvedValue(envelope('b'));
-    const { result } = renderHook(() => useEntity('e1', REF), { wrapper });
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(result.current.latest.data?.meta?.transactionId).toBe('b'));
     expect(gateway.load).toHaveBeenCalledTimes(2);
     await new Promise((r) => setTimeout(r, 30));
@@ -165,11 +177,11 @@ describe('useEntity', () => {
   });
 
   it('reads latest and changes afresh on every open (staleTime 0)', async () => {
-    const first = renderHook(() => useEntity('e1', REF), { wrapper });
+    const first = renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(first.result.current.versions.length).toBe(2));
     first.unmount();
     const before = gateway.loadChanges.mock.calls.length;
-    renderHook(() => useEntity('e1', REF), { wrapper });
+    renderHook(() => useEntity('e1'), { wrapper });
     await waitFor(() => expect(gateway.loadChanges.mock.calls.length).toBe(before + 1));
   });
 });

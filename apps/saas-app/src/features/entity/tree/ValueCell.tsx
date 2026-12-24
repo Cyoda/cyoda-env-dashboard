@@ -1,3 +1,5 @@
+import type { MouseEvent, ReactNode } from 'react';
+import { Button } from 'antd';
 import { kindOf, showValue, type Json } from '../lib/json';
 import { preview, type Row } from '../lib/rows';
 import { splitMatch } from '../lib/search';
@@ -11,6 +13,12 @@ interface ValueCellProps {
   otherVersion: string;
   /** Search text to mark. */
   query?: string;
+  /** While editing: the comparison is with the loaded version, and says "was". */
+  editing?: boolean;
+  /** Shown instead of the value: its editor. */
+  control?: ReactNode;
+  /** Takes the change of this row back. */
+  onUndo?(): void;
 }
 
 /** The text with the parts that equal the query marked. */
@@ -26,10 +34,12 @@ export function Marked({ text, query }: { text: string; query?: string }) {
 }
 
 /** The value of a row as JSON, and what the comparison says about it. */
-export function ValueCell({ row, otherVersion, query }: ValueCellProps) {
-  const note = noteOf(row, otherVersion);
+export function ValueCell({ row, otherVersion, query, editing = false, control, onUndo }: ValueCellProps) {
+  const note = editing ? editNoteOf(row) : noteOf(row, otherVersion);
   let value;
-  if (!row.set || row.value === undefined) {
+  if (control !== undefined) {
+    value = control;
+  } else if (!row.set || row.value === undefined) {
     value = (
       <span className="entity-tree__text entity-tree__unset" data-testid="value">
         not set
@@ -55,8 +65,38 @@ export function ValueCell({ row, otherVersion, query }: ValueCellProps) {
           {note}
         </span>
       )}
+      {onUndo && (
+        // Off the Tab order, as the other row actions: the side panel has it too. The focus stays where it is.
+        <Button
+          size="small"
+          type="link"
+          tabIndex={-1}
+          className="entity-tree__undo"
+          onMouseDown={(e: MouseEvent) => e.preventDefault()}
+          onClick={(e: MouseEvent) => {
+            e.stopPropagation();
+            onUndo();
+          }}
+        >
+          Undo
+        </Button>
+      )}
     </span>
   );
+}
+
+/** While editing, a change is against the loaded version: what it was. */
+function editNoteOf(row: Row): string | undefined {
+  switch (row.change) {
+    case 'changed':
+      return `was ${row.other === undefined ? '' : brief(row.other)}`;
+    case 'added':
+      return 'was not set';
+    case 'removed':
+      return 'removed';
+  }
+  if (row.inside > 0 && !row.open) return `${row.inside} ${row.inside === 1 ? 'change' : 'changes'} inside`;
+  return undefined;
 }
 
 function noteOf(row: Row, otherVersion: string): string | undefined {
