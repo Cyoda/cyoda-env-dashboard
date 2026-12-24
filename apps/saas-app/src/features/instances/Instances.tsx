@@ -7,6 +7,7 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Button, ConfigProvider, Input, Space, Table, Tooltip, Typography, theme, type InputRef } from 'antd';
+import type { SorterResult } from 'antd/es/table/interface';
 import { CloseOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { ModelPicker } from '../../components/ModelPicker';
@@ -16,10 +17,15 @@ import type { QueryCondition } from '../../api/workflows/workflowDocTypes';
 import {
   allOf,
   getInstancesGateway,
+  META_SORT,
   readFindRequest,
+  readSort,
+  sortable,
+  sortParam,
   writeFindRequest,
   type EntitySummary,
   type FindRequest,
+  type Sort,
 } from '../../api/instances';
 import { isExpired, useSearchJob, useSearchPage, type SearchJob } from '../../api/instances/searchJob';
 import { AdvancedSearchDrawer } from './AdvancedSearchDrawer';
@@ -30,6 +36,7 @@ const PAGE_SIZE = 20;
 /** The chip of the search typed in the Advanced drawer. */
 const ADVANCED = 'Advanced search';
 
+const PAGE: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 16, width: '100%', padding: 16 };
 const CHIPS: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, listStyle: 'none', margin: 0, padding: 0, minWidth: 0, maxWidth: '100%' };
 /** On a narrow screen the buttons go below, and the box is no wider than the page. */
 const ID_SEARCH: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, maxWidth: '100%' };
@@ -39,19 +46,30 @@ const CHIP_BODY: React.CSSProperties = { display: 'inline-flex', alignItems: 'ce
 const CHIP_TEXT: React.CSSProperties = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
 /**
- * What the history entry keeps besides the search: the page of the result shown, from 0, and the job that
- * found it, once done. Back from an opened entity comes to that page of that result.
+ * What the history entry keeps besides the search: the page of the result shown, from 0, the job that
+ * found it, once done, and the sort it was found with. Back from an opened entity comes to that page of
+ * that result. The job was found with the sort next to it: the two are written together.
  */
-function entryOf(state: unknown): { page: number; job?: string } {
+function entryOf(state: unknown): { page: number; job?: string; sort?: Sort } {
   const entry = typeof state === 'object' && state !== null ? (state as Record<string, unknown>) : {};
   const page = typeof entry.page === 'number' && Number.isSafeInteger(entry.page) && entry.page > 0 ? entry.page : 0;
-  return { page, job: typeof entry.job === 'string' && entry.job !== '' ? entry.job : undefined };
+  return { page, job: typeof entry.job === 'string' && entry.job !== '' ? entry.job : undefined, sort: readSort(entry.sort) };
 }
 
-/** The history entry of a search: the search as exact text, the page shown, and the job once done. */
-function entryState(find: FindRequest, page: number, job?: string): { find: string; page: number; job?: string } {
-  return { ...writeFindRequest(find), page, ...(job ? { job } : {}) };
+/** The history entry of a search: the search as exact text, the page shown, the job once done, and the sort. */
+function entryState(find: FindRequest, page: number, job?: string, sort?: Sort): { find: string; page: number; job?: string; sort?: string } {
+  return { ...writeFindRequest(find), page, ...(job ? { job } : {}), ...(sort ? { sort: sortParam(sort) } : {}) };
 }
+
+/** The address without the page of the plain list: a search has its pages in the history entry. */
+function withoutPage(search: string): string {
+  const params = new URLSearchParams(search);
+  params.delete('page');
+  const rest = params.toString();
+  return rest ? `?${rest}` : '';
+}
+
+const ORDER = { asc: 'ascend', desc: 'descend' } as const;
 
 /** Where the focus goes once removed chips are gone: the chip in place of the removed one, or the one before. */
 interface ChipFocus {
@@ -209,13 +227,18 @@ export const Instances: React.FC = () => {
   const [filteredIds, setFilteredIds] = useState<string[] | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  // A search with conditions lives in the history entry, never in the address: it holds values.
+  // A search with conditions lives in the history entry, never in the address: it holds values. So does a
+  // sort: cyoda-go sorts only a search, so the plain list, sorted, is a search with no condition, of every
+  // entity.
   const stored = useMemo(() => readFindRequest(location.state), [location.state]);
-  const find: FindRequest | undefined =
-    stored && modelRef && sameModel(stored.modelRef, modelRef) && stored.conditions.length > 0 ? stored : undefined;
   const entry = useMemo(() => entryOf(location.state), [location.state]);
+  const find: FindRequest | undefined =
+    stored && modelRef && sameModel(stored.modelRef, modelRef) && (stored.conditions.length > 0 || entry.sort) ? stored : undefined;
+  const sorted = find ? entry.sort : undefined;
+  const sorts = useMemo(() => (sorted ? [sortParam(sorted)] : []), [sorted]);
+  // No condition is the empty AND group, which every entity meets.
   const condition = useMemo(() => find && allOf(find.conditions.map((c) => c.condition)), [find]);
-  const searchKey = find && JSON.stringify([find.modelRef, condition]);
+  const searchKey = find && JSON.stringify([find.modelRef, condition, sorts]);
 
   // Cancel stops the search that runs: the job hook cancels a search it no longer gets.
   const [cancelledKey, setCancelledKey] = useState<string>();
@@ -224,6 +247,7 @@ export const Instances: React.FC = () => {
     cancelled ? undefined : find?.modelRef,
     cancelled ? undefined : condition,
     cancelled ? undefined : entry.job,
+    cancelled ? undefined : sorts,
   );
   // The page kept in the entry; a search found anew may have fewer.
   const pages = Math.max(1, Math.ceil((job.total ?? 0) / PAGE_SIZE));
@@ -241,11 +265,21 @@ export const Instances: React.FC = () => {
 
   /**
    * Puts the search in this history entry, or takes it out: reload and Back keep what it has now. A new
-   * search starts at its first page.
+   * search starts at its first page, and keeps the sort unless it is given another (null: none). No
+   * condition and no sort is the plain list.
    */
-  const setFind = (next: FindRequest | undefined, page = 0, jobId?: string) => {
-    const state = next ? entryState(next, page, jobId) : null;
-    navigate({ pathname: location.pathname, search: location.search }, { replace: true, state });
+  const setFind = (
+    next: FindRequest | undefined,
+    { page = 0, job: jobId, sort = sorted }: { page?: number; job?: string; sort?: Sort | null } = {},
+  ) => {
+    const state = next && (next.conditions.length > 0 || sort) ? entryState(next, page, jobId, sort ?? undefined) : null;
+    navigate({ pathname: location.pathname, search: withoutPage(location.search) }, { replace: true, state });
+  };
+
+  // A sort starts the search again, from its first page.
+  const setSort = (next: Sort | null) => {
+    if (!modelRef) return;
+    setFind(find ?? { modelRef, conditions: [], columns: [] }, { sort: next });
   };
 
   // A done search keeps its job in the entry, to be taken up on the way Back.
@@ -254,10 +288,10 @@ export const Instances: React.FC = () => {
     if (find && doneJob && entry.job !== doneJob) {
       navigate(
         { pathname: location.pathname, search: location.search },
-        { replace: true, state: entryState(find, entry.page, doneJob) },
+        { replace: true, state: entryState(find, entry.page, doneJob, sorted) },
       );
     }
-  }, [find, doneJob, entry, navigate, location.pathname, location.search]);
+  }, [find, doneJob, entry, sorted, navigate, location.pathname, location.search]);
 
   // A new address has no state: another model drops the conditions.
   const setModel = (next: { entityName: string; modelVersion: number } | null) => {
@@ -322,7 +356,7 @@ export const Instances: React.FC = () => {
     if (!find) return;
     const conditions = find.conditions.filter((_, i) => i !== index);
     chipFocus.current = { chips: conditions.length, index };
-    setFind(conditions.length > 0 ? { ...find, conditions } : undefined);
+    setFind({ ...find, conditions });
   };
 
   // The drawer gives the focus back to the button that opened it, however it closes.
@@ -356,7 +390,7 @@ export const Instances: React.FC = () => {
   // The id names the entity, and the entity names its model. From a result, the entity gets this entry's
   // state: its Back to Instances comes to this page of this result.
   const entityPath = (id: string) => `/instances/${encodeURIComponent(id)}`;
-  const opened = find ? { state: { from: entryState(find, resultPage, doneJob) } } : undefined;
+  const opened = find ? { state: { from: entryState(find, resultPage, doneJob, sorted) } } : undefined;
   /**
    * A click anywhere on a row opens its entity, as its link does. A click with a modifier, or one that ends
    * a selection of text, does not.
@@ -370,9 +404,17 @@ export const Instances: React.FC = () => {
     },
   });
 
+  // cyoda-go sorts by these; a search by id is not sorted. The header is the control, as antd makes it:
+  // a click or Enter sorts ascending, then descending, then not.
+  const sortBy = (path: string) => (filteredIds === null && sortable(path)
+    ? { sorter: true, sortOrder: sorted?.path === path ? ORDER[sorted.order] : null }
+    : {});
+
   const columns = [
     {
       title: 'Entity Id',
+      key: META_SORT.entityId,
+      ...sortBy(META_SORT.entityId),
       dataIndex: 'entityId',
       width: 300,
       ellipsis: true,
@@ -384,13 +426,30 @@ export const Instances: React.FC = () => {
       ),
     },
     { title: 'Entity', dataIndex: 'entityName', width: 140, ellipsis: true },
-    { title: 'State', dataIndex: 'state', width: 120, ellipsis: true },
+    { title: 'State', key: META_SORT.state, ...sortBy(META_SORT.state), dataIndex: 'state', width: 120, ellipsis: true },
     // As the entity viewer shows times: in the browser's zone, UTC in the tooltip.
-    { title: 'Created', dataIndex: 'creationDate', width: 150, ellipsis: true, render: timeCell },
-    { title: 'Updated', dataIndex: 'lastUpdateTime', width: 150, ellipsis: true, render: timeCell },
+    {
+      title: 'Created',
+      key: META_SORT.creationDate,
+      ...sortBy(META_SORT.creationDate),
+      dataIndex: 'creationDate',
+      width: 150,
+      ellipsis: true,
+      render: timeCell,
+    },
+    {
+      title: 'Updated',
+      key: META_SORT.lastUpdateTime,
+      ...sortBy(META_SORT.lastUpdateTime),
+      dataIndex: 'lastUpdateTime',
+      width: 150,
+      ellipsis: true,
+      render: timeCell,
+    },
     // The searched fields, as cyoda-go stored them.
     ...(find?.columns ?? []).map((path) => ({
       key: path,
+      ...sortBy(path),
       title: columnTitle(path),
       render: (_: unknown, row: EntitySummary) => <code>{cellText(row.data, path)}</code>,
     })),
@@ -398,10 +457,18 @@ export const Instances: React.FC = () => {
 
   const currentValue = modelRef ? { entityName: modelRef.entityName, modelVersion: modelRef.modelVersion } : null;
   const shown = find !== undefined && !cancelled && job.state === 'done';
-  const toPage = (next: number) => find && setFind(find, next, doneJob);
+  // While a search runs the table stays, empty: a header that was used to sort keeps the focus.
+  const running = find !== undefined && !cancelled && job.state === 'running';
+  const toPage = (next: number) => find && setFind(find, { page: next, job: doneJob });
+  const onTableChange = (_pages: unknown, _filters: unknown, sorter: SorterResult<EntitySummary> | SorterResult<EntitySummary>[]) => {
+    const one = Array.isArray(sorter) ? sorter[0] : sorter;
+    setSort(one?.order && one.columnKey !== undefined ? { path: String(one.columnKey), order: one.order === 'ascend' ? 'asc' : 'desc' } : null);
+  };
 
   return (
-    <Space direction="vertical" style={{ width: '100%', padding: 16 }} size="middle">
+    // Not antd's Space: it keys its items by their place, so a part that comes or goes would make the
+    // table anew, and the focus of its header would be lost.
+    <div style={PAGE}>
       <Title level={1}>Instances</Title>
       <Space wrap>
         <ModelPicker value={currentValue} onChange={setModel} />
@@ -420,17 +487,19 @@ export const Instances: React.FC = () => {
       {idsError && <Alert type="error" message={idsError} />}
       {find && (
         <>
-          <ul ref={chipList} aria-label="Conditions" style={CHIPS}>
-            {find.conditions.map((c, i) => (
-              <Chip
-                key={`${i}:${c.text}`}
-                text={c.text}
-                // A typed search shows what it searches, as written: every digit.
-                whole={c.text === ADVANCED ? JSON.stringify(c.condition) : c.text}
-                onRemove={() => removeCondition(i)}
-              />
-            ))}
-          </ul>
+          {find.conditions.length > 0 && (
+            <ul ref={chipList} aria-label="Conditions" style={CHIPS}>
+              {find.conditions.map((c, i) => (
+                <Chip
+                  key={`${i}:${c.text}`}
+                  text={c.text}
+                  // A typed search shows what it searches, as written: every digit.
+                  whole={c.text === ADVANCED ? JSON.stringify(c.condition) : c.text}
+                  onRemove={() => removeCondition(i)}
+                />
+              ))}
+            </ul>
+          )}
           <div role="status" ref={statusLine} tabIndex={-1}>
             <SearchState job={job} cancelled={cancelled} onCancel={cancel} onAgain={searchAgain} />
           </div>
@@ -444,14 +513,16 @@ export const Instances: React.FC = () => {
           )}
         </>
       )}
-      {(find === undefined || shown) && (
+      {(find === undefined || shown || running) && (
         <Table
           rowKey="entityId"
           onRow={onRow}
-          dataSource={find ? found.data?.items ?? [] : query.data?.items ?? []}
+          onChange={onTableChange}
+          dataSource={find ? (shown ? found.data?.items ?? [] : []) : query.data?.items ?? []}
           columns={columns as any}
           pagination={false}
-          loading={find ? found.isLoading : query.isLoading}
+          loading={find ? running || found.isLoading : query.isLoading}
+          locale={running ? { emptyText: ' ' } : undefined}
           size="small"
           scroll={{ x: 'max-content' }}
         />
@@ -471,6 +542,6 @@ export const Instances: React.FC = () => {
         onClose={() => setDrawerOpen(false)}
         onSearch={onAdvancedSearch}
       />
-    </Space>
+    </div>
   );
 };

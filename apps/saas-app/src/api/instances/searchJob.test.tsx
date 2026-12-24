@@ -89,6 +89,19 @@ describe('startSearch', () => {
     expect(calls[0].body).toBe('{"type":"simple","jsonPath":"$.amount","operatorType":"EQUALS","value":12345678901234567890}');
   });
 
+  it('sends the sort as repeated sort parameters, in their order', async () => {
+    await expect(startSearch(ref, condition, ['@creationDate:desc', '$.customer.address.city:asc'])).resolves.toBe(A);
+    const url = new URL(calls[0].url, 'http://x');
+    expect(url.pathname).toBe('/search/async/Purchase%20Order/2');
+    expect(url.searchParams.getAll('sort')).toEqual(['@creationDate:desc', '$.customer.address.city:asc']);
+    expect(calls[0].body).toContain('"value":12345678901234567890');
+  });
+
+  it('sends no sort parameter without a sort', async () => {
+    await startSearch(ref, condition, []);
+    expect(calls[0].url).toBe('/search/async/Purchase%20Order/2');
+  });
+
   it('refuses an answer that is not a job id', async () => {
     serve({ submit: [json(200, { id: A })] });
     await expect(startSearch(ref, condition)).rejects.toThrow();
@@ -158,10 +171,11 @@ describe('useSearchJob', () => {
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
-  function mount(props: { ref?: ModelRef; condition?: unknown; resume?: string } = { ref, condition }) {
+  interface Props { ref?: ModelRef; condition?: unknown; resume?: string; sort?: string[] }
+  function mount(props: Props = { ref, condition }) {
     return renderHook(
-      ({ ref: r, condition: c, resume }: { ref?: ModelRef; condition?: unknown; resume?: string }) => {
-        const job = useSearchJob(r, c, resume);
+      ({ ref: r, condition: c, resume, sort }: Props) => {
+        const job = useSearchJob(r, c, resume, sort);
         // React Query renders anew only for what was read in a render.
         const { data } = useSearchPage(job, 0, 20);
         return { job, data };
@@ -260,6 +274,22 @@ describe('useSearchJob', () => {
     expect(posts()).toHaveLength(2);
     expect(posts()[1].body).toContain('"value":12345678901234567891');
     expect(result.current.job.state).toBe('running');
+  });
+
+  it('another sort is another search: it starts anew, with the sort, and cancels the one that runs', async () => {
+    const { result, rerender } = mount();
+    await wait(400);
+    expect(new URL(posts()[0].url, 'http://x').searchParams.getAll('sort')).toEqual([]);
+    rerender({ ref, condition, sort: ['@creationDate:desc'] });
+    await wait(0);
+    expect(cancels()).toEqual([`/search/async/${A}/cancel`]);
+    expect(posts()).toHaveLength(2);
+    expect(new URL(posts()[1].url, 'http://x').searchParams.getAll('sort')).toEqual(['@creationDate:desc']);
+    expect(result.current.job.state).toBe('running');
+    // The same sort, as a new list, is the same search.
+    rerender({ ref, condition, sort: ['@creationDate:desc'] });
+    await wait(400);
+    expect(posts()).toHaveLength(2);
   });
 
   it('the same search, written anew, is not started again', async () => {

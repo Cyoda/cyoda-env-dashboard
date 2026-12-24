@@ -48,10 +48,13 @@ const jobPath = (jobId: string) => `/search/async/${encodeURIComponent(jobId)}`;
 
 /**
  * Submits the search and answers the id of its job. The condition goes as JSON with every digit
- * (an ExactNumber writes its own text). A full queue (503 SEARCH_QUEUE_FULL) rejects like any failure.
+ * (an ExactNumber writes its own text). The sort goes as cyoda-go's repeated `sort` parameters
+ * (`@creationDate:desc`, `$.customer.city:asc`), in their order. A full queue (503 SEARCH_QUEUE_FULL)
+ * rejects like any failure.
  */
-export async function startSearch(ref: ModelRef, condition: unknown): Promise<string> {
-  const url = `/search/async/${encodeURIComponent(ref.entityName)}/${ref.modelVersion}`;
+export async function startSearch(ref: ModelRef, condition: unknown, sort: readonly string[] = []): Promise<string> {
+  const query = sort.map((s) => `sort=${encodeURIComponent(s)}`).join('&');
+  const url = `/search/async/${encodeURIComponent(ref.entityName)}/${ref.modelVersion}${query ? `?${query}` : ''}`;
   const response = await axios.post<unknown>(url, condition, muted as Config);
   const jobId = response.data;
   if (typeof jobId !== 'string' || jobId === '') throw new Error('cyoda-go did not answer the id of the search.');
@@ -165,16 +168,18 @@ function cancelUnwatched(jobId: string): void {
 }
 
 /**
- * Runs a search in the background while the page shows it. A new model or condition (compared by its JSON
- * text, every digit) starts a new search and cancels the one that runs; so does leaving the page. A search
+ * Runs a search in the background while the page shows it. A new model, condition (compared by its JSON
+ * text, every digit) or sort starts a new search and cancels the one that runs; so does leaving the page. A search
  * that is done, failed or expired is not cancelled. Each run starts clean: nothing of an earlier one shows.
  *
- * `resume` is the job of an earlier run of this search, for a page that comes back to it: its status is read
+ * `sort` is cyoda-go's sort, as in startSearch.
+ *
+ * `resume` is the job of an earlier run of this search, with the same sort, for a page that comes back to it: its status is read
  * instead of a new search. Done, it shows at once; gone, it has expired; failed or cancelled, the search runs
  * anew. Only the first run uses it: Search again starts a new search.
  */
-export function useSearchJob(ref?: ModelRef, condition?: unknown, resume?: string): SearchJob {
-  const key = ref && condition !== undefined ? JSON.stringify([ref.entityName, ref.modelVersion, condition]) : undefined;
+export function useSearchJob(ref?: ModelRef, condition?: unknown, resume?: string, sort: readonly string[] = []): SearchJob {
+  const key = ref && condition !== undefined ? JSON.stringify([ref.entityName, ref.modelVersion, condition, sort]) : undefined;
   const [run, setRun] = useState(0);
   // Read when a run starts, not a reason to start one.
   const resumeRef = useRef(resume);
@@ -187,7 +192,7 @@ export function useSearchJob(ref?: ModelRef, condition?: unknown, resume?: strin
   useEffect(() => {
     if (key === undefined) return;
     // The key holds the search, numbers as they were written.
-    const [entityName, modelVersion, searched] = parseExact(key) as [string, number, unknown];
+    const [entityName, modelVersion, searched, sorts] = parseExact(key) as [string, number, unknown, string[]];
     const started = Date.now();
     const secondsNow = () => Math.floor((Date.now() - started) / 1000);
     const mine = (r: Run | undefined): r is Run => r?.key === key && r.run === run;
@@ -266,7 +271,7 @@ export function useSearchJob(ref?: ModelRef, condition?: unknown, resume?: strin
 
     function submit() {
       // React's StrictMode runs this twice in development: the first search is cancelled once its id is known.
-      startSearch({ entityName, modelVersion }, searched).then(
+      startSearch({ entityName, modelVersion }, searched, sorts).then(
         (id) => {
           if (left) {
             cancelUnwatched(id);

@@ -431,10 +431,12 @@ describe('Instances — the results of a search with conditions', () => {
     plainList();
     renderAt(withFind(REQUEST));
     expect(screen.getByRole('status')).toHaveTextContent('Searching… 4 s');
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    // The table waits, with no rows and no pages.
+    expect(screen.queryByText('e1')).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Pages of the result' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     // No search is watched any more: the job hook cancels the one that ran.
-    expect(lastSearch()).toEqual([undefined, undefined, undefined]);
+    expect(lastSearch()).toEqual([undefined, undefined, undefined, undefined]);
     expect(screen.getByRole('status')).toHaveTextContent('Search cancelled.');
     expect(chips()).toHaveLength(3);
     await user.click(screen.getByRole('button', { name: 'Search again' }));
@@ -805,5 +807,184 @@ describe('Instances — the focus stays', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Search' }));
     expect(chips()).toEqual(['Advanced search']);
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Advanced search' }));
+  });
+});
+
+describe('Instances — sorting, as cyoda-go sorts', () => {
+  beforeEach(() => { vi.mocked(getInstancesGateway).mockReset(); });
+  const header = (name: string) => screen.getByRole('columnheader', { name });
+  const sorts = () => lastSearch()[3];
+  const EVERY = '{"type":"group","operator":"AND","conditions":[]}';
+
+  it('offers the meta fields and the fields without a list, nothing else', () => {
+    plainList();
+    renderAt(withFind(REQUEST));
+    for (const name of ['Entity Id', 'State', 'Created', 'Updated', 'amount', 'note']) {
+      expect(header(name), name).toHaveClass('ant-table-column-has-sorters');
+      expect(header(name), name).toHaveAttribute('tabindex', '0');
+    }
+    for (const name of ['Entity', 'legs[*].mode']) expect(header(name), name).not.toHaveClass('ant-table-column-has-sorters');
+  });
+
+  it('a click searches again from the first page, ascending, then descending, then not sorted', async () => {
+    const user = userEvent.setup();
+    current = MANY;
+    plainList();
+    renderAt(withFind(REQUEST, { page: 3, job: 'j1' }));
+    expect(sorts()).toEqual([]);
+    vi.mocked(useSearchJob).mockClear();
+    await user.click(header('Created'));
+    expect(sorts()).toEqual(['@creationDate:asc']);
+    // The same search, sorted: it is a new job, not the one kept.
+    const [first] = vi.mocked(useSearchJob).mock.calls;
+    expect(JSON.stringify(first[1])).toBe(JSON.stringify({ type: 'group', operator: 'AND', conditions: [amount, sea, sent] }));
+    expect(first.slice(2)).toEqual([undefined, ['@creationDate:asc']]);
+    expect(seen.state).toMatchObject({ page: 0, sort: '@creationDate:asc' });
+    expect(header('Created')).toHaveAttribute('aria-sort', 'ascending');
+    expect(screen.getByText('Page 1 of 61')).toBeInTheDocument();
+    expect(seen.search).toBe(ADDRESS);
+
+    await user.click(header('Created'));
+    expect(sorts()).toEqual(['@creationDate:desc']);
+    expect(header('Created')).toHaveAttribute('aria-sort', 'descending');
+    await user.click(header('Created'));
+    expect(sorts()).toEqual([]);
+    expect(header('Created')).not.toHaveAttribute('aria-sort');
+    expect((seen.state as Record<string, unknown>).sort).toBeUndefined();
+    expect(chips()).toHaveLength(3);
+  });
+
+  it('sorts by a field as its path, and by the id and the state as cyoda-go names them', async () => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(withFind(REQUEST));
+    await user.click(header('amount'));
+    expect(sorts()).toEqual(['$.amount:asc']);
+    await user.click(header('Entity Id'));
+    expect(sorts()).toEqual(['@id:asc']);
+    await user.click(header('State'));
+    expect(sorts()).toEqual(['@state:asc']);
+    await user.click(header('Updated'));
+    expect(sorts()).toEqual(['@lastUpdateTime:asc']);
+    // One sort at a time: the others are not sorted.
+    expect(header('State')).not.toHaveAttribute('aria-sort');
+  });
+
+  it('the plain list, sorted, is a search of every entity with no chip; not sorted, it is the plain list again', async () => {
+    const user = userEvent.setup();
+    current = MANY;
+    const { list } = plainList();
+    renderAt(`/instances${ADDRESS}&page=3`);
+    expect(await screen.findByText('p1')).toBeInTheDocument();
+    list.mockClear();
+    await user.click(header('Created'));
+    await user.click(header('Created'));
+    expect(lastSearch()[0]).toEqual(ref);
+    expect(JSON.stringify(lastSearch()[1])).toBe(EVERY);
+    expect(sorts()).toEqual(['@creationDate:desc']);
+    expect(screen.queryByRole('list', { name: 'Conditions' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1,204 found');
+    expect(screen.getByText('Page 1 of 61')).toBeInTheDocument();
+    // The pages of a search are in the entry, not in the address.
+    expect(seen.search).toBe(ADDRESS);
+    expect(seen.state).toMatchObject({ page: 0, sort: '@creationDate:desc' });
+    expect(list).not.toHaveBeenCalled();
+
+    await user.click(header('Created'));
+    expect(lastSearch()[1]).toBeUndefined();
+    expect(await screen.findByText('p1')).toBeInTheDocument();
+    expect(seen.state).toBeNull();
+    expect(list).toHaveBeenCalledWith(ref, { pageSize: 20, pageNumber: 0 });
+  });
+
+  it('Back and reload keep the sort, and take up the job that found it', async () => {
+    const user = userEvent.setup();
+    current = MANY;
+    plainList();
+    const view = renderAt(withFind(REQUEST), ['/start']);
+    await user.click(header('Created'));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(seen.state).toMatchObject({ page: 1, job: 'j1', sort: '@creationDate:asc' });
+    await clickRow(user, 'e21');
+    expect(await screen.findByText('at /instances/e21')).toBeInTheDocument();
+    expect(seen.state).toEqual({ from: { ...writeFindRequest(REQUEST), page: 1, job: 'j1', sort: '@creationDate:asc' } });
+    vi.mocked(useSearchJob).mockClear();
+    act(() => go(-1));
+    expect(vi.mocked(useSearchJob).mock.calls[0].slice(2)).toEqual(['j1', ['@creationDate:asc']]);
+    expect(header('Created')).toHaveAttribute('aria-sort', 'ascending');
+    expect(screen.getByText('Page 2 of 61')).toBeInTheDocument();
+
+    const kept = seen.state;
+    view.unmount();
+    vi.mocked(useSearchJob).mockClear();
+    renderAt({ pathname: '/instances', search: ADDRESS, state: structuredClone(kept) });
+    expect(vi.mocked(useSearchJob).mock.calls[0].slice(2)).toEqual(['j1', ['@creationDate:asc']]);
+    expect(screen.getByText('Page 2 of 61')).toBeInTheDocument();
+  });
+
+  it('the sorted plain list comes back from the entity, too', async () => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(`/instances${ADDRESS}`, ['/start']);
+    await user.click(await screen.findByRole('columnheader', { name: 'State' }));
+    await clickRow(user, 'e1');
+    const from = (seen.state as { from: unknown }).from;
+    expect(from).toMatchObject({ sort: '@state:asc', page: 0 });
+    // The entity page hands it back with Back to Instances.
+    act(() => go(`/instances${ADDRESS}`, { state: structuredClone(from) }));
+    expect(JSON.stringify(lastSearch()[1])).toBe(EVERY);
+    expect(sorts()).toEqual(['@state:asc']);
+    expect(header('State')).toHaveAttribute('aria-sort', 'ascending');
+  });
+
+  it('a sort kept with a search of another model, or one cyoda-go would refuse, is not used', () => {
+    plainList();
+    renderAt(withFind(REQUEST, { sort: '$.legs[*].mode:asc' }));
+    expect(sorts()).toEqual([]);
+  });
+
+  it('removing the chips keeps the sort; a new advanced search keeps it too', async () => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(withFind({ ...REQUEST, conditions: [REQUEST.conditions[2]] }, { sort: '@state:desc' }));
+    expect(sorts()).toEqual(['@state:desc']);
+    await user.click(screen.getByRole('button', { name: 'Remove state = SENT' }));
+    expect(JSON.stringify(lastSearch()[1])).toBe(EVERY);
+    expect(sorts()).toEqual(['@state:desc']);
+    expect(document.activeElement).toBe(screen.getByPlaceholderText(/Search by id/i));
+
+    await user.click(screen.getByRole('button', { name: 'Advanced search' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Advanced search' });
+    await user.clear(within(drawer).getByRole('textbox'));
+    await user.click(within(drawer).getByRole('textbox'));
+    await user.paste(JSON.stringify(sea));
+    await user.click(within(drawer).getByRole('button', { name: 'Search' }));
+    expect(chips()).toEqual(['Advanced search']);
+    expect(sorts()).toEqual(['@state:desc']);
+  });
+
+  it('the header keeps the focus while the sorted search runs, by mouse and by keyboard', async () => {
+    const user = userEvent.setup();
+    current = RUNNING;
+    plainList();
+    renderAt(`/instances${ADDRESS}`);
+    const created = await screen.findByRole('columnheader', { name: 'Created' });
+    await user.click(created);
+    expect(screen.getByRole('status')).toHaveTextContent('Searching… 4 s');
+    expect(document.activeElement).toBe(header('Created'));
+    // antd reads Enter by its keyCode, which user-event does not set.
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', keyCode: 13 });
+    expect(sorts()).toEqual(['@creationDate:desc']);
+    expect(document.activeElement).toBe(header('Created'));
+  });
+
+  it('a search by id offers no sort', async () => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(withFind(REQUEST, { sort: '@state:asc' }));
+    await user.type(screen.getByPlaceholderText(/Search by id/i), 'a');
+    await user.click(screen.getByRole('button', { name: /^Search$/i }));
+    expect(lastSearch()[1]).toBeUndefined();
+    expect(header('State')).not.toHaveClass('ant-table-column-has-sorters');
   });
 });

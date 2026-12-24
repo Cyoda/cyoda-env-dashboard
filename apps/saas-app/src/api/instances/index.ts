@@ -8,3 +8,4 @@ export { allOf, readFindRequest, writeFindRequest, type FindRequest, type GroupC
 export function getInstancesGateway(): InstancesGateway {
   return new HttpInstancesGateway();
 }
+export { META_SORT, readSort, sortable, sortParam, type Sort } from './sort';
