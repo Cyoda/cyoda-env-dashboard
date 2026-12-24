@@ -373,7 +373,7 @@ describe('Instances — the results of a search with conditions', () => {
 
   it('a page that cannot be read says so', async () => {
     const user = userEvent.setup();
-    const refetch = vi.fn();
+    const refetch = vi.fn(async () => ({ isError: true }));
     const broken = { data: undefined, isLoading: false, isError: true, error: new Error('x'), refetch };
     vi.mocked(useSearchPage).mockReturnValue(broken as unknown as SearchPageResult);
     plainList();

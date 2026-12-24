@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Button, Space, Tag, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { keptEntryState } from './lib/entryState';
 import { GraphicalStateMachine } from '../graph/GraphicalStateMachine';
 import { getWorkflowGateway, type ModelRef } from '../../api/workflows';
 import type { WorkflowDoc } from '../../api/workflows/workflowDocTypes';
@@ -52,6 +53,7 @@ function Graph({ modelRef, name, doc, state }: { modelRef: ModelRef; name: strin
  * fired from the viewer, not here.
  */
 export function WorkflowPage({ entityId }: WorkflowPageProps) {
+  const kept = keptEntryState(useLocation().state);
   const entity = useEntity(entityId);
   const { latest, events, ref } = entity;
   const named = events.isSuccess ? workflowOf(events.data) : undefined;
@@ -138,7 +140,7 @@ export function WorkflowPage({ entityId }: WorkflowPageProps) {
 
   return (
     <Space direction="vertical" style={{ width: '100%', padding: 16 }}>
-      <Link to={`/instances/${encodeURIComponent(entityId)}`}>Back to the entity</Link>
+      <Link to={`/instances/${encodeURIComponent(entityId)}`} state={kept}>Back to the entity</Link>
       <Title level={2} style={{ margin: 0 }}>
         {name === undefined ? 'Workflow' : `Workflow ${name}`}
       </Title>
