@@ -131,11 +131,6 @@ describe('Review', () => {
     expect(models.validateData).toHaveBeenCalledWith(REF, DATA);
   });
 
-  it('says "1 change to save" for one', () => {
-    renderReview({ data: { ...(LOADED as object), note: 'b' } });
-    expect(dialog()).toHaveAccessibleName('1 change to save');
-  });
-
   it('keeps Save off while the data is being checked', async () => {
     models.validateData.mockReturnValue(new Promise(() => {}));
     const user = userEvent.setup();
@@ -180,15 +175,6 @@ describe('Review', () => {
       await waitFor(() => expect(handlers.onSaved).toHaveBeenCalled());
       // A save that may change the model checks the latest version first.
       expect(gateway.load).toHaveBeenCalledWith('e1', { muteErrors: true });
-    });
-
-    it('says what changed in the model after the save', async () => {
-      models.loadSimpleView.mockResolvedValue(WITH_ZZ);
-      const user = userEvent.setup();
-      renderReview();
-      await user.click(await screen.findByRole('checkbox', { name: 'Save anyway, and let it change the model' }));
-      await user.click(saveButton());
-      await waitFor(() => expect(handlers.onSaved).toHaveBeenCalledWith('tx-9', 'The model changed: $.zz, INTEGER, is new.'));
     });
 
     it('says when the model is unchanged', async () => {

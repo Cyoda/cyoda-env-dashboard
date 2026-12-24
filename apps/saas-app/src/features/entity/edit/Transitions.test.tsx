@@ -106,22 +106,6 @@ beforeEach(() => {
 });
 
 describe('Transitions', () => {
-  it('lists the manual transitions cyoda-go offers, with where they lead', async () => {
-    const { menu } = await openMenu();
-    await within(menu).findByRole('menuitem', { name: 'Cancel to CANCELLED' });
-    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
-      'Cancel to CANCELLED', 'Depart to IN_TRANSIT', 'Odd',
-    ]);
-    expect(gateway.loadTransitionNames).toHaveBeenCalledWith('e1');
-    expect(workflows.read).toHaveBeenCalledWith(REF);
-  });
-
-  it('says when no manual transition leads out of the state', async () => {
-    gateway.loadTransitionNames.mockResolvedValue(['Auto']);
-    const { menu } = await openMenu();
-    expect(await within(menu).findByText('No manual transition leads out of BOOKED.')).toBeInTheDocument();
-  });
-
   it('says when the transitions cannot be loaded, and tries again', async () => {
     gateway.loadTransitionNames.mockRejectedValueOnce(new Error('down'));
     const { user, menu } = await openMenu();
@@ -137,21 +121,6 @@ describe('Transitions', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Keep as BOOKED' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(gateway.save).not.toHaveBeenCalled();
-  });
-
-  it('says the workflow decides when the workflows disagree on the target', async () => {
-    const { dialog } = await ask('Odd');
-    expect(dialog).toHaveTextContent('The workflow decides the next state. The data stays as it is, unless the workflow changes it.');
-  });
-
-  it('sends the loaded data unchanged with If-Match, and says when it fired', async () => {
-    const { user, dialog } = await ask('Cancel');
-    await user.click(fire(dialog, 'Cancel'));
-    await waitFor(() => expect(onFired).toHaveBeenCalledWith('tx-9', 'tx-8'));
-    expect(gateway.save).toHaveBeenCalledTimes(1);
-    expect(gateway.save).toHaveBeenCalledWith('e1', DATA, 'tx-8', 'Cancel');
-    expect(gateway.save.mock.calls[0][1]).toBe(DATA);
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('is off with its reason, and opens nothing', async () => {

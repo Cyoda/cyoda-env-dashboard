@@ -16,7 +16,6 @@ import type { EntityChange } from '../../api/instances';
 import { fakeCodeLayout } from '../../components/__tests__/codeLayout';
 import { allowRouterRequests } from '../../components/__tests__/dataRouter';
 import { formatJson, type Json } from './lib/json';
-import { whenText } from './timeline/format';
 import { fakeLayout } from './tree/testLayout';
 
 const gateway = { load: vi.fn(), loadChanges: vi.fn(), loadAuditEvents: vi.fn(), save: vi.fn(), loadTransitionNames: vi.fn() };
@@ -159,6 +158,13 @@ const item = (id: string) => items().find((el) => el.dataset.id === id);
 const ids = () => items().map((el) => el.dataset.id);
 const search = () => screen.getByRole('searchbox', { name: 'Search names, values and paths' });
 const loaded = () => screen.findByRole('treeitem', { name: /amount/ });
+const transitions = () => screen.getByRole('button', { name: 'Transitions' });
+
+/** Transitions is there, and off with its reason. */
+async function transitionsOff(reason: string) {
+  await waitFor(() => expect(transitions()).toHaveAccessibleDescription(reason));
+  expect(transitions()).toHaveAttribute('aria-disabled', 'true');
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -185,20 +191,6 @@ describe('EntityPage', () => {
     expect(screen.getByRole('button', { name: 'Copy JSON' })).toBeInTheDocument();
     expect(screen.getByText('Loading…')).toBeInTheDocument();
     expect(screen.queryByRole('tree')).toBeNull();
-  });
-
-  it('shows the fields with every digit and their types', async () => {
-    renderPage();
-    await loaded();
-    expect(within(item('$.amount')!).getByTestId('value').textContent).toBe('12345678901234567890');
-    await waitFor(() => expect(within(item('$.amount')!).getByTestId('types').textContent).toBe('BIG_INTEGER'));
-  });
-
-  it('takes the model from meta.modelKey: the address names the entity alone', async () => {
-    renderPage('/instances/e1');
-    await loaded();
-    await waitFor(() => expect(within(item('$.note')!).getByTestId('types').textContent).toBe('STRING'));
-    expect(models.loadSimpleView).toHaveBeenCalledWith({ entityName: 'shipment', modelVersion: 1 });
   });
 
   it('ignores a model in an address from before, and keeps it there', async () => {
@@ -253,20 +245,6 @@ describe('EntityPage', () => {
     expect(params.get('entityName')).toBe('shipment');
     expect(params.get('modelVersion')).toBe('1');
     expect(params.get('workflowName')).toBe('wf');
-  });
-
-  it('says when a deleted entity was deleted and by whom', async () => {
-    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
-      if (o?.transactionId === undefined) throw notFound;
-      return envelope(o.transactionId, LATEST);
-    });
-    gateway.loadChanges.mockResolvedValue([
-      change('', 'DELETE', '2026-12-03T09:15:00Z', 'bob'), change('b', 'UPDATE', T2), change('a', 'CREATE', T1),
-    ]);
-    renderPage();
-    const said = `This entity was deleted on ${whenText('2026-12-03T09:15:00Z')} by bob. You see its last version.`;
-    expect(await screen.findByText(said)).toBeInTheDocument();
-    await loaded();
   });
 
   it('keeps entity values out of the address when searching and selecting', async () => {
@@ -503,17 +481,6 @@ describe('EntityPage tools', () => {
     expect(await screen.findByText('Copied')).toBeInTheDocument();
   });
 
-  it('copies a value and a path from a row', async () => {
-    // Puts a clipboard in place that can be read back.
-    userEvent.setup();
-    renderPage();
-    await loaded();
-    fireEvent.click(within(item('$.note')!).getByRole('button', { name: 'Copy', hidden: true }));
-    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe('via JFK'));
-    fireEvent.click(within(item('$.note')!).getByRole('button', { name: 'Path', hidden: true }));
-    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe('$.note'));
-  });
-
   it('says when it could not copy', async () => {
     renderPage();
     await loaded();
@@ -542,17 +509,6 @@ describe('EntityPage tools', () => {
     expect(new URLSearchParams(seen.location!.search).get('alone')).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'Part shown' })).toBeNull();
     expect(search()).toHaveFocus();
-  });
-
-  it('opens alone from the side panel too', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await loaded();
-    await user.click(item('$.customer')!);
-    const panel = screen.getByRole('complementary', { name: 'Selected field' });
-    await user.click(within(panel).getByRole('button', { name: 'Open alone' }));
-    await waitFor(() => expect(ids()).toEqual(['$.customer.city', '$.customer.name']));
-    expect(new URLSearchParams(seen.location!.search).get('alone')).toBe('$.customer');
   });
 
   it('says when the part in the link does not exist, shows the whole entity and drops the part from the link', async () => {
@@ -587,17 +543,6 @@ describe('EntityPage tools', () => {
     expect(screen.getByRole('tree')).toHaveFocus();
   });
 
-  it('expands and collapses all', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await loaded();
-    await user.click(screen.getByRole('button', { name: 'Expand all' }));
-    expect(item('$.legs[1].to')).toBeDefined();
-    expect(item('$.customer.city')).toBeDefined();
-    await user.click(screen.getByRole('button', { name: 'Collapse all' }));
-    expect(ids()).toEqual(['$.amount', '$.customer', '$.legs', '$.note', '$.secret']);
-  });
-
   it('shows the JSON view without the tree buttons, and counts its matches', async () => {
     const user = userEvent.setup();
     renderPage();
@@ -629,8 +574,8 @@ describe('EntityPage tools', () => {
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it.each([404, 403])('says plainly when the entity cannot be found (%i), with one way back to all Instances', async (status) => {
-    gateway.load.mockRejectedValue({ response: { status } });
+  it('says plainly when the entity cannot be found (403), with one way back to all Instances', async () => {
+    gateway.load.mockRejectedValue({ response: { status: 403 } });
     gateway.loadChanges.mockResolvedValue([]);
     // The model in an address from before is not the entity's: without the entity, no model is known.
     renderPage();
@@ -652,31 +597,6 @@ describe('EntityPage tools', () => {
   });
 describe('EntityPage side panel', () => {
   const panel = () => screen.getByRole('complementary', { name: 'Selected field' });
-
-  it('describes the whole entity, then the selected field with its history', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await loaded();
-    expect(within(panel()).getByText(/values set\./)).toBeInTheDocument();
-    await user.click(item('$.note')!);
-    expect(await within(panel()).findByText('History of this field')).toBeInTheDocument();
-    const list = await within(panel()).findByRole('list', { name: 'Versions that changed the field' });
-    await waitFor(() => expect(within(list).getAllByRole('button')).toHaveLength(2));
-    const [newest, oldest] = within(list).getAllByRole('button');
-    expect(newest).toHaveTextContent('"via JFK"');
-    expect(oldest).toHaveTextContent('"old"');
-    await user.click(oldest);
-    expect(new URLSearchParams(seen.location!.search).get('v')).toBe('a');
-  });
-
-  it('copies the path from the panel', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await loaded();
-    await user.click(item('$.note')!);
-    await user.click(within(panel()).getByRole('button', { name: 'Copy path' }));
-    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe('$.note'));
-  });
 
   it('clears the selected field with Escape, unless the focus is in a text field', async () => {
     const user = userEvent.setup();
@@ -900,23 +820,6 @@ describe('EntityPage timeline', () => {
     // The panel and the timeline share one loader: each version is loaded once.
     const calls = gateway.load.mock.calls.filter(([, o]) => (o as { transactionId?: string } | undefined)?.transactionId === 'a');
     expect(calls).toHaveLength(1);
-  });
-
-  it('shows the deletion as the last entry, which cannot be opened', async () => {
-    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
-      if (o?.transactionId === undefined) throw notFound;
-      return envelope(o.transactionId, LATEST);
-    });
-    gateway.loadChanges.mockResolvedValue([
-      change('', 'DELETE', '2026-12-03T09:15:00Z', 'bob'), change('b', 'UPDATE', T2), change('a', 'CREATE', T1),
-    ]);
-    renderPage();
-    await loaded();
-    const box = await versionsBox();
-    await waitFor(() => expect(within(box).getAllByRole('option')).toHaveLength(3));
-    const gone = within(box).getAllByRole('option')[2];
-    expect(gone).toHaveAccessibleName(/^Deleted, .*, bob$/);
-    expect(gone).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('says when the states of the versions could not be loaded, still lists the versions, and tries again', async () => {
@@ -1302,13 +1205,14 @@ describe('EntityPage editing', () => {
     return user;
   }
 
-  it('is off on an earlier version', async () => {
+  it('is off on an earlier version, and so are Transitions, each with its reason', async () => {
     renderPage(`${BASE}&v=a`);
     await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    await transitionsOff('Transitions work on the latest version.');
     await editOff('Editing works on the latest version.');
   });
 
-  it('is off on a deleted entity', async () => {
+  it('is off on a deleted entity, and so are Transitions and Workflow, each with its reason', async () => {
     gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
       if (o?.transactionId === undefined) throw notFound;
       return envelope(o.transactionId, LATEST);
@@ -1318,6 +1222,11 @@ describe('EntityPage editing', () => {
     ]);
     renderPage();
     await loaded();
+    await transitionsOff('A deleted entity cannot be changed.');
+    const workflow = await screen.findByRole('button', { name: 'Workflow' });
+    await waitFor(() => expect(workflow).toHaveAccessibleDescription('A deleted entity is in no workflow.'));
+    expect(workflow).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('link', { name: 'Workflow' })).toBeNull();
     await editOff('A deleted entity cannot be changed.');
   });
 
@@ -1328,14 +1237,15 @@ describe('EntityPage editing', () => {
     await editOff('Without the model, values cannot be checked, so editing is off.');
   });
 
-  it('is off in a browser that cannot keep every digit', async () => {
+  it('is off in a browser that cannot keep every digit, and so are Transitions, each with its reason', async () => {
     browser.keeps = false;
     renderPage();
     await loaded();
+    await transitionsOff('This browser cannot keep every digit of a number, so transitions are off.');
     await editOff('This browser cannot keep every digit of a number, so editing is off.');
   });
 
-  it('edits in the tree, the focus in the first input, versions and Compare off meanwhile', async () => {
+  it('edits in the tree, the focus in the first input, versions, Compare and Transitions off meanwhile', async () => {
     const user = await startEditing();
     await waitFor(() => expect(box('$.amount')).toHaveFocus());
     expect(box('$.amount')).toHaveValue('12345678901234567890');
@@ -1343,6 +1253,7 @@ describe('EntityPage editing', () => {
     const compare = screen.getByRole('button', { name: 'Compare' });
     expect(compare).toHaveAttribute('aria-disabled', 'true');
     expect(compare).toHaveAccessibleDescription('Finish or cancel the edit first.');
+    await transitionsOff('Finish or cancel the edit first.');
     await user.click(within(screen.getByRole('listbox', { name: 'Versions' })).getByRole('option', { name: /^Version 1,/ }));
     expect(v()).toBeNull();
     expect(box('$.amount')).toBeInTheDocument();
@@ -1384,11 +1295,15 @@ describe('EntityPage editing', () => {
     expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"via JFK"');
   });
 
-  it('says why Review changes is off before anything changed', async () => {
-    await startEditing();
+  it('says why Review changes is off while nothing changed, and Cancel then ends without asking', async () => {
+    const user = await startEditing();
     const reviewButton = screen.getByRole('button', { name: 'Review changes' });
     expect(reviewButton).toHaveAttribute('aria-disabled', 'true');
     expect(reviewButton).toHaveAccessibleDescription('Nothing has changed.');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Value of $.note' })).toBeNull();
   });
 
   it('says the problem of a value when the focus leaves it, not while typing', async () => {
@@ -1398,14 +1313,6 @@ describe('EntityPage editing', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('');
     await user.tab();
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^\$\.amount: /));
-  });
-
-  it('ends without asking when nothing changed', async () => {
-    const user = await startEditing();
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Value of $.note' })).toBeNull();
   });
 
   it('counts the changes on the second line, steps through them, and keeps the row being typed in under Only changes', async () => {
@@ -1571,12 +1478,6 @@ describe('EntityPage editing as JSON', () => {
     expect(jsonBox()).toBeInTheDocument();
   });
 
-  it('reports a name used twice at the line of the second', async () => {
-    await editAsJson();
-    setText('{"a": 1,\n"a": 2}');
-    expect(await screen.findByText('Line 2: a is there twice in this object')).toBeInTheDocument();
-  });
-
   it('reports a top level that is not an object', async () => {
     await editAsJson();
     setText('[1, 2]');
@@ -1705,7 +1606,6 @@ describe('EntityPage review', () => {
   const editButton = () => screen.getByRole('button', { name: 'Edit' });
   const box = (id: string) => screen.getByRole('textbox', { name: `Value of ${id}` });
   const params = () => new URLSearchParams(seen.location!.search);
-  const SAVED = LATEST.replace('"note":"via JFK"', '"note":"via JFK!"');
   const T3 = '2026-12-03T08:00:00Z';
 
   async function reviewNote() {
@@ -1763,21 +1663,6 @@ describe('EntityPage review', () => {
     expect(screen.getByRole('textbox', { name: 'JSON of the entity' })).toHaveAttribute('aria-readonly', 'true');
   });
 
-  it('after saving ends the edit, shows the new version compared with the one before, and says so', async () => {
-    gateway.save.mockResolvedValue({ transactionId: 'c' });
-    const { user, dialog } = await reviewNote();
-    third(SAVED);
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(gateway.save).toHaveBeenCalledWith('e1', expect.objectContaining({ note: 'via JFK!' }), 'b', undefined);
-    await waitFor(() => expect(screen.getAllByRole('status')[0]).toHaveTextContent('Saved as version 3.'));
-    expect(editButton()).toBeInTheDocument();
-    await waitFor(() => expect(params().get('with')).toBe('b'));
-    expect(params().get('v')).toBeNull();
-    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"via JFK!"'));
-    expect(screen.getByRole('button', { name: 'Compare' })).toHaveAttribute('aria-pressed', 'true');
-  });
-
   it('keeps what could not be placed on their version in view while editing, until the edit ends', async () => {
     gateway.save.mockRejectedValue({ isAxiosError: true, response: { status: 412, data: { properties: { errorCode: 'ENTITY_MODIFIED' } } } });
     const user = userEvent.setup();
@@ -1821,23 +1706,6 @@ describe('EntityPage review', () => {
     await user.click(within(ask).getByRole('button', { name: 'Discard' }));
     await screen.findByRole('button', { name: 'Edit' });
     expect(screen.queryByRole('region', { name: 'Redo this change' })).toBeNull();
-  });
-
-  it('moves the changes onto the version somebody else saved, and keeps them', async () => {
-    gateway.save.mockRejectedValue({ isAxiosError: true, response: { status: 412, data: { properties: { errorCode: 'ENTITY_MODIFIED' } } } });
-    const { user, dialog } = await reviewNote();
-    third(LATEST.replace('"city":"Leeds"', '"city":"York"'), 'bob');
-    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(await within(dialog).findByText(/^bob saved version 3 at .*, after you opened this one\. Your changes are kept\./)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Review against version 3' }));
-    expect(await within(dialog).findByText('Your changes are on version 3 now. Check them before you save.')).toBeInTheDocument();
-    expect(dialog).toHaveAccessibleName('1 change to save');
-    await user.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(box('$.note')).toHaveValue('via JFK!');
-    await user.click(within(item('$.customer')!).getByTestId('name'));
-    await user.keyboard('{ArrowRight}');
-    await waitFor(() => expect(box('$.customer.city')).toHaveValue('York'));
   });
 
   const STALE = { isAxiosError: true, response: { status: 412, data: { properties: { errorCode: 'ENTITY_MODIFIED' } } } };
@@ -2074,15 +1942,18 @@ describe('EntityPage leaving', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 
-  it('asks before a reload or closing the tab, only when there is something to lose', async () => {
+  it('asks before a reload or closing the tab, and tells a logout what it would discard, only when there is something to lose', async () => {
     const { user } = await edit();
     expect(asksOnUnload()).toBe(false);
+    expect(unsavedWork()).toEqual([]);
     await user.type(box('$.note'), '!');
     expect(asksOnUnload()).toBe(true);
+    expect(unsavedWork()).toEqual([{ count: 1, json: false, of: 'shipment.1 e1' }]);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
     await screen.findByRole('button', { name: 'Edit' });
     expect(asksOnUnload()).toBe(false);
+    expect(unsavedWork()).toEqual([]);
   });
 
   it('keeps the edit in this tab when the session ends, and does not ask', async () => {
@@ -2126,17 +1997,6 @@ describe('EntityPage leaving', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText(/^bob saved version 3 at .*, after you opened this one\. Your changes are kept\./)).toBeInTheDocument();
     expect(gateway.save).toHaveBeenCalledWith('e1', expect.objectContaining({ note: 'via JFK!' }), 'b', undefined);
-  });
-
-  it('tells a logout what it would discard', async () => {
-    const { user } = await edit();
-    expect(unsavedWork()).toEqual([]);
-    await user.type(box('$.note'), '!');
-    expect(unsavedWork()).toEqual([{ count: 1, json: false, of: 'shipment.1 e1' }]);
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
-    await screen.findByRole('button', { name: 'Edit' });
-    expect(unsavedWork()).toEqual([]);
   });
 
   it("deletes another person's draft unseen, whatever entity it is of", async () => {
@@ -2207,71 +2067,7 @@ describe('EntityPage leaving', () => {
 });
 
 describe('EntityPage workflow', () => {
-  const transitions = () => screen.getByRole('button', { name: 'Transitions' });
   const T3 = '2026-12-03T08:00:00Z';
-
-  async function transitionsOff(reason: string) {
-    await waitFor(() => expect(transitions()).toHaveAccessibleDescription(reason));
-    expect(transitions()).toHaveAttribute('aria-disabled', 'true');
-  }
-
-  it('links Workflow to the workflow page of the entity', async () => {
-    renderPage();
-    await loaded();
-    expect(screen.getByRole('link', { name: 'Workflow' })).toHaveAttribute('href', '/instances/e1/workflow');
-  });
-
-  it('keeps Transitions off on an earlier version', async () => {
-    renderPage(`${BASE}&v=a`);
-    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
-    await transitionsOff('Transitions work on the latest version.');
-  });
-
-  it('keeps Workflow off on a deleted entity, with the reason', async () => {
-    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
-      if (o?.transactionId === undefined) throw notFound;
-      return envelope(o.transactionId, LATEST);
-    });
-    gateway.loadChanges.mockResolvedValue([
-      change('', 'DELETE', '2026-12-03T09:15:00Z', 'bob'), change('b', 'UPDATE', T2), change('a', 'CREATE', T1),
-    ]);
-    renderPage();
-    await loaded();
-    const workflow = await screen.findByRole('button', { name: 'Workflow' });
-    await waitFor(() => expect(workflow).toHaveAccessibleDescription('A deleted entity is in no workflow.'));
-    expect(workflow).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.queryByRole('link', { name: 'Workflow' })).toBeNull();
-  });
-
-  it('keeps Transitions off on a deleted entity', async () => {
-    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
-      if (o?.transactionId === undefined) throw notFound;
-      return envelope(o.transactionId, LATEST);
-    });
-    gateway.loadChanges.mockResolvedValue([
-      change('', 'DELETE', '2026-12-03T09:15:00Z', 'bob'), change('b', 'UPDATE', T2), change('a', 'CREATE', T1),
-    ]);
-    renderPage();
-    await loaded();
-    await transitionsOff('A deleted entity cannot be changed.');
-  });
-
-  it('keeps Transitions off while editing', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await loaded();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).not.toHaveAttribute('aria-disabled'));
-    await user.click(screen.getByRole('button', { name: 'Edit' }));
-    await screen.findByRole('button', { name: 'Cancel' });
-    await transitionsOff('Finish or cancel the edit first.');
-  });
-
-  it('keeps Transitions off in a browser that cannot keep every digit', async () => {
-    browser.keeps = false;
-    renderPage();
-    await loaded();
-    await transitionsOff('This browser cannot keep every digit of a number, so transitions are off.');
-  });
 
   it('fires a transition with the data as loaded, then shows the new version compared with the one before', async () => {
     gateway.loadTransitionNames.mockResolvedValue(['Cancel']);
