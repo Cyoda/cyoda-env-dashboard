@@ -425,6 +425,11 @@ export const Instances: React.FC = () => {
    * A click anywhere on a row opens its entity, as its link does. A click with a modifier, or one that ends
    * a selection of text, does not.
    */
+  const spaceSorts = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.key !== ' ' || event.target !== event.currentTarget) return;
+    event.preventDefault();
+    event.currentTarget.click();
+  };
   const onRow = (row: EntitySummary) => ({
     style: { cursor: 'pointer' },
     onClick: (event: React.MouseEvent) => {
@@ -435,9 +440,10 @@ export const Instances: React.FC = () => {
   });
 
   // cyoda-go sorts by these; a search by id is not sorted. The header is the control, as antd makes it:
-  // a click or Enter sorts ascending, then descending, then not.
+  // a click or Enter sorts ascending, then descending, then not. Space too, as on a button: antd reads only
+  // Enter (and keeps a key handler of the column for Enter only), so Space clicks the header, and does not scroll the page.
   const sortBy = (path: string) => (filteredIds === null && sortable(path)
-    ? { sorter: true, sortOrder: sorted?.path === path ? ORDER[sorted.order] : null }
+    ? { sorter: true, sortOrder: sorted?.path === path ? ORDER[sorted.order] : null, onHeaderCell: () => ({ onKeyDownCapture: spaceSorts }) }
     : {});
 
   const columns = [

@@ -76,10 +76,16 @@ export const RowView = memo(function RowView({
   const edits = editor ? editsOf(row, editor) : undefined;
   const problem = edits?.value ? editor!.inputOf(row).problem : undefined;
   const problemId = `${domId}-problem`;
-  // A second click on the selected row deselects it; not one in its input, which is for editing.
+  // A first click selects the row. A second plain click deselects it; not the second click of a double-click,
+  // a click in its input, which is for editing, nor one on the name of an object or list, which opens or closes it.
   const onClick = (event: MouseEvent) => {
-    if (selected && onDeselect && !(event.target as Element).closest('.entity-tree__editor')) onDeselect();
-    else onSelect(row.id, 'pointer');
+    if (!selected) {
+      onSelect(row.id, 'pointer');
+      return;
+    }
+    const target = event.target as Element;
+    const toggles = container && target.closest('.entity-tree__name') !== null;
+    if (onDeselect && event.detail <= 1 && !toggles && !target.closest('.entity-tree__editor')) onDeselect();
   };
   // An input that takes the focus makes its row the selected one, so that the side panel shows it.
   const onFocus = (event: FocusEvent) => {

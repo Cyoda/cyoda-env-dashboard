@@ -351,7 +351,6 @@ for (const mode of ['light', 'dark'] as const) {
   });
 }
 
-/** Nothing scrolls sideways: neither the app's content area, which scrolls, nor the viewer itself. */
 test('a second click on the selected row deselects it, and so does Deselect (Esc)', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
   await openEntity(page, id);
@@ -370,8 +369,22 @@ test('a second click on the selected row deselects it, and so does Deselect (Esc
   await expect(panel(page).getByRole('heading', { name: 'Whole entity' })).toBeVisible();
   await expect(row(page, '$.code')).toHaveAttribute('aria-selected', 'false');
   await expect(tree(page)).toBeFocused();
+
+  // Opening and closing a selected object keeps it selected, and so does a double-click.
+  // Its types, not its value: the row's actions cover the middle of the value on hover.
+  await row(page, '$.customer').getByTestId('types').click();
+  await expect(row(page, '$.customer')).toHaveAttribute('aria-selected', 'true');
+  await row(page, '$.customer').getByTestId('name').click();
+  await expect(row(page, '$.customer')).toHaveAttribute('aria-expanded', 'true');
+  await expect(row(page, '$.customer')).toHaveAttribute('aria-selected', 'true');
+  await row(page, '$.customer').getByTestId('name').click();
+  await expect(row(page, '$.customer')).toHaveAttribute('aria-expanded', 'false');
+  await expect(row(page, '$.customer')).toHaveAttribute('aria-selected', 'true');
+  await row(page, '$.note').getByTestId('types').dblclick();
+  await expect(row(page, '$.note')).toHaveAttribute('aria-selected', 'true');
 });
 
+/** Nothing scrolls sideways: neither the app's content area, which scrolls, nor the viewer itself. */
 async function expectNoSideways(page: Page): Promise<void> {
   for (const box of ['.saas-app-content', '.entity-page']) {
     const sideways = () => page.locator(box).evaluate((el) => el.scrollWidth - el.clientWidth);

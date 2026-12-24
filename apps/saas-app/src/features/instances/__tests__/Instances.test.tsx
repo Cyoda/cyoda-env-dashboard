@@ -987,6 +987,19 @@ describe('Instances — sorting, as cyoda-go sorts', () => {
     expect(document.activeElement).toBe(header('Created'));
   });
 
+  it('Space sorts as Enter does, and does not scroll the page', async () => {
+    current = RUNNING;
+    plainList();
+    renderAt(`/instances${ADDRESS}`);
+    const created = await screen.findByRole('columnheader', { name: 'Created' });
+    created.focus();
+    expect(fireEvent.keyDown(created, { key: ' ', code: 'Space', keyCode: 32 })).toBe(false);
+    expect(sorts()).toEqual(['@creationDate:asc']);
+    expect(document.activeElement).toBe(header('Created'));
+    fireEvent.keyDown(document.activeElement!, { key: ' ', code: 'Space', keyCode: 32 });
+    expect(sorts()).toEqual(['@creationDate:desc']);
+  });
+
   it('a search by id offers no sort', async () => {
     const user = userEvent.setup();
     plainList();

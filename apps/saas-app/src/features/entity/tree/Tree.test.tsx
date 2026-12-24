@@ -320,6 +320,29 @@ describe('Tree', () => {
     expect(item('$.b')).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('keeps a selected object selected when its name or caret opens or closes it', async () => {
+    const user = userEvent.setup();
+    render(<Harness data='{"o":{"a":1},"s":"x"}' />, { wrapper: Unstyled });
+    await user.click(within(item('$.o')!).getByTestId('value'));
+    expect(item('$.o')).toHaveAttribute('aria-selected', 'true');
+    await user.click(within(item('$.o')!).getByTestId('name'));
+    expect(item('$.o')).toHaveAttribute('aria-expanded', 'true');
+    expect(item('$.o')).toHaveAttribute('aria-selected', 'true');
+    await user.click(item('$.o')!.querySelector('.entity-tree__twisty')!);
+    expect(item('$.o')).toHaveAttribute('aria-expanded', 'false');
+    expect(item('$.o')).toHaveAttribute('aria-selected', 'true');
+    // A plain click elsewhere on the row still deselects it.
+    await user.click(within(item('$.o')!).getByTestId('value'));
+    expect(item('$.o')).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it('keeps a row selected after a double-click', async () => {
+    const user = userEvent.setup();
+    render(<Harness data='{"a":1,"b":2}' />, { wrapper: Unstyled });
+    await user.dblClick(within(item('$.a')!).getByTestId('value'));
+    expect(item('$.a')).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('keeps the selected row when its box is ticked or a row action is used', async () => {
     const user = userEvent.setup();
     const onPick = vi.fn();
