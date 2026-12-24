@@ -274,7 +274,8 @@ test('works by keyboard alone', async ({ page, cyoda, model }) => {
   await expect(row(page, '$.customer')).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('ArrowRight');
   await expect(row(page, '$.customer.address')).toHaveAttribute('aria-selected', 'true');
-  await expect(panel(page)).toContainText('$.customer.address');
+  // Exactly: `$.customer.address.city`, selected before, contains it.
+  await expect(panel(page).locator('.entity-side__path')).toHaveText('$.customer.address');
 
   // The side panel copies; the focus stays where it was.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
