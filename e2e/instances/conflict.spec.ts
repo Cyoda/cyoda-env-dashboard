@@ -4,7 +4,7 @@ import { openOrder, stateTag } from './open';
 test('a transition is refused when somebody else saved first, and overwrites nothing', async ({ page, cyoda, order }) => {
   await openOrder(page, order);
   await page.getByRole('button', { name: 'Transitions' }).click();
-  await page.getByRole('menuitem', { name: 'Ship to Shipped' }).click();
+  await page.getByRole('menuitem', { name: 'Ship', exact: true }).click();
   const ask = page.getByRole('dialog', { name: 'Fire Ship?' });
 
   // Somebody else saves while the question is open.
@@ -27,7 +27,7 @@ test('a long number keeps its digits through a transition', async ({ page, cyoda
 
   await page.goto(`/instances/${id}`);
   await page.getByRole('button', { name: 'Transitions' }).click();
-  await page.getByRole('menuitem', { name: 'close to closed' }).click();
+  await page.getByRole('menuitem', { name: 'close', exact: true }).click();
   await page.getByRole('dialog', { name: 'Fire close?' }).getByRole('button', { name: 'Fire close' }).click();
   await expect(stateTag(page)).toHaveText('closed');
 

@@ -9,6 +9,7 @@ import { parseSimpleView, type Model } from '../lib/model';
 import { visibleRows } from '../lib/rows';
 import { fakeLayout } from './testLayout';
 import { Tree, type TreeProps } from './Tree';
+import { Unstyled } from '../../../components/__tests__/unstyled';
 
 const parse = (text: string) => parseExact(text) as Json;
 
@@ -46,6 +47,7 @@ function Harness({ data, model, showUnset = false, initiallyOpen = [], other, ..
         typed={model !== undefined}
         selected={selected}
         onSelect={setSelected}
+        onDeselect={() => setSelected(undefined)}
         onToggle={toggle}
         onCopy={() => {}}
         onOpenAlone={() => {}}
@@ -238,6 +240,57 @@ describe('Tree', () => {
     expect(onOpenAlone).toHaveBeenCalledWith(expect.objectContaining({ id: '$.o' }));
   });
 
+  it('ticks a value to find entities by mouse, without selecting the row', () => {
+    const onPick = vi.fn();
+    const onSelect = vi.fn();
+    render(<Harness data='{"o":{"a":1},"s":"x","n":null}' initiallyOpen={['$.o']} picks={new Set(['$.n'])} onPick={onPick} onSelect={onSelect} />);
+    const box = (id: string) => within(item(id)!).queryByRole('checkbox', { name: `Use ${id} to find entities`, hidden: true });
+    expect(box('$.o')).toBeNull();
+    expect(box('$.n')).toBeChecked();
+    expect(item('$.n')).toHaveAttribute('aria-checked', 'true');
+    expect(item('$.s')).toHaveAttribute('aria-checked', 'false');
+    expect(item('$.o')).not.toHaveAttribute('aria-checked');
+    fireEvent.click(box('$.o.a')!);
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: '$.o.a' }));
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('shows the boxes off with a reason, keeping their column, when ticking is off', async () => {
+    const onPick = vi.fn();
+    render(<Harness data='{"s":"x","o":{}}' picks={new Set(['$.s'])} pickOff="Finish or cancel the edit first." />);
+    expect(document.querySelector('.entity-tree--picking')).not.toBeNull();
+    const box = within(item('$.s')!).getByRole('checkbox', { name: 'Use $.s to find entities', hidden: true });
+    expect(box).toBeDisabled();
+    expect(box).toBeChecked();
+    expect(box.closest('[title]')).toHaveAttribute('title', 'Finish or cancel the edit first.');
+    expect(item('$.s')).not.toHaveAttribute('aria-checked');
+    fireEvent.keyDown(screen.getByRole('tree'), { key: ' ' });
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('offers no ticks without onPick', () => {
+    render(<Harness data='{"s":"x"}' />);
+    expect(screen.queryByRole('checkbox', { hidden: true })).toBeNull();
+    expect(item('$.s')).not.toHaveAttribute('aria-checked');
+  });
+
+  it('ticks the active row with Space, and Space never scrolls the page', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(<Harness data='{"o":{"a":1},"s":"x"}' onPick={onPick} />);
+    await user.tab();
+    await user.tab();
+    await user.keyboard('{ArrowDown}');
+    expect(active()).toBe('$.o');
+    const space = () => fireEvent.keyDown(screen.getByRole('tree'), { key: ' ' });
+    expect(space()).toBe(false); // prevented
+    expect(onPick).not.toHaveBeenCalled();
+    await user.keyboard('{ArrowDown}');
+    expect(space()).toBe(false);
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: '$.s' }));
+    expect(screen.getByRole('tree')).toHaveFocus();
+  });
+
   it('tells whether a row was chosen by pointer or moved to by keyboard', async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
@@ -250,6 +303,56 @@ describe('Tree', () => {
     expect(onSelect).toHaveBeenLastCalledWith('$.c', 'keyboard');
     await user.keyboard('{Home}');
     expect(onSelect).toHaveBeenLastCalledWith('$.a', 'keyboard');
+  });
+
+  it('deselects the selected row by a second click, and keeps the focus on the tree', async () => {
+    const user = userEvent.setup();
+    render(<Harness data='{"a":1,"b":2}' />, { wrapper: Unstyled });
+    await user.click(within(item('$.a')!).getByTestId('value'));
+    expect(item('$.a')).toHaveAttribute('aria-selected', 'true');
+    await user.click(within(item('$.a')!).getByTestId('name'));
+    expect(item('$.a')).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByRole('tree')).not.toHaveAttribute('aria-activedescendant');
+    expect(screen.getByRole('tree')).toHaveFocus();
+    // Another row is selected by its first click.
+    await user.click(within(item('$.a')!).getByTestId('value'));
+    await user.click(within(item('$.b')!).getByTestId('value'));
+    expect(item('$.b')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('keeps a selected object selected when its name or caret opens or closes it', async () => {
+    const user = userEvent.setup();
+    render(<Harness data='{"o":{"a":1},"s":"x"}' />, { wrapper: Unstyled });
+    await user.click(within(item('$.o')!).getByTestId('value'));
+    expect(item('$.o')).toHaveAttribute('aria-selected', 'true');
+    await user.click(within(item('$.o')!).getByTestId('name'));
+    expect(item('$.o')).toHaveAttribute('aria-expanded', 'true');
+    expect(item('$.o')).toHaveAttribute('aria-selected', 'true');
+    await user.click(item('$.o')!.querySelector('.entity-tree__twisty')!);
+    expect(item('$.o')).toHaveAttribute('aria-expanded', 'false');
+    expect(item('$.o')).toHaveAttribute('aria-selected', 'true');
+    // A plain click elsewhere on the row still deselects it.
+    await user.click(within(item('$.o')!).getByTestId('value'));
+    expect(item('$.o')).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it('keeps a row selected after a double-click', async () => {
+    const user = userEvent.setup();
+    render(<Harness data='{"a":1,"b":2}' />, { wrapper: Unstyled });
+    await user.dblClick(within(item('$.a')!).getByTestId('value'));
+    expect(item('$.a')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('keeps the selected row when its box is ticked or a row action is used', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(<Harness data='{"a":"x"}' onPick={onPick} />, { wrapper: Unstyled });
+    await user.click(within(item('$.a')!).getByTestId('value'));
+    await user.click(within(item('$.a')!).getByRole('checkbox', { hidden: true }));
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(item('$.a')).toHaveAttribute('aria-selected', 'true');
+    await user.click(within(item('$.a')!).getByRole('button', { name: 'Copy', hidden: true }));
+    expect(item('$.a')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('marks the searched text in names and values, keeping the text the same', () => {

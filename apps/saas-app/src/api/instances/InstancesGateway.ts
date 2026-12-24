@@ -3,6 +3,7 @@
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.2
  */
+import type { Json } from '../exactJson';
 import type { ModelRef } from '../workflows/workflowDocTypes';
 
 export interface EntitySummary {
@@ -10,10 +11,11 @@ export interface EntitySummary {
   entityName: string;
   modelVersion: number;
   state: string;
-  currentWorkflowName?: string;
   creationDate?: string;
   lastUpdateTime?: string;
   deleted?: boolean;
+  /** The entity's data, every digit kept, when the answer had it. */
+  data?: Json;
 }
 
 export interface EntityChange {
@@ -82,10 +84,8 @@ export interface InstancesGateway {
     entityIds?: string[];
   }): Promise<InstancesPage>;
 
-  search(modelRef: ModelRef, criterion: unknown, opts?: {
-    limit?: number;
-    pointInTime?: string;
-  }): Promise<InstancesPage>;
+  /** The id search: a direct search, answered in one go. */
+  search(modelRef: ModelRef, criterion: unknown): Promise<InstancesPage>;
 
   load(entityId: string, opts?: {
     pointInTime?: string;

@@ -8,6 +8,7 @@ import { parseSimpleView } from '../lib/model';
 import { visibleRows } from '../lib/rows';
 import type { Version } from '../lib/versions';
 import { utcText, whenText } from '../timeline/format';
+import { Unstyled } from '../../../components/__tests__/unstyled';
 
 type Loader = ReturnType<typeof import('../useEntity').useVersionData>;
 // The page loads the versions once, for the panel and the timeline; the panel only reads them.
@@ -103,8 +104,10 @@ describe('SidePanel without a field', () => {
   it('lists the unique keys and the shortcuts', () => {
     setup();
     expect(screen.getByText('by-k0')).toBeInTheDocument();
-    for (const key of ['/', '[ ]', '↑ ↓', '→ ←', 'Esc']) expect(screen.getByText(key)).toBeInTheDocument();
-    expect(screen.queryByText('Space')).toBeNull();
+    for (const key of ['/', '[ ]', '↑ ↓', '→ ←', 'Space', 'Esc']) expect(screen.getByText(key)).toBeInTheDocument();
+    expect(screen.getByText('tick a field to find entities')).toBeInTheDocument();
+    expect(screen.getByText('deselect the field')).toBeInTheDocument();
+    expect(screen.queryByText('back to the whole entity')).toBeNull();
   });
 });
 
@@ -115,6 +118,69 @@ describe('SidePanel with a field', () => {
     expect(screen.getByRole('region', { name: 'Value of $.k0' }).textContent).toBe('"v"');
     expect(screen.getByText('STRING')).toBeInTheDocument();
     expect(screen.getByText(/Part of the unique key/)).toHaveTextContent('Part of the unique key by-k0.');
+  });
+
+  it('adds the value to the search, and takes it back, by one button that says which', () => {
+    const onPick = vi.fn();
+    const json = parse(WHOLE);
+    const panel = (picked: boolean) => (
+      <SidePanel row={rowOf(json, '$.k0')} data={json} model={MODEL} versions={VERSIONS} history={loader as Loader} {...actions} picked={picked} onPick={onPick} />
+    );
+    const { rerender } = render(panel(false), { wrapper: Unstyled });
+    const add = screen.getByRole('button', { name: 'Add to the search' });
+    // Its name says what it does: no pressed state besides.
+    expect(add).not.toHaveAttribute('aria-pressed');
+    fireEvent.click(add);
+    expect(onPick).toHaveBeenLastCalledWith(expect.objectContaining({ id: '$.k0' }));
+    add.focus();
+    rerender(panel(true));
+    const remove = screen.getByRole('button', { name: 'Remove from the search' });
+    expect(screen.queryByRole('button', { name: 'Add to the search' })).toBeNull();
+    // The same button: the focus stays on it.
+    expect(remove).toBe(add);
+    expect(remove).toHaveFocus();
+    fireEvent.click(remove);
+    expect(onPick).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps Add to the search off for a number where the browser cannot keep its digits', () => {
+    const json = parse('{"n":12345678901234567890}');
+    const onPick = vi.fn();
+    const numbers = parseSimpleView({ model: { $: { '.n': 'BIG_INTEGER' } } });
+    render(
+      <SidePanel row={rowOf(json, '$.n', numbers)} data={json} model={numbers} versions={VERSIONS} history={loader as Loader} {...actions} onPick={onPick} pickOff="No digits here." />,
+      { wrapper: Unstyled },
+    );
+    const add = screen.getByRole('button', { name: 'Add to the search' });
+    expect(add).toHaveAttribute('aria-disabled', 'true');
+    expect(add).toHaveAccessibleDescription('No digits here.');
+    fireEvent.click(add);
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('can take back a value ticked in another version, which cannot be ticked here', () => {
+    const json = parse('{"n":12345678901234567890}');
+    const onPick = vi.fn();
+    const numbers = parseSimpleView({ model: { $: { '.n': 'BIG_INTEGER' } } });
+    render(
+      <SidePanel row={rowOf(json, '$.n', numbers)} data={json} model={numbers} versions={VERSIONS} history={loader as Loader} {...actions} picked onPick={onPick} pickOff="No digits here." />,
+      { wrapper: Unstyled },
+    );
+    const remove = screen.getByRole('button', { name: 'Remove from the search' });
+    expect(remove).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(remove);
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: '$.n' }));
+  });
+
+  it('offers no search for an object, nor without onPick', () => {
+    const json = parse('{"o":{"q":"x"}}');
+    const { rerender } = render(
+      <SidePanel row={rowOf(json, '$.o')} data={json} model={MODEL} versions={VERSIONS} history={loader as Loader} {...actions} onPick={vi.fn()} />,
+      { wrapper: Unstyled },
+    );
+    expect(screen.queryByRole('button', { name: 'Add to the search' })).toBeNull();
+    rerender(<SidePanel row={rowOf(json, '$.o.q')} data={json} model={MODEL} versions={VERSIONS} history={loader as Loader} {...actions} />);
+    expect(screen.queryByRole('button', { name: 'Add to the search' })).toBeNull();
   });
 
   it('says what the model has seen when a field only has null', () => {
@@ -142,9 +208,10 @@ describe('SidePanel with a field', () => {
     expect(screen.queryByRole('heading', { name: /History/ })).toBeNull();
   });
 
-  it('goes back to the whole entity', async () => {
+  it('deselects the field, with a button that names its key', async () => {
     setup({ id: '$.k0' });
-    await userEvent.click(screen.getByRole('button', { name: 'Whole entity' }));
+    expect(screen.queryByRole('button', { name: 'Whole entity' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Deselect (Esc)' }));
     expect(onSelect).toHaveBeenCalledWith(undefined);
   });
 

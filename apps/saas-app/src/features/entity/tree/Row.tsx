@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import type { FocusEvent, MouseEvent } from 'react';
-import { Button } from 'antd';
+import { Button, Checkbox } from 'antd';
 import { CaretDownOutlined, CaretRightOutlined } from '@ant-design/icons';
 import { editsOf, type TreeEditor } from '../edit/useDraft';
 import { typesLabel } from '../lib/model';
@@ -10,7 +10,7 @@ import type { TreeProps } from './Tree';
 import { Marked, ValueCell } from './ValueCell';
 import { ValueEditor } from './ValueEditor';
 
-interface RowViewProps extends Pick<TreeProps, 'onSelect' | 'onToggle' | 'onCopy' | 'onOpenAlone'> {
+interface RowViewProps extends Pick<TreeProps, 'onSelect' | 'onDeselect' | 'onToggle' | 'onCopy' | 'onOpenAlone'> {
   row: Row;
   domId: string;
   /** Pixels from the top of the tree. */
@@ -23,6 +23,12 @@ interface RowViewProps extends Pick<TreeProps, 'onSelect' | 'onToggle' | 'onCopy
   query?: string;
   /** While editing. */
   editor?: TreeEditor;
+  /** Whether the row is ticked to find entities; undefined when it has no box. */
+  picked?: boolean;
+  /** Why its box is off. */
+  pickOff?: string;
+  /** Without it the box is off. */
+  onPick?(row: Row): void;
 }
 
 /**
@@ -40,10 +46,14 @@ export const RowView = memo(function RowView({
   otherVersion,
   query,
   onSelect,
+  onDeselect,
   onToggle,
   onCopy,
   onOpenAlone,
   editor,
+  picked,
+  pickOff,
+  onPick,
 }: RowViewProps) {
   // An empty object or list opens to nothing: no twisty.
   const container = row.shape !== 'leaf' && !row.empty;
@@ -66,6 +76,17 @@ export const RowView = memo(function RowView({
   const edits = editor ? editsOf(row, editor) : undefined;
   const problem = edits?.value ? editor!.inputOf(row).problem : undefined;
   const problemId = `${domId}-problem`;
+  // A first click selects the row. A second plain click deselects it; not the second click of a double-click,
+  // a click in its input, which is for editing, nor one on the name of an object or list, which opens or closes it.
+  const onClick = (event: MouseEvent) => {
+    if (!selected) {
+      onSelect(row.id, 'pointer');
+      return;
+    }
+    const target = event.target as Element;
+    const toggles = container && target.closest('.entity-tree__name') !== null;
+    if (onDeselect && event.detail <= 1 && !toggles && !target.closest('.entity-tree__editor')) onDeselect();
+  };
   // An input that takes the focus makes its row the selected one, so that the side panel shows it.
   const onFocus = (event: FocusEvent) => {
     if (!selected && (event.target as Element).closest('.entity-tree__editor')) onSelect(row.id, 'keyboard');
@@ -81,11 +102,30 @@ export const RowView = memo(function RowView({
       aria-selected={selected}
       aria-posinset={row.position}
       aria-setsize={row.siblings}
+      aria-checked={onPick ? picked : undefined}
       className={classes.join(' ')}
       style={{ transform: `translateY(${top}px)` }}
-      onClick={() => onSelect(row.id, 'pointer')}
+      onClick={onClick}
       onFocus={editor ? onFocus : undefined}
     >
+      {picked !== undefined && (
+        // For the mouse: the tree tells screen readers with aria-checked, and Space ticks.
+        <span
+          className="entity-tree__pick"
+          aria-hidden="true"
+          title={pickOff}
+          onMouseDown={keepFocus}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Checkbox
+            tabIndex={-1}
+            checked={picked}
+            disabled={onPick === undefined}
+            aria-label={`Use ${row.id} to find entities`}
+            onChange={() => onPick?.(row)}
+          />
+        </span>
+      )}
       <span
         className="entity-tree__name"
         data-testid="name"

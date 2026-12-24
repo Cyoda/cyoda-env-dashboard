@@ -111,6 +111,18 @@ export class Cyoda {
     return (await response.json())[0].entityIds[0];
   }
 
+  /** Many entities in one call, up to a thousand to a transaction; texts keep every digit. Answers their ids. */
+  async createEntities(model: ModelRef, data: string[]): Promise<string[]> {
+    const headers = { 'Content-Type': 'application/json' };
+    const url = `entity/JSON/${model.entityName}/${model.modelVersion}?transactionWindow=1000`;
+    const response = await accepted(this.api.post(url, { data: `[${data.join(',')}]`, headers }));
+    // A chunk that failed is an element without ids, after those that were kept.
+    const chunks: Array<{ entityIds?: string[] }> = await response.json();
+    const ids = chunks.flatMap((chunk) => chunk.entityIds ?? []);
+    if (ids.length !== data.length) throw new Error(`cyoda-go stored ${ids.length} of ${data.length}: ${JSON.stringify(chunks)}`);
+    return ids;
+  }
+
   /** The answer for an entity, as text, so that no number changes on the way. */
   async readEntity(id: string): Promise<string> {
     return (await accepted(this.api.get(`entity/${id}`))).text();

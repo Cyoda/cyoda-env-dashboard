@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ExactNumber, exactResponse, keepsNumbers, parseExact, parseKeepingNumbers } from './exactJson';
+import { changesNumbers, ExactNumber, exactResponse, keepsNumbers, parseExact, parseKeepingNumbers } from './exactJson';
 
 describe('parseKeepingNumbers', () => {
   it('gives back the same text for numbers a JavaScript number would change', () => {
@@ -47,5 +47,19 @@ describe('exactResponse', () => {
 describe('keepsNumbers', () => {
   it('is true where the browser can keep long numbers', () => {
     expect(keepsNumbers()).toBe(typeof (JSON as any).rawJSON === 'function');
+  });
+});
+
+describe('changesNumbers', () => {
+  it('finds a number that a JavaScript number would write otherwise', () => {
+    for (const text of ['{"v":12345678901234567890}', '[532.50]', '{"a":{"b":[1, 1.0]}}', '-0', '{"x":1e21}']) {
+      expect(changesNumbers(text), text).toBe(true);
+    }
+  });
+
+  it('leaves numbers that stay as written, and digits inside strings', () => {
+    for (const text of ['{"v":7,"w":-2.5,"x":0}', '{"v":"12345678901234567890"}', '{"v":"a \\" 1.0"}', '[true,null,"x"]']) {
+      expect(changesNumbers(text), text).toBe(false);
+    }
   });
 });

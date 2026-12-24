@@ -24,12 +24,12 @@ describe('ModelPicker', () => {
     vi.mocked(useEntityModelList).mockReset();
   });
 
-  it('renders a combobox text input', () => {
+  it('renders a combobox text input, named Model', () => {
     vi.mocked(useEntityModelList).mockReturnValue({
       data: undefined, isLoading: true, isSuccess: false, isError: false,
     } as any);
     renderWithClient(<ModelPicker value={null} onChange={vi.fn()} />);
-    expect(screen.getByRole('combobox')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Model' })).toBeInTheDocument();
   });
 
   it('initial value is rendered as `{name}.{version}` in the input', () => {

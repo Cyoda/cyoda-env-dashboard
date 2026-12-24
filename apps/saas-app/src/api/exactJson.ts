@@ -70,6 +70,20 @@ export function parseExact(text: string): unknown {
   );
 }
 
+/** A JSON string, or a number: what JSON text holds outside strings that has digits. */
+const STRINGS_AND_NUMBERS = /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+
+/**
+ * Whether JSON text has a number that a plain JavaScript number would write otherwise: 12345678901234567890,
+ * 532.50 or 1.0. These are the numbers that only a browser that `keepsNumbers()` sends as written.
+ */
+export function changesNumbers(text: string): boolean {
+  for (const [token] of text.matchAll(STRINGS_AND_NUMBERS)) {
+    if (!token.startsWith('"') && JSON.stringify(Number(token)) !== token) return true;
+  }
+  return false;
+}
+
 /** Axios config fragment: an answer is read with its numbers as cyoda-go wrote them. */
 export const exactResponse = {
   transformResponse: (text: unknown): unknown => (typeof text === 'string' ? parseKeepingNumbers(text) : text),

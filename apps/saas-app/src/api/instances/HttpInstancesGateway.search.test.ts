@@ -42,6 +42,25 @@ describe('HttpInstancesGateway.search reads the answer of cyoda-go', () => {
     expect((await search()).items.map((item) => item.entityId)).toEqual(['a']);
   });
 
+  // Today's list and search read numbers as JavaScript numbers: 12345678901234567890 became 12345678901234567000.
+  const exact = (id: string) => `{"type":"ENTITY","data":{"big":12345678901234567890,"price":532.50},"meta":{"id":"${id}"}}`;
+  const exactData = '{"big":12345678901234567890,"price":532.50}';
+
+  it.each([
+    ['one entity', `${exact('a')}\n`],
+    ['several entities', `${exact('a')}\n${exact('b')}\n`],
+  ])('a search keeps every digit: %s', async (_, body) => {
+    answer(200, 'application/x-ndjson', body);
+    const items = (await search()).items;
+    expect(items.map((item) => JSON.stringify(item.data))).toEqual(items.map(() => exactData));
+  });
+
+  it('the list keeps every digit', async () => {
+    answer(200, 'application/json', `[${exact('a')}]`);
+    const { items } = await new HttpInstancesGateway().list(ref, { pageSize: 20, pageNumber: 0 });
+    expect(JSON.stringify(items[0].data)).toBe(exactData);
+  });
+
   it('keeps the message of an error', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {}); // the instance logs every error
     // The real one starts React work that can run after the test environment is gone.

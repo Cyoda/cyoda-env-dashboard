@@ -13,6 +13,7 @@ import { ENTITY_DRAFT_KEY, SESSION_QUERY_KEY } from '../../auth/session';
 import { unsavedWork } from '../../auth/unsavedWork';
 import { storeDraft } from './edit/useDraft';
 import type { EntityChange } from '../../api/instances';
+import { readFindRequest } from '../../api/instances/findRequest';
 import { fakeCodeLayout } from '../../components/__tests__/codeLayout';
 import { allowRouterRequests } from '../../components/__tests__/dataRouter';
 import { formatJson, type Json } from './lib/json';
@@ -28,6 +29,8 @@ vi.mock('../../api/exactJson', async (orig) => ({
   ...(await orig<typeof import('../../api/exactJson')>()),
   keepsNumbers: () => browser.keeps,
 }));
+const stats = { countMatching: vi.fn() };
+vi.mock('../../api/entityStats', () => ({ countMatching: (...a: unknown[]) => stats.countMatching(...a) }));
 vi.mock('../../api/models', () => ({
   loadSimpleView: (...a: unknown[]) => models.loadSimpleView(...a),
   validateData: (...a: unknown[]) => models.validateData(...a),
@@ -113,7 +116,7 @@ function sessionEnds() {
  * rule for each element whose style a role query or a click looks at, again after every change of the
  * page, at some 15 ms an element. The page's own CSS stays, and with it what the page hides.
  */
-function renderPage(url = BASE, person = PERSON) {
+function renderPage(url: string | { pathname: string; search: string; state: unknown } = BASE, person = PERSON) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(SESSION_QUERY_KEY, {
     environmentName: 'test',
@@ -182,6 +185,7 @@ beforeEach(() => {
   models.validateData.mockResolvedValue({ fits: true, message: '' });
   gateway.loadTransitionNames.mockResolvedValue([]);
   workflows.read.mockResolvedValue([]);
+  stats.countMatching.mockResolvedValue(3);
 });
 
 describe('EntityPage', () => {
@@ -627,14 +631,33 @@ describe('EntityPage side panel', () => {
     await waitFor(() => expect(field()).toBeNull());
   });
 
-  it('keeps the focus on the page when the panel lets go of the field', async () => {
+  it('deselects the field with Deselect (Esc), shows the whole entity, and puts the focus on the tree', async () => {
     const user = userEvent.setup();
     renderPage(`${BASE}&field=${encodeURIComponent('$.note')}`);
     await loaded();
-    await user.click(within(panel()).getByRole('button', { name: 'Whole entity' }));
+    await user.click(within(panel()).getByRole('button', { name: 'Deselect (Esc)' }));
     await waitFor(() => expect(field()).toBeNull());
+    expect(within(panel()).getByText(/values set\./)).toBeInTheDocument();
+    expect(within(panel()).getByText('deselect the field')).toBeInTheDocument();
     await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     expect(screen.getByRole('tree')).toHaveFocus();
+  });
+
+  it('deselects the field by a second click on its row, in place in the history', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(within(item('$.note')!).getByTestId('value'));
+    await waitFor(() => expect(field()).toBe('$.note'));
+    expect(within(panel()).getByText('$.note')).toBeInTheDocument();
+    await user.click(within(item('$.note')!).getByTestId('name'));
+    await waitFor(() => expect(field()).toBeNull());
+    expect(item('$.note')).toHaveAttribute('aria-selected', 'false');
+    expect(within(panel()).getByText(/values set\./)).toBeInTheDocument();
+    expect(screen.getByRole('tree')).toHaveFocus();
+    // As Escape: the entry of the field is replaced, so Back goes to where the page was before the field.
+    seen.back!();
+    await waitFor(() => expect(field()).toBeNull());
   });
 
   it('keeps the focus on the chosen element in the list of siblings', async () => {
@@ -2118,7 +2141,7 @@ describe('EntityPage workflow', () => {
     await loaded();
     await waitFor(() => expect(transitions()).not.toHaveAttribute('aria-disabled'));
     await user.click(transitions());
-    await user.click(await screen.findByRole('menuitem', { name: 'Cancel to CANCELLED' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Cancel' }));
     const dialog = await screen.findByRole('dialog', { name: 'Fire Cancel?' });
     expect(dialog).toHaveTextContent('The state goes from SENT to CANCELLED.');
     gateway.loadChanges.mockResolvedValue([change('c', 'UPDATE', T3), change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
@@ -2146,5 +2169,205 @@ describe('EntityPage workflow', () => {
       expect(gateway.loadAuditEvents).toHaveBeenCalledWith('e1', expect.objectContaining({ transactionId: 'a', eventType: 'StateMachine' })),
     );
     expect(within(dialog).getByRole('radio', { name: 'The whole entity' })).toBeInTheDocument();
+  });
+});
+
+describe('EntityPage finding entities', () => {
+  const tray = () => screen.queryByRole('region', { name: 'Find entities' });
+  const box = (id: string) => within(item(id)!).getByRole('checkbox', { name: `Use ${id} to find entities`, hidden: true });
+  const tick = (id: string) => fireEvent.click(box(id));
+
+  it('ticks a value, counts the matches, and keeps the pick when another version is shown', async () => {
+    renderPage();
+    await loaded();
+    expect(tray()).toBeNull();
+    tick('$.note');
+    expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
+    await within(tray()!).findByText('3 entities match');
+    expect(stats.countMatching).toHaveBeenCalledWith({ entityName: 'shipment', modelVersion: 1 }, expect.objectContaining({ type: 'group' }));
+    seen.push(`${BASE}&v=a`);
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
+    expect(within(tray()!).getByText('from version 2')).toBeInTheDocument();
+    expect(box('$.note')).toBeChecked();
+  });
+
+  it('ticks the selected row with Space, and from the side panel', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(within(item('$.note')!).getByTestId('value'));
+    expect(screen.getByRole('tree')).toHaveFocus();
+    await user.keyboard(' ');
+    expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add to the search' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Remove from the search' }));
+    expect(tray()).toBeNull();
+    expect(box('$.note')).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Add to the search' }));
+    expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
+    expect(box('$.note')).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Remove from the search' })).toHaveFocus();
+  });
+
+  it('keeps room for the tray when the page scrolls something into view, while the tray is there', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('');
+    tick('$.note');
+    await waitFor(() => expect(document.documentElement.style.scrollPaddingBottom).toMatch(/^[1-9]\d*px$/));
+    await user.click(within(tray()!).getByRole('button', { name: 'Clear' }));
+    expect(tray()).toBeNull();
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('');
+  });
+
+  it('closes the tray when the last pick is removed, and puts the focus on the tree', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    tick('$.note');
+    await user.click(within(tray()!).getByRole('button', { name: 'Remove $.note = "via JFK"' }));
+    expect(tray()).toBeNull();
+    expect(screen.getByRole('tree')).toHaveFocus();
+    expect(box('$.note')).not.toBeChecked();
+  });
+
+  it('shows them in Instances, with the conditions in the tab and not in the address', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    tick('$.amount');
+    await user.click(within(tray()!).getByRole('button', { name: 'and state = SENT' }));
+    await user.click(within(tray()!).getByRole('button', { name: 'Show them' }));
+    await screen.findByText('somewhere else');
+    expect(seen.location!.pathname).toBe('/instances');
+    expect(Object.fromEntries(new URLSearchParams(seen.location!.search))).toEqual({ entityName: 'shipment', modelVersion: '1' });
+    // The browser keeps history state as a structured clone: on reload and Back/Forward that is what is read.
+    const request = readFindRequest(structuredClone(seen.location!.state))!;
+    expect(request.modelRef).toEqual({ entityName: 'shipment', modelVersion: 1 });
+    expect(request.conditions.map((c) => c.text)).toEqual(['$.amount = 12345678901234567890', 'state = SENT']);
+    expect(JSON.stringify(request.conditions[0].condition)).toContain('"value":12345678901234567890');
+    expect(request.columns).toEqual(['$.amount']);
+  });
+
+  it('ticks no number where the browser cannot keep its digits, and says why', async () => {
+    browser.keeps = false;
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    expect(box('$.amount')).toBeDisabled();
+    await user.click(within(item('$.amount')!).getByTestId('value'));
+    await user.keyboard(' ');
+    expect(tray()).toBeNull();
+    const find = screen.getByRole('button', { name: 'Add to the search' });
+    expect(find).toHaveAccessibleDescription('This browser cannot keep every digit of a number, so numbers cannot be used to find entities.');
+    tick('$.note');
+    expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
+  });
+
+  it('keeps the boxes, off, and no tray while editing, and keeps the picks for after', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    tick('$.note');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).not.toHaveAttribute('aria-disabled'));
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findByRole('button', { name: 'Cancel' });
+    expect(tray()).toBeNull();
+    expect(box('$.note')).toBeDisabled();
+    expect(box('$.note')).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
+  });
+
+  it('Back from Instances brings the picks back, from another version too, and so does a reload', async () => {
+    const user = userEvent.setup();
+    const view = renderPage();
+    await loaded();
+    tick('$.amount');
+    seen.push(`${BASE}&v=a`);
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    tick('$.note');
+    await user.click(within(tray()!).getByRole('button', { name: 'and state = NEW' }));
+    await user.click(within(tray()!).getByRole('button', { name: 'Show them' }));
+    await screen.findByText('somewhere else');
+
+    const picksBack = async () => {
+      await waitFor(() => expect(tray()).not.toBeNull());
+      expect(within(tray()!).getByText('$.amount = 12345678901234567890')).toBeInTheDocument();
+      expect(within(tray()!).getByText('from version 2')).toBeInTheDocument();
+      expect(within(tray()!).getByText('$.note = "old"')).toBeInTheDocument();
+      expect(within(tray()!).getByText('state = NEW')).toBeInTheDocument();
+      expect(box('$.note')).toBeChecked();
+    };
+    seen.back();
+    expect(href()).toBe(`${BASE}&v=a`);
+    await picksBack();
+
+    // A reload reads the entry as the browser kept it: a structured clone.
+    const kept = structuredClone(seen.location!.state);
+    const { pathname, search: address } = seen.location!;
+    view.unmount();
+    renderPage({ pathname, search: address, state: kept });
+    await picksBack();
+    // The number is sent as it was ticked, every digit.
+    await user.click(within(tray()!).getByRole('button', { name: 'Show them' }));
+    await screen.findByText('somewhere else');
+    const request = readFindRequest(structuredClone(seen.location!.state))!;
+    expect(JSON.stringify(request.conditions[0].condition)).toContain('"value":12345678901234567890');
+  });
+
+  it('picks in the entry that cannot be read are none', async () => {
+    renderPage({ pathname: '/instances/e1', search: '', state: { picks: '{"ticked":[{"pick":{"path":"amount"}}]}' } });
+    await loaded();
+    expect(tray()).toBeNull();
+  });
+
+  describe('Back to Instances', () => {
+    const FROM = { find: '{"modelRef":{"entityName":"shipment","modelVersion":1},"conditions":[],"columns":[]}', page: 3, job: 'j9' };
+    const backTo = () => screen.getByRole('link', { name: 'Back to Instances' });
+
+    it('takes the search it came from along, also once the view has changed', async () => {
+      const user = userEvent.setup();
+      renderPage({ pathname: '/instances/e1', search: '', state: { from: FROM } });
+      await loaded();
+      // A field selected by a click is pushed, by a key replaced: the entries keep where the page came from.
+      await user.click(within(item('$.note')!).getByTestId('value'));
+      expect(field()).toBe('$.note');
+      expect(seen.location!.state).toEqual({ from: FROM });
+      await user.keyboard('{ArrowDown}');
+      expect(field()).not.toBe('$.note');
+      expect(seen.location!.state).toEqual({ from: FROM });
+      await user.click(backTo());
+      await screen.findByText('somewhere else');
+      expect(seen.location!.pathname).toBe('/instances');
+      expect(Object.fromEntries(new URLSearchParams(seen.location!.search))).toEqual({ entityName: 'shipment', modelVersion: '1' });
+      expect(seen.location!.state).toEqual(FROM);
+    });
+
+    it('is the plain list for a page opened directly', async () => {
+      const user = userEvent.setup();
+      renderPage('/instances/e1');
+      await loaded();
+      await user.click(backTo());
+      await screen.findByText('somewhere else');
+      expect(seen.location!.state).toBeNull();
+    });
+
+    it('still takes it along after Show them and Back', async () => {
+      const user = userEvent.setup();
+      renderPage({ pathname: '/instances/e1', search: '', state: { from: FROM } });
+      await loaded();
+      tick('$.note');
+      await user.click(within(tray()!).getByRole('button', { name: 'Show them' }));
+      await screen.findByText('somewhere else');
+      seen.back();
+      await waitFor(() => expect(tray()).not.toBeNull());
+      expect(seen.location!.state).toMatchObject({ from: FROM });
+      await user.click(backTo());
+      await screen.findByText('somewhere else');
+      expect(seen.location!.state).toEqual(FROM);
+    });
   });
 });

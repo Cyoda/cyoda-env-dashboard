@@ -11,13 +11,14 @@ export interface OffButtonProps {
   /** A toggle: pressed or not. */
   on?: boolean;
   primary?: boolean;
+  size?: 'small';
   onClick(): void;
   /** Pressed while it is off: explains by leading to the problem. */
   onRefuse?(): void;
 }
 
 /** A button that may be off, with the reason as its description and tooltip; also a toggle. */
-export function OffButton({ label, off = false, reason, on, primary = false, onClick, onRefuse }: OffButtonProps) {
+export function OffButton({ label, off = false, reason, on, primary = false, size, onClick, onRefuse }: OffButtonProps) {
   const reasonId = useId();
   const pressed = usePressed();
   return (
@@ -27,6 +28,7 @@ export function OffButton({ label, off = false, reason, on, primary = false, onC
         <span>
           <Button
             type={primary && !off ? 'primary' : 'default'}
+            size={size}
             aria-pressed={on}
             aria-disabled={off || undefined}
             aria-describedby={reason ? reasonId : undefined}

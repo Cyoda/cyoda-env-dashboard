@@ -2,6 +2,8 @@ import { useId, useMemo, useState, type CSSProperties } from 'react';
 import { Button, theme, Typography } from 'antd';
 import { useDarkTheme, useValueColours } from '../../../components/themeMode';
 import { editsOf, misfitShape, onlyNull, type TreeEditor } from '../edit/useDraft';
+import { pickable } from '../lib/conditions';
+import { OffButton } from '../OffButton';
 import { formatJson, kindOf, showValue, type Json } from '../lib/json';
 import { typesLabel, uniqueKeysOf, type Model } from '../lib/model';
 import { formatPath, getAt, type Path } from '../lib/path';
@@ -35,6 +37,12 @@ export interface SidePanelProps {
   onEdited?(row: Row): void;
   /** Said under the actions, e.g. why there are none while the JSON editor is shown. */
   note?: string;
+  /** Whether the selected field is ticked to find entities. */
+  picked?: boolean;
+  /** Adds the field to the search or takes it out; without it, finding entities is not offered. */
+  onPick?(row: Row): void;
+  /** Why the field cannot be ticked: Add to the search is then off, with the reason. */
+  pickOff?: string;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -82,7 +90,8 @@ function Shortcuts() {
     ['[ ]', 'previous and next version'],
     ['↑ ↓', 'move between rows'],
     ['→ ←', 'open and close a row'],
-    ['Esc', 'back to the whole entity'],
+    ['Space', 'tick a field to find entities'],
+    ['Esc', 'deselect the field'],
   ];
   return (
     <>
@@ -153,6 +162,7 @@ function Siblings({ row, at, data, onSelect }: { row: Row; at: number; data: Jso
 export function SidePanel(props: SidePanelProps) {
   const { row, data, model, versions, history, otherVersion, onSelect, onOpenVersion, onCopy, onOpenAlone, shown, onShown, editor, onEdited, note } =
     props;
+  const { picked, onPick, pickOff } = props;
   const { token } = theme.useToken();
   const values = useValueColours();
   const dark = useDarkTheme();
@@ -277,6 +287,16 @@ export function SidePanel(props: SidePanelProps) {
               Open alone
             </Button>
           )}
+          {onPick && pickable(row) && (
+            // One button whose name says what it does: no pressed state besides. A tick can always be taken back.
+            <OffButton
+              size="small"
+              label={picked ? 'Remove from the search' : 'Add to the search'}
+              off={!picked && pickOff !== undefined}
+              reason={picked ? undefined : pickOff}
+              onClick={() => onPick(row)}
+            />
+          )}
           {edits?.setNull && (
             <Button size="small" onClick={edit(editor!.setNull)}>
               Set to null
@@ -292,8 +312,8 @@ export function SidePanel(props: SidePanelProps) {
               Undo
             </Button>
           )}
-          <Button size="small" onClick={() => onSelect(undefined)}>
-            Whole entity
+          <Button size="small" aria-keyshortcuts="Escape" onClick={() => onSelect(undefined)}>
+            Deselect (Esc)
           </Button>
         </div>
         {note && <p className="entity-side__sub">{note}</p>}

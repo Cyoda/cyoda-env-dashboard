@@ -203,20 +203,8 @@ export function Transitions({ entityId, modelRef, latest, off, onFired }: Transi
   } else if (offers.length === 0) {
     items = [{ key: 'none', label: `No manual transition leads out of ${state ?? 'this state'}.`, disabled: true }];
   } else {
-    items = offers.map((offer) => ({
-      key: `offer:${offer.name}`,
-      label: (
-        <span>
-          {offer.name}
-          {offer.to !== undefined && (
-            <>
-              {' '}
-              <span className="entity-review__sub">{`to ${offer.to}`}</span>
-            </>
-          )}
-        </span>
-      ),
-    }));
+    // The name alone: the question that follows names both states.
+    items = offers.map((offer) => ({ key: `offer:${offer.name}`, label: offer.name }));
   }
 
   const onMenu: MenuProps['onClick'] = ({ key }) => {

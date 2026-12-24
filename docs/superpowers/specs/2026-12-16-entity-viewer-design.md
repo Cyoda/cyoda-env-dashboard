@@ -1,6 +1,6 @@
 # Entity Viewer
 
-**Status:** Approved by Paul on 2026-12-17. Plan: `../plans/2026-12-17-entity-viewer.md`
+**Status:** Built on 2026-12-23. Approved by Paul on 2026-12-17. Plan: `../plans/2026-12-17-entity-viewer.md`
 **Date:** 2026-12-16
 **Target:** cyoda-go 0.9.0 and later, checked against 0.9.1
 

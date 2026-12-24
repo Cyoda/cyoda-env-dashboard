@@ -1,6 +1,11 @@
 // Refine.dev Enterprise Theme - App Layout
 // Standard padding: 24px for all pages
 .saas-app-layout {
+  // The fixed header covers this much of the window.
+  --app-header-height: 64px;
+  // The height a page has inside the white container when the container fills the window:
+  // the window less the header, the padding around the container and in it, and its border.
+  --app-page-height: calc(100dvh - 56px - 2 * (24px + 48px + 1px));
   min-height: 100vh;
   background: var(--refine-bg-primary);
 
@@ -37,10 +42,30 @@
       transition: box-shadow var(--refine-transition-base), border-color var(--refine-transition-base);
     }
   }
+
+  // A page that fills the window marks its root with .app-page-fill. The content is then no scroll box of
+  // its own, so that the page's sticky parts stick to the window. Such a page never scrolls sideways.
+  .saas-app-content:has(.app-page-fill) {
+    overflow: visible;
+  }
+}
+
+// A page that fills the window (the entity page, Instances) has less padding above and below in the white
+// container, so that its data gets the room. Narrower windows have 24 px or less already.
+@media (min-width: 1280px) {
+  .saas-app-layout .saas-app-content .content-wrapper:has(.app-page-fill) {
+    padding-top: 24px;
+    padding-bottom: 24px;
+    --app-page-height: calc(100dvh - 56px - 2 * (24px + 24px + 1px));
+  }
 }
 
 // Narrower windows: less padding, so that wide pages keep room for their content.
 @media (max-width: 1279px) {
+  .saas-app-layout {
+    --app-page-height: calc(100dvh - 56px - 2 * (16px + 24px + 1px));
+  }
+
   .saas-app-layout .saas-app-content {
     padding: 16px;
 
@@ -52,6 +77,10 @@
 
 // Narrow screens: the menu is out of the way; the page keeps almost the whole width.
 @media (max-width: 767.98px) {
+  .saas-app-layout {
+    --app-page-height: calc(100dvh - 56px - 2 * (8px + 12px + 1px));
+  }
+
   .saas-app-layout .saas-app-content {
     padding: 8px;
 

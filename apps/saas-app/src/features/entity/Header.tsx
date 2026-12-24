@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
 import { Button, Tag, Typography } from 'antd';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { keptEntryState } from './lib/entryState';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
 import { Transitions, type TransitionsProps } from './edit/Transitions';
 import { OffButton } from './OffButton';
@@ -69,11 +70,13 @@ export function EditActions({ editing, editingWhat, editOff, problems, changes, 
 /** The workflow page of the entity: a link, which goes there within the app on a plain click. */
 function WorkflowLink({ entityId, off }: { entityId: string; off?: string }) {
   const navigate = useNavigate();
+  // The entry's own state, which Back to the entity gives back, so that Back to Instances still finds its way.
+  const kept = keptEntryState(useLocation().state);
   const to = `/instances/${encodeURIComponent(entityId)}/workflow`;
   const onClick = (event: MouseEvent<HTMLElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    navigate(to);
+    navigate(to, kept === undefined ? undefined : { state: kept });
   };
   if (off !== undefined) return <OffButton label="Workflow" off reason={off} onClick={() => undefined} />;
   return (

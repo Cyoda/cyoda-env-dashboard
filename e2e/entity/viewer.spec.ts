@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import AxeBuilder from '@axe-core/playwright';
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures/testModel';
-import { entityUrl, openEntity, panel, row, search, storeEntity, tree, useTheme, versions } from './entity';
+import { axeFindings, entityUrl, openEntity, panel, row, search, storeEntity, tabTo, tree, useTheme, versions } from './entity';
 
 /**
  * The viewer for reading, against a real cyoda-go: each point of section 2
@@ -19,15 +18,6 @@ const withNote = (note: string) => DATA.replace('"via JFK"', JSON.stringify(note
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const value = (page: Page, id: string) => row(page, id).getByTestId('value');
-
-/** Presses Tab (or Shift+Tab) until the target has the focus. */
-async function tabTo(page: Page, target: Locator, backwards = false): Promise<void> {
-  for (let i = 0; i < 60; i++) {
-    if (await target.evaluate((el) => el === document.activeElement)) return;
-    await page.keyboard.press(backwards ? 'Shift+Tab' : 'Tab');
-  }
-  throw new Error(`Tab never reached ${target}`);
-}
 
 test('shows the data, its structure and every digit, also deep down', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
@@ -331,12 +321,6 @@ test('works by keyboard alone', async ({ page, cyoda, model }) => {
   await expect(page.getByRole('textbox', { name: 'JSON of the entity' })).toBeVisible();
 });
 
-/** What axe finds on the whole page, by rule and element. */
-async function axeFindings(page: Page): Promise<{ rule: string; targets: string[] }[]> {
-  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
-  return result.violations.map((v) => ({ rule: v.id, targets: v.nodes.map((n) => n.target.join(' ')) }));
-}
-
 for (const mode of ['light', 'dark'] as const) {
   test(`axe finds nothing in the ${mode} theme: tree, compare, list and JSON`, async ({ page, cyoda, model }) => {
     const id = await storeEntity(cyoda, model, DATA, [DATA, OTHER_SAMPLE]);
@@ -366,6 +350,39 @@ for (const mode of ['light', 'dark'] as const) {
     expect(await axeFindings(page), 'JSON').toEqual([]);
   });
 }
+
+test('a second click on the selected row deselects it, and so does Deselect (Esc)', async ({ page, cyoda, model }) => {
+  const id = await storeEntity(cyoda, model, DATA);
+  await openEntity(page, id);
+  await value(page, '$.note').click();
+  await expect(row(page, '$.note')).toHaveAttribute('aria-selected', 'true');
+  await expect(panel(page).getByRole('heading', { name: 'Field', exact: true })).toBeVisible();
+  await row(page, '$.note').getByTestId('name').click();
+  await expect(row(page, '$.note')).toHaveAttribute('aria-selected', 'false');
+  await expect(panel(page).getByRole('heading', { name: 'Whole entity' })).toBeVisible();
+  await expect(panel(page)).toContainText('deselect the field');
+  expect(new URL(page.url()).searchParams.get('field')).toBeNull();
+
+  await value(page, '$.code').click();
+  await expect(panel(page).getByRole('heading', { name: 'Field', exact: true })).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Deselect (Esc)' }).click();
+  await expect(panel(page).getByRole('heading', { name: 'Whole entity' })).toBeVisible();
+  await expect(row(page, '$.code')).toHaveAttribute('aria-selected', 'false');
+  await expect(tree(page)).toBeFocused();
+
+  // Opening and closing a selected object keeps it selected, and so does a double-click.
+  // Its types, not its value: the row's actions cover the middle of the value on hover.
+  await row(page, '$.customer').getByTestId('types').click();
+  await expect(row(page, '$.customer')).toHaveAttribute('aria-selected', 'true');
+  await row(page, '$.customer').getByTestId('name').click();
+  await expect(row(page, '$.customer')).toHaveAttribute('aria-expanded', 'true');
+  await expect(row(page, '$.customer')).toHaveAttribute('aria-selected', 'true');
+  await row(page, '$.customer').getByTestId('name').click();
+  await expect(row(page, '$.customer')).toHaveAttribute('aria-expanded', 'false');
+  await expect(row(page, '$.customer')).toHaveAttribute('aria-selected', 'true');
+  await row(page, '$.note').getByTestId('types').dblclick();
+  await expect(row(page, '$.note')).toHaveAttribute('aria-selected', 'true');
+});
 
 /** Nothing scrolls sideways: neither the app's content area, which scrolls, nor the viewer itself. */
 async function expectNoSideways(page: Page): Promise<void> {

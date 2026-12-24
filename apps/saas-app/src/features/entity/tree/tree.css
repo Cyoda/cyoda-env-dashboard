@@ -368,3 +368,18 @@
   background: var(--entity-tree-mark);
   box-shadow: 0 0 0 1px var(--entity-tree-mark-line);
 }
+
+/* With values to tick: a box at the start of each row that can be. */
+.entity-tree--picking .entity-tree__head,
+.entity-tree--picking .entity-tree__row {
+  padding-left: 36px;
+}
+
+.entity-tree__pick {
+  position: absolute;
+  top: 0;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  height: 30px;
+}

@@ -10,7 +10,9 @@ allowRouterRequests();
 type Result = ReturnType<typeof useViewState>;
 
 /** The hook in a data router, as in the app. `fields` has the field of every render. */
-function setup(url: string | string[]) {
+type Entry = string | { pathname: string; search: string; state: unknown };
+
+function setup(url: Entry | Entry[]) {
   const entries = Array.isArray(url) ? url : [url];
   const hook: { result: { current: Result } } = { result: { current: undefined as unknown as Result } };
   const seen = { fields: [] as (string | undefined)[] };
@@ -171,3 +173,32 @@ describe('useViewState', () => {
   });
 });
 
+describe('useViewState and the state of the history entry', () => {
+  const FROM = { find: '{"modelRef":{}}', page: 2, job: 'j1' };
+  const at = (state: unknown): Entry => ({ pathname: '/instances/e1', search: '?entityName=order', state });
+
+  it('keeps the whole state when it replaces the entry, and only where it came from when it pushes one', () => {
+    const { hook, router } = setup(at({ from: FROM, picks: 'p', other: 1 }));
+    act(() => hook.result.current[1]({ field: '$.a' }, 'replace'));
+    expect(router.state.location.state).toEqual({ from: FROM, picks: 'p', other: 1 });
+    act(() => hook.result.current[1]({ field: '$.b' }));
+    expect(router.state.location.search).toBe('?entityName=order&field=%24.b');
+    expect(router.state.location.state).toEqual({ from: FROM });
+  });
+
+  it('pushes no state for an entry that came from nowhere', () => {
+    const { hook, router } = setup(at({ picks: 'p' }));
+    act(() => hook.result.current[1]({ field: '$.b' }));
+    expect(router.state.location.state).toBeNull();
+  });
+
+  it('adds to the state of the entry, in its place, and keeps the address', async () => {
+    const { hook, router, back } = setup(['/start', at({ from: FROM })]);
+    act(() => hook.result.current[1]({ field: '$.a' }, 'replace'));
+    act(() => hook.result.current[2]({ picks: 'p' }));
+    expect(router.state.location.search).toBe('?entityName=order&field=%24.a');
+    expect(router.state.location.state).toEqual({ from: FROM, picks: 'p' });
+    await act(async () => back());
+    expect(router.state.location.pathname).toBe('/start');
+  });
+});

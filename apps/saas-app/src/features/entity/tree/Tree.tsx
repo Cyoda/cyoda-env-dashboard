@@ -4,6 +4,7 @@ import { theme } from 'antd';
 import { useDarkTheme, useValueColours } from '../../../components/themeMode';
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import { editsOf, type TreeEditor } from '../edit/useDraft';
+import { canPick, pickable, pickKey, pickOff as rowPickOff } from '../lib/conditions';
 import { ancestorIds, type Row } from '../lib/rows';
 import { isEachElement, nameWidth, ROW_HEIGHT } from './layout';
 import { RowView } from './Row';
@@ -19,6 +20,8 @@ export interface TreeProps {
   otherVersion?: string;
   /** `pointer` when a row was chosen by click, `keyboard` when the active row moved by key. */
   onSelect(id: string, how: 'pointer' | 'keyboard'): void;
+  /** A second click on the selected row: no field is selected then. Without it the click selects it again. */
+  onDeselect?(): void;
   onToggle(id: string): void;
   onCopy(row: Row, what: 'value' | 'path'): void;
   onOpenAlone(row: Row): void;
@@ -28,7 +31,15 @@ export interface TreeProps {
   editor?: TreeEditor;
   /** Selects the row and puts the focus in its input, or on the tree when it has none. A new object asks again. */
   focusRequest?: { id: string };
+  /** The fields ticked to find entities, by `pickKey`. */
+  picks?: ReadonlySet<string>;
+  /** Ticks or unticks a row that `canPick`, by click or Space. Without it nothing can be ticked. */
+  onPick?(row: Row): void;
+  /** Why ticking is off for every row, as while editing: the boxes show, off, and keep their column. */
+  pickOff?: string;
 }
+
+const NO_PICKS: ReadonlySet<string> = new Set();
 
 const NARROWEST = 120;
 const WIDEST = 1200;
@@ -42,7 +53,8 @@ const STEP = 24;
  * While editing, the inputs in the rows are Tab stops too, in the order of the rows.
  */
 export function Tree(props: TreeProps) {
-  const { rows, typed, selected, otherVersion, onSelect, onToggle, onCopy, onOpenAlone, query, editor, focusRequest } = props;
+  const { rows, typed, selected, otherVersion, onSelect, onDeselect, onToggle, onCopy, onOpenAlone, query, editor, focusRequest, onPick, pickOff } = props;
+  const picks = props.picks ?? NO_PICKS;
   const scrollRef = useRef<HTMLDivElement>(null);
   const domPrefix = useId();
   const domId = (index: number) => `${domPrefix}-row-${index}`;
@@ -211,6 +223,10 @@ export function Tree(props: TreeProps) {
       case 'Enter':
         if (container) onToggle(row.id);
         break;
+      // Ticks the row when it can be; never scrolls the page.
+      case ' ':
+        if (row && onPick && canPick(row)) onPick(row);
+        break;
       default:
         return;
     }
@@ -237,7 +253,7 @@ export function Tree(props: TreeProps) {
 
   return (
     <div
-      className={`entity-tree${typed ? ' entity-tree--typed' : ''}`}
+      className={`entity-tree${typed ? ' entity-tree--typed' : ''}${onPick || pickOff !== undefined ? ' entity-tree--picking' : ''}`}
       style={{ ...style, '--entity-tree-name': `${width}px` } as CSSProperties}
     >
       <div className="entity-tree__head">
@@ -296,6 +312,9 @@ export function Tree(props: TreeProps) {
           <div role="none" className="entity-tree__rows" style={{ height: virtualizer.getTotalSize() }}>
             {virtualizer.getVirtualItems().map((item) => {
               const row = rows[item.index];
+              // A box for every row that could be ticked; off, with the reason, where it cannot be now.
+              const box = (onPick !== undefined || pickOff !== undefined) && pickable(row);
+              const off = box ? (pickOff ?? rowPickOff(row)) : undefined;
               return (
                 <RowView
                   key={row.id}
@@ -308,10 +327,14 @@ export function Tree(props: TreeProps) {
                   otherVersion={label}
                   query={query}
                   onSelect={onSelect}
+                  onDeselect={onDeselect}
                   onToggle={onToggle}
                   onCopy={onCopy}
                   onOpenAlone={onOpenAlone}
                   editor={editor}
+                  picked={box ? picks.has(pickKey(row.path)) : undefined}
+                  pickOff={off}
+                  onPick={box && off === undefined ? onPick : undefined}
                 />
               );
             })}
