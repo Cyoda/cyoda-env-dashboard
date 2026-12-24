@@ -5,7 +5,7 @@
  *
  * Spec: docs/superpowers/specs/2026-12-16-entity-viewer-design.md §7
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { axios } from '..';
 import { problemOf } from '../cyodaProblem';
@@ -127,7 +127,6 @@ export async function cancelSearch(jobId: string): Promise<void> {
 const FIRST_POLL = 300;
 const GROWTH = 1.5;
 const MAX_POLL = 3000;
-const PAGE_SIZE = 20;
 
 export interface SearchJob {
   state: 'idle' | 'running' | 'done' | 'failed' | 'expired';
@@ -137,10 +136,13 @@ export interface SearchJob {
   seconds: number;
   /** The matches, once done. */
   total?: number;
-  /** A page of the result, from 0; it loads once the search is done. Call it on every render, like a hook. */
-  page(n: number, size?: number): UseQueryResult<SearchPage>;
   /** Runs the same search anew. */
   again(): void;
+  /** For useSearchPage: the job of this run, once cyoda-go named it, and its model. */
+  jobId?: string;
+  ref?: ModelRef;
+  /** For useSearchPage: cyoda-go no longer has the result of this job. */
+  expire(jobId: string): void;
 }
 
 interface Run {
@@ -154,12 +156,18 @@ interface Run {
   total?: number;
 }
 
-const noop = () => {};
+/**
+ * Stops a search nobody watches any longer. A failure is ignored: the page has left it or shows something
+ * else, so there is nobody to tell, and cyoda-go drops the job when it expires.
+ */
+function cancelUnwatched(jobId: string): void {
+  cancelSearch(jobId).catch(() => {});
+}
 
 /**
  * Runs a search in the background while the page shows it. A new model or condition (compared by its JSON
  * text, every digit) starts a new search and cancels the one that runs; so does leaving the page. A search
- * that is done, failed or expired is not cancelled.
+ * that is done, failed or expired is not cancelled. Each run starts clean: nothing of an earlier one shows.
  */
 export function useSearchJob(ref?: ModelRef, condition?: unknown): SearchJob {
   const key = ref && condition !== undefined ? JSON.stringify([ref.entityName, ref.modelVersion, condition]) : undefined;
@@ -175,6 +183,7 @@ export function useSearchJob(ref?: ModelRef, condition?: unknown): SearchJob {
     const [entityName, modelVersion, searched] = parseExact(key) as [string, number, unknown];
     const started = Date.now();
     const secondsNow = () => Math.floor((Date.now() - started) / 1000);
+    const mine = (r: Run | undefined): r is Run => r?.key === key && r.run === run;
     let left = false;
     let jobId: string | undefined;
     let running = true; // as far as cyoda-go told: only then is it cancelled
@@ -184,10 +193,7 @@ export function useSearchJob(ref?: ModelRef, condition?: unknown): SearchJob {
 
     const update = (patch: Partial<Run>) => {
       if (left) return;
-      setCurrent((before) => ({
-        ...(before?.key === key && before.run === run ? before : { key, run, state: 'running' as const, seconds: 0 }),
-        ...patch,
-      }));
+      setCurrent((before) => ({ ...(mine(before) ? before : { key, run, state: 'running' as const, seconds: 0 }), ...patch }));
     };
     const clock = setInterval(() => update({ seconds: secondsNow() }), 1000);
     const end = (patch: Partial<Run>) => {
@@ -212,11 +218,11 @@ export function useSearchJob(ref?: ModelRef, condition?: unknown): SearchJob {
           return;
         }
         // The search is not watched any longer: it is stopped, and can be run again.
-        cancelSearch(jobId!).catch(noop);
+        cancelUnwatched(jobId!);
         end({ state: 'failed', detail: problemOf(error).detail ?? 'The status of the search could not be read.' });
         return;
       }
-      if (left) return;
+      if (left) return; // the answer of a search the page has left
       failedCalls = 0;
       switch (status.state) {
         case 'running':
@@ -236,10 +242,11 @@ export function useSearchJob(ref?: ModelRef, condition?: unknown): SearchJob {
       }
     }
 
+    // React's StrictMode runs this twice in development: the first search is cancelled once its id is known.
     startSearch({ entityName, modelVersion }, searched).then(
       (id) => {
         if (left) {
-          cancelSearch(id).catch(noop);
+          cancelUnwatched(id);
           return;
         }
         jobId = id;
@@ -255,36 +262,42 @@ export function useSearchJob(ref?: ModelRef, condition?: unknown): SearchJob {
       left = true;
       clearTimeout(timer);
       clearInterval(clock);
-      if (running && jobId !== undefined) cancelSearch(jobId).catch(noop);
+      if (running && jobId !== undefined) cancelUnwatched(jobId);
+      // The same search may come back later: it starts clean then.
+      setCurrent((before) => (mine(before) ? undefined : before));
     };
   }, [key, run]);
 
-  const jobId = shown?.jobId;
-  const done = shown?.state === 'done';
-
-  function usePage(n: number, size = PAGE_SIZE): UseQueryResult<SearchPage> {
-    const query = useQuery({
-      queryKey: ['searchJob', jobId, n, size],
-      queryFn: () => searchPage(jobId!, n, size, ref!),
-      enabled: done && jobId !== undefined && ref !== undefined,
-      // A result does not change: it is read as at the time of the search.
-      staleTime: Infinity,
-      retry: (failures, error) => failures < 1 && !isExpired(error),
-    });
-    const expired = isExpired(query.error);
-    useEffect(() => {
-      if (!expired || jobId === undefined) return;
-      setCurrent((before) => (before?.jobId === jobId && before.state === 'done' ? { ...before, state: 'expired' } : before));
-    }, [expired]);
-    return query;
-  }
+  const expire = useCallback((jobId: string) => {
+    setCurrent((before) => (before?.jobId === jobId && before.state === 'done' ? { ...before, state: 'expired' } : before));
+  }, []);
 
   return {
     state: shown?.state ?? 'idle',
     detail: shown?.detail,
     seconds: shown?.seconds ?? 0,
     total: shown?.total,
-    page: usePage,
     again: () => setRun((r) => r + 1),
+    jobId: shown?.jobId,
+    ref: shown && ref,
+    expire,
   };
+}
+
+/** A page of the result of a search, from 0. It loads once the search is done; an expired result expires the search. */
+export function useSearchPage(job: SearchJob, n: number, size: number): UseQueryResult<SearchPage> {
+  const { jobId, ref, expire } = job;
+  const query = useQuery({
+    queryKey: ['searchJob', jobId, n, size],
+    queryFn: () => searchPage(jobId!, n, size, ref!),
+    enabled: job.state === 'done' && jobId !== undefined && ref !== undefined,
+    // A result does not change: it is read as at the time of the search.
+    staleTime: Infinity,
+    retry: (failures, error) => failures < 1 && !isExpired(error),
+  });
+  const expired = isExpired(query.error);
+  useEffect(() => {
+    if (expired && jobId !== undefined) expire(jobId);
+  }, [expired, jobId, expire]);
+  return query;
 }

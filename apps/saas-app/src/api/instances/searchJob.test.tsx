@@ -6,7 +6,7 @@ import { AxiosError, AxiosHeaders, type AxiosAdapter } from 'axios';
 import { axios } from '..';
 import { ExactNumber } from '../exactJson';
 import type { ModelRef } from '../workflows/workflowDocTypes';
-import { cancelSearch, searchPage, searchStatus, startSearch, useSearchJob } from './searchJob';
+import { cancelSearch, searchPage, searchStatus, startSearch, useSearchJob, useSearchPage } from './searchJob';
 
 // With the real axios instance and a fake cyoda-go behind it, so that what goes over the wire is tested:
 // the condition as text, digit for digit, and the answers as cyoda-go writes them.
@@ -163,7 +163,7 @@ describe('useSearchJob', () => {
       ({ ref: r, condition: c }: { ref?: ModelRef; condition?: unknown }) => {
         const job = useSearchJob(r, c);
         // React Query renders anew only for what was read in a render.
-        const { data } = job.page(0);
+        const { data } = useSearchPage(job, 0, 20);
         return { job, data };
       },
       { initialProps: props, wrapper },
@@ -282,6 +282,57 @@ describe('useSearchJob', () => {
     expect(posts()).toHaveLength(2);
     expect(result.current.job.state).toBe('running');
     expect(result.current.job.total).toBeUndefined();
+  });
+
+  it('a search that comes back after it went away starts clean, and reads its pages only once done', async () => {
+    serve({ statuses: [done(2), RUNNING, done(3)] });
+    const { result, rerender } = mount();
+    await wait(400);
+    expect(result.current.job).toMatchObject({ state: 'done', total: 2 });
+    rerender({ ref, condition: undefined });
+    expect(result.current.job.state).toBe('idle');
+    rerender({ ref, condition });
+    expect(result.current.job).toMatchObject({ state: 'running', total: undefined, jobId: undefined });
+    expect(result.current.data).toBeUndefined();
+    await wait(400);
+    expect(result.current.job).toMatchObject({ state: 'running', jobId: B });
+    expect(calls.filter((c) => c.url === `/search/async/${B}`)).toEqual([]);
+    await wait(500);
+    expect(result.current.job).toMatchObject({ state: 'done', total: 3 });
+    await wait(10);
+    expect(calls.filter((c) => c.url === `/search/async/${B}`)).toHaveLength(1);
+    expect(result.current.data?.total).toBe(2); // the fake answers the same page
+  });
+
+  it('a failed search that comes back after it went away does not show the old failure', async () => {
+    serve({ submit: [problem(503, 'SEARCH_QUEUE_FULL', 'search queue is full')] });
+    const { result, rerender } = mount();
+    await wait(0);
+    expect(result.current.job).toMatchObject({ state: 'failed', detail: 'search queue is full' });
+    rerender({ ref, condition: undefined });
+    rerender({ ref, condition });
+    expect(result.current.job).toMatchObject({ state: 'running', detail: undefined });
+    await wait(400);
+    expect(result.current.job).toMatchObject({ state: 'running', detail: undefined, jobId: A });
+  });
+
+  it('drops a status answer of the old search that comes after a new one started', async () => {
+    let answer!: (r: Reply) => void;
+    reply = ({ method, url }) => {
+      if (method === 'POST') return json(200, posts().length === 1 ? A : B);
+      if (method === 'PUT') return json(200, {});
+      if (url === `/search/async/${A}/status`) return new Promise<Reply>((resolve) => { answer = resolve; });
+      return RUNNING;
+    };
+    const { result, rerender } = mount();
+    await wait(300);
+    expect(statusCalls().map((c) => c.url)).toEqual([`/search/async/${A}/status`]);
+    rerender({ ref, condition: big('7') });
+    await wait(0);
+    await act(async () => answer(done(5)));
+    await wait(0);
+    expect(result.current.job).toMatchObject({ state: 'running', total: undefined, jobId: B });
+    expect(cancels()).toEqual([`/search/async/${A}/cancel`]);
   });
 
   it('tries a status call that failed once again', async () => {
