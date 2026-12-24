@@ -1,11 +1,13 @@
 /**
- * AdvancedSearchDrawer — JSON textarea whose search Instances runs in the background. Numbers keep every digit.
+ * AdvancedSearchDrawer — JSON textarea whose search Instances runs in the background. Numbers keep every digit;
+ * a browser that would round one refuses the search, as the entity page refuses to tick a number there.
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.7
  */
 import React, { useMemo, useState } from 'react';
 import { Alert, Button, Drawer, Input, Space, Typography } from 'antd';
-import { parseExact } from '../../api/exactJson';
+import { changesNumbers, keepsNumbers, parseExact } from '../../api/exactJson';
+import { NUMBERS_OFF } from '../../api/instances/findRequest';
 import type { QueryCondition } from '../../api/workflows/workflowDocTypes';
 
 const { Text } = Typography;
@@ -36,12 +38,13 @@ export const AdvancedSearchDrawer: React.FC<AdvancedSearchDrawerProps> = ({ open
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
       return { ok: false as const, error: 'A search is a JSON object.' };
     }
+    if (!keepsNumbers() && changesNumbers(text)) return { ok: false as const, error: NUMBERS_OFF };
     return { ok: true as const, value: value as QueryCondition };
   }, [text]);
 
   return (
     <Drawer
-      title="Advanced Search"
+      title="Advanced search"
       open={open}
       onClose={onClose}
       width={720}

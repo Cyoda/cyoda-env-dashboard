@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AxiosError, AxiosHeaders } from 'axios';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
@@ -298,8 +298,8 @@ describe('Instances — the results of a search with conditions', () => {
     const { search } = plainList();
     renderAt(`/instances${ADDRESS}`);
     expect(await screen.findByText('p1')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Advanced' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Advanced Search' });
+    await user.click(screen.getByRole('button', { name: 'Advanced search' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Advanced search' });
     await user.clear(within(drawer).getByRole('textbox'));
     await user.click(within(drawer).getByRole('textbox'));
     await user.paste(`{"type":"simple","jsonPath":"$.amount","operatorType":"GREATER_THAN","value":${BIG}}`);
@@ -327,8 +327,8 @@ describe('Instances — the results of a search with conditions', () => {
     const user = userEvent.setup();
     plainList();
     renderAt(withFind({ ...REQUEST, conditions: [REQUEST.conditions[2], { text: 'Advanced search', condition: sea }] }));
-    await user.click(screen.getByRole('button', { name: 'Advanced' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Advanced Search' });
+    await user.click(screen.getByRole('button', { name: 'Advanced search' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Advanced search' });
     await user.clear(within(drawer).getByRole('textbox'));
     await user.click(within(drawer).getByRole('textbox'));
     await user.paste(JSON.stringify(amount));
@@ -427,7 +427,7 @@ describe('Instances — the results of a search with conditions', () => {
   it('the chip of a typed search shows what it searches, digit for digit', () => {
     plainList();
     renderAt(withFind({ ...REQUEST, conditions: [{ text: 'Advanced search', condition: amount }] }));
-    expect(screen.getByText('Advanced search')).toHaveAttribute('title', JSON.stringify(amount));
+    expect(within(screen.getByRole('list', { name: 'Conditions' })).getByText('Advanced search')).toHaveAttribute('title', JSON.stringify(amount));
     expect(JSON.stringify(amount)).toContain(`"value":${BIG}`);
   });
 
@@ -628,5 +628,59 @@ describe('Instances — the focus stays', () => {
     renderAt(withFind(REQUEST));
     await user.click(screen.getByRole('button', { name: 'Search again' }));
     expect(document.activeElement).toBe(screen.getByRole('status'));
+  });
+
+  it.each([
+    ['to the status line once the page is read', false],
+    ['to nobody else when the page still cannot be read', true],
+  ])('Try again hands it %s', async (_, failsAgain) => {
+    const user = userEvent.setup();
+    const refetch = vi.fn(async () => ({ isError: failsAgain }));
+    const broken = { data: undefined, isLoading: false, isError: true, error: new Error('x'), refetch };
+    vi.mocked(useSearchPage).mockReturnValue(broken as unknown as SearchPageResult);
+    plainList();
+    renderAt(withFind(REQUEST));
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    await user.click(tryAgain);
+    expect(refetch).toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement).toBe(failsAgain ? tryAgain : screen.getByRole('status')));
+  });
+
+  it.each([
+    ['Cancel', (drawer: HTMLElement) => within(drawer).getByRole('button', { name: 'Cancel' })],
+    ['Close', (drawer: HTMLElement) => within(drawer).getByRole('button', { name: 'Close' })],
+  ])('the Advanced search drawer gives it back to its button when it closes with %s', async (_, closer) => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(`/instances${ADDRESS}`);
+    const button = screen.getByRole('button', { name: 'Advanced search' });
+    await user.click(button);
+    const drawer = await screen.findByRole('dialog', { name: 'Advanced search' });
+    await user.click(closer(drawer));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Advanced search' })).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('the Advanced search drawer gives it back to its button after Escape and after Search', async () => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(`/instances${ADDRESS}`);
+    const button = screen.getByRole('button', { name: 'Advanced search' });
+    await user.click(button);
+    const box = within(await screen.findByRole('dialog', { name: 'Advanced search' })).getByRole('textbox');
+    await user.click(box);
+    // The drawer reads Escape by its keyCode, which user-event does not set.
+    fireEvent.keyDown(box, { key: 'Escape', keyCode: 27 });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Advanced search' })).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(button);
+
+    await user.click(button);
+    const drawer = await screen.findByRole('dialog', { name: 'Advanced search' });
+    await user.clear(within(drawer).getByRole('textbox'));
+    await user.click(within(drawer).getByRole('textbox'));
+    await user.paste(JSON.stringify(sea));
+    await user.click(within(drawer).getByRole('button', { name: 'Search' }));
+    expect(chips()).toEqual(['Advanced search']);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Advanced search' }));
   });
 });

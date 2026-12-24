@@ -240,7 +240,7 @@ export const Instances: React.FC = () => {
   const onIdSearch = () => {
     const ids = idsRaw.split(',').map((s) => s.trim()).filter(Boolean);
     if (ids.length > 100) {
-      setIdsError(`Too many IDs (${ids.length}). Refine to ≤100 or use Advanced Search.`);
+      setIdsError(`Too many IDs (${ids.length}). Refine to ≤100 or use Advanced search.`);
       setFilteredIds(null);
       return;
     }
@@ -286,6 +286,14 @@ export const Instances: React.FC = () => {
     setFind(conditions.length > 0 ? { ...find, conditions } : undefined);
   };
 
+  // The drawer gives the focus back to the button that opened it, however it closes.
+  const advancedButton = useRef<HTMLButtonElement>(null);
+  const drawerWasOpen = useRef(false);
+  useEffect(() => {
+    if (drawerWasOpen.current && !drawerOpen) advancedButton.current?.focus();
+    drawerWasOpen.current = drawerOpen;
+  }, [drawerOpen]);
+
   // Cancel and Search again give way to another control: the focus goes to the line that says what happens.
   const cancel = () => {
     setCancelledKey(searchKey);
@@ -295,6 +303,15 @@ export const Instances: React.FC = () => {
     if (cancelled) setCancelledKey(undefined);
     else job.again();
     statusLine.current?.focus();
+  };
+  // Try again goes once the page is read: then the focus goes to the status line too, unless it is elsewhere.
+  const readAgain = (event: React.MouseEvent<HTMLElement>) => {
+    const button = event.currentTarget;
+    void found.refetch().then((result) => {
+      if (result.isError) return;
+      const active = document.activeElement;
+      if (active === null || active === button || active === document.body) statusLine.current?.focus();
+    });
   };
 
   const columns = [
@@ -340,7 +357,7 @@ export const Instances: React.FC = () => {
           style={{ width: 360, maxWidth: '100%' }}
         />
         <Button onClick={onIdSearch}>Search</Button>
-        <Button onClick={() => setDrawerOpen(true)}>Advanced</Button>
+        <Button ref={advancedButton} onClick={() => setDrawerOpen(true)}>Advanced search</Button>
       </div>
       {idsError && <Alert type="error" message={idsError} />}
       {find && (
@@ -370,7 +387,7 @@ export const Instances: React.FC = () => {
             <Alert
               type="error"
               message="This page could not be read."
-              action={<Button size="small" onClick={() => void found.refetch()}>Try again</Button>}
+              action={<Button size="small" onClick={readAgain}>Try again</Button>}
             />
           )}
         </>

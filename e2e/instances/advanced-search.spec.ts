@@ -1,14 +1,14 @@
 import { test, expect, workflow } from '../fixtures/testModel';
 import { axeFindings } from '../entity/entity';
 
-test('Advanced Search drawer accepts JSON and replaces table', async ({ page, order }) => {
+test('Advanced search drawer accepts JSON and replaces table', async ({ page, order }) => {
   await page.goto(order.list);
   const rows = page.getByRole('button', { name: 'Open' });
   // The demo's own order and this test's.
   await expect(rows.nth(1)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Advanced' }).click();
-  const drawer = page.getByRole('dialog', { name: 'Advanced Search' });
+  await page.getByRole('button', { name: 'Advanced search', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Advanced search' });
   await drawer.getByRole('textbox').fill(
     JSON.stringify({
       type: 'group',
@@ -21,6 +21,8 @@ test('Advanced Search drawer accepts JSON and replaces table', async ({ page, or
   await drawer.getByRole('button', { name: 'Search' }).click();
 
   await expect(drawer).toBeHidden();
+  // The drawer gives the focus back to the button that opened it.
+  await expect(page.getByRole('button', { name: 'Advanced search', exact: true })).toBeFocused();
   await expect(rows).toHaveCount(1);
   await expect(page.getByRole('row', { name: new RegExp(order.id) })).toBeVisible();
 });
@@ -38,8 +40,8 @@ test('an advanced search with 1,090 matches comes page by page, to the last', as
   await cyoda.createEntities(model, [...entities, '{"batch":"c","n":-1}']);
 
   await page.goto(`/instances?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
-  await page.getByRole('button', { name: 'Advanced' }).click();
-  const drawer = page.getByRole('dialog', { name: 'Advanced Search' });
+  await page.getByRole('button', { name: 'Advanced search', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Advanced search' });
   await drawer.getByRole('textbox').fill(
     JSON.stringify({ type: 'group', operator: 'AND', conditions: [{ type: 'simple', jsonPath: '$.batch', operatorType: 'EQUALS', value: 'b' }] }),
   );

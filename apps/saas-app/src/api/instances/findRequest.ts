@@ -19,6 +19,9 @@ export function writeFindRequest(request: FindRequest): { find: string } {
   return { find: JSON.stringify(request) };
 }
 
+/** Why a browser that rounds numbers searches with none: it would search for another number. */
+export const NUMBERS_OFF = 'This browser cannot keep every digit of a number, so numbers cannot be used to find entities.';
+
 /** Conditions that must all hold. */
 export interface GroupCondition extends QueryCondition {
   type: 'group';

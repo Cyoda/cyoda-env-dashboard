@@ -1,5 +1,5 @@
 import { keepsNumbers } from '../../../api/exactJson';
-import { allOf, type FindRequest, type GroupCondition } from '../../../api/instances/findRequest';
+import { allOf, NUMBERS_OFF, type FindRequest, type GroupCondition } from '../../../api/instances/findRequest';
 import type { ModelRef, QueryCondition } from '../../../api/workflows/workflowDocTypes';
 import { kindOf, showValue, type Json } from './json';
 import { formatPath, searchPath, type Path } from './path';
@@ -18,7 +18,7 @@ export interface Pick {
 /** The conditions of the tray, all of which must hold. */
 export type { GroupCondition };
 
-export const NUMBERS_OFF = 'This browser cannot keep every digit of a number, so numbers cannot be used to find entities.';
+export { NUMBERS_OFF };
 
 /** A set, simple value of the shown version, at a path cyoda-go can search, `null` too; maybe off in this browser. */
 export function pickable(row: Row): boolean {

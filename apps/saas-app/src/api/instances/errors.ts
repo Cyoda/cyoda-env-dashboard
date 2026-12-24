@@ -6,7 +6,7 @@
  */
 export class TooManyEntityIdsError extends Error {
   constructor(public readonly count: number, public readonly limit: number = 100) {
-    super(`Too many entity IDs: ${count} (limit: ${limit}). Refine the filter or use Advanced Search.`);
+    super(`Too many entity IDs: ${count} (limit: ${limit}). Refine the filter or use Advanced search.`);
     this.name = 'TooManyEntityIdsError';
   }
 }
