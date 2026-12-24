@@ -17,15 +17,18 @@ export default defineConfig({
     // caused >3800 regressions because many tests rely on vi.mock state
     // being fresh per file. Left isolated; the runtime cost is real but
     // the alternative is a package-wide audit of module-state leakage.
-    // A unit test that takes more than 5 s fails: a slow test is a fault to fix, not a
-    // warning to read past. The slowest tests under it take about 2.5 s on a busy machine,
-    // half the budget. A test that needs longer for a reason of its own says so with a
-    // timeout of its own and a comment why; this budget is not raised for it.
-    testTimeout: 5000,
-    hookTimeout: 5000,
+    // A unit test that takes more than 10 s fails: a slow test is a fault to fix, not a
+    // warning to read past. The budget follows CI, not a laptop: CI (ubuntu-latest) runs the
+    // entity page's tests about 2.6x slower than a busy 10-core Mac, and its slowest test
+    // there took 6.2 s (EntityPage "keeps what could not be placed…", run 51478963384),
+    // 2.2 s locally. 10 s is about 1.6x that. A test that needs longer for a reason of its
+    // own says so with a timeout of its own and a comment why; this budget is not raised for it.
+    testTimeout: 10000,
+    hookTimeout: 10000,
     teardownTimeout: 5000, // cap afterAll/afterEach at 5s so a leaky cleanup cannot hang the worker
-    // Flag tests slower than 300ms in verbose output so regressions surface.
-    slowTestThreshold: 300,
+    // Flag every test over 1 s in each run, so that a test drifting toward the budget is
+    // seen before CI's 2.6x makes it fail.
+    slowTestThreshold: 1000,
     // Don't fail the run on post-teardown async errors. React 18's commit
     // phase fires microtasks after `afterEach` runs `cleanup()`, and if
     // jsdom is gone they throw `ReferenceError: window is not defined`.

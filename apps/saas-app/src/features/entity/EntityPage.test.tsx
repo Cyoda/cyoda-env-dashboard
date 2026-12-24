@@ -2043,7 +2043,7 @@ describe('EntityPage leaving', () => {
     expect(stored()).toBeNull();
   });
 
-  it('keeps nothing once the changes given back are saved', async () => {
+  it('keeps nothing once the changes given back are saved, and shows the new version compared with the one before', async () => {
     const { user, page } = await edit();
     await user.type(box('$.note'), '!');
     sessionEnds();
@@ -2057,10 +2057,20 @@ describe('EntityPage leaving', () => {
     await user.click(screen.getByRole('button', { name: 'Review changes' }));
     const dialog = await screen.findByRole('dialog', { name: '1 change to save' });
     await within(dialog).findByText('The data fits the model.');
+    // After the save, cyoda-go has version 3.
+    gateway.loadChanges.mockResolvedValue([change('c', 'UPDATE', T3), change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === 'a') return envelope('a', OLDER, 'NEW');
+      if (o?.transactionId === 'b') return envelope('b', LATEST);
+      return envelope('c', LATEST.replace('"note":"via JFK"', '"note":"via JFK!"'));
+    });
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await screen.findByRole('button', { name: 'Edit' });
     expect(stored()).toBeNull();
+    // The address: the latest version, compared with the one the edit started from.
+    await waitFor(() => expect(new URLSearchParams(seen.location!.search).get('with')).toBe('b'));
+    expect(new URLSearchParams(seen.location!.search).get('v')).toBeNull();
     again.unmount();
     expect(stored()).toBeNull();
   });
