@@ -50,6 +50,16 @@
   }
 }
 
+// A page that fills the window (the entity page, Instances) has less padding above and below in the white
+// container, so that its data gets the room. Narrower windows have 24 px or less already.
+@media (min-width: 1280px) {
+  .saas-app-layout .saas-app-content .content-wrapper:has(.app-page-fill) {
+    padding-top: 24px;
+    padding-bottom: 24px;
+    --app-page-height: calc(100dvh - 56px - 2 * (24px + 24px + 1px));
+  }
+}
+
 // Narrower windows: less padding, so that wide pages keep room for their content.
 @media (max-width: 1279px) {
   .saas-app-layout {

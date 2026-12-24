@@ -116,6 +116,15 @@ describe('Instances — basic shell', () => {
     expect(screen.getByRole('combobox')).toBeInTheDocument();
   });
 
+  it('fills the window, and the table takes what is left', async () => {
+    const list = vi.fn().mockResolvedValue(mkPage([{ entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW' }]));
+    vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as unknown as ReturnType<typeof getInstancesGateway>);
+    renderAt('/instances?entityName=Customer&modelVersion=1');
+    const table = await screen.findByRole('table');
+    expect(screen.getByRole('heading', { name: 'Instances' }).closest('.app-page-fill')).not.toBeNull();
+    expect(table.closest('.instances-page__table')).not.toBeNull();
+  });
+
   it('with entityName + modelVersion in URL: calls list and renders one row per item', async () => {
     const list = vi.fn().mockResolvedValue(mkPage([
       { entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW' },
@@ -155,7 +164,7 @@ describe('Instances — basic shell', () => {
   it('the entity id is a link: Tab and Enter open it, and a click with a modifier is left to the browser', async () => {
     const user = userEvent.setup();
     const list = vi.fn().mockResolvedValue(mkPage([{ entityId: 'e/1', entityName: 'Customer', modelVersion: 1, state: 'NEW' }]));
-    vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as any);
+    vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as unknown as ReturnType<typeof getInstancesGateway>);
     renderAt('/instances?entityName=Customer&modelVersion=1');
     const link = await screen.findByRole('link', { name: 'e/1' });
     expect(link).toHaveAttribute('href', '/instances/e%2F1');
@@ -174,7 +183,7 @@ describe('Instances — basic shell', () => {
 
   it('selecting text in a row does not open the entity', async () => {
     const list = vi.fn().mockResolvedValue(mkPage([{ entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW' }]));
-    vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as any);
+    vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as unknown as ReturnType<typeof getInstancesGateway>);
     renderAt('/instances?entityName=Customer&modelVersion=1');
     const state = await screen.findByText('NEW');
     const range = document.createRange();
@@ -192,7 +201,7 @@ describe('Instances — basic shell', () => {
     const list = vi.fn().mockResolvedValue(mkPage([
       { entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW', creationDate: created, lastUpdateTime: updated },
     ]));
-    vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as any);
+    vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as unknown as ReturnType<typeof getInstancesGateway>);
     renderAt('/instances?entityName=Customer&modelVersion=1');
     const row = await screen.findByRole('row', { name: /e1/ });
     const headers = screen.getAllByRole('columnheader').map((th) => th.textContent);

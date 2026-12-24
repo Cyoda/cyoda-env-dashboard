@@ -6,6 +6,7 @@ import { App } from 'antd';
 import { NUMBERS_OFF } from '../../../api/instances/findRequest';
 import { ExactNumber, parseExact } from '../../../api/exactJson';
 import { AdvancedSearchDrawer } from '../AdvancedSearchDrawer';
+import type { QueryCondition } from '../../../api/workflows/workflowDocTypes';
 
 const browser = vi.hoisted(() => ({ keeps: true }));
 vi.mock('../../../api/exactJson', async (orig) => ({
@@ -17,7 +18,7 @@ beforeEach(() => {
   browser.keeps = true;
 });
 
-function renderIt(props: { open: boolean; onSearch?: any; onClose?: any; initial?: any }) {
+function renderIt(props: { open: boolean; onSearch?: any; onClose?: any; initial?: QueryCondition }) {
   return render(
     <App>
       <AdvancedSearchDrawer

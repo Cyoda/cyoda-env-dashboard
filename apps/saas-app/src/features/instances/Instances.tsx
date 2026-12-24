@@ -4,7 +4,7 @@
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.6;
  * docs/superpowers/specs/2026-12-16-entity-viewer-design.md §7 (the results of a search, page by page)
  */
-import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Button, ConfigProvider, Input, Space, Table, Tooltip, Typography, theme, type InputRef } from 'antd';
 import type { SorterResult } from 'antd/es/table/interface';
@@ -30,13 +30,13 @@ import {
 import { isExpired, useSearchJob, useSearchPage, type SearchJob } from '../../api/instances/searchJob';
 import { AdvancedSearchDrawer } from './AdvancedSearchDrawer';
 import { cellText, columnTitle } from './columns';
+import './Instances.css';
 
 const { Title, Text } = Typography;
 const PAGE_SIZE = 20;
 /** The chip of the search typed in the Advanced drawer. */
 const ADVANCED = 'Advanced search';
 
-const PAGE: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 16, width: '100%', padding: 16 };
 const CHIPS: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, listStyle: 'none', margin: 0, padding: 0, minWidth: 0, maxWidth: '100%' };
 /** On a narrow screen the buttons go below, and the box is no wider than the page. */
 const ID_SEARCH: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, maxWidth: '100%' };
@@ -210,6 +210,36 @@ function ResultPages({ page, pages, onPage }: { page: number; pages: number; onP
       )}
     </nav>
   );
+}
+
+/**
+ * The height of the table's body: the box less the table's header, measured again when either changes
+ * size. Once the body has a height, antd puts the header in a table of its own: that one is measured then.
+ */
+function useBodyHeight(box: HTMLDivElement | null): number | undefined {
+  const [heights, setHeights] = useState({ box: 0, head: 0 });
+  const head = useCallback(
+    () => box?.querySelector<HTMLElement>('.ant-table-header') ?? box?.querySelector<HTMLElement>('thead') ?? null,
+    [box],
+  );
+  const measure = useCallback(() => {
+    if (!box) return;
+    const next = { box: box.clientHeight, head: head()?.offsetHeight ?? 0 };
+    setHeights((before) => (before.box === next.box && before.head === next.head ? before : next));
+  }, [box, head]);
+  // Not measured (no layout): the table is not held to a height.
+  const height = heights.box > 0 ? Math.max(80, heights.box - heights.head) : undefined;
+  const split = height !== undefined;
+  useLayoutEffect(() => {
+    if (!box) return undefined;
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    const header = head();
+    if (header) observer.observe(header);
+    return () => observer.disconnect();
+  }, [box, head, measure, split]);
+  return height;
 }
 
 export const Instances: React.FC = () => {
@@ -455,6 +485,10 @@ export const Instances: React.FC = () => {
     })),
   ];
 
+  // The table takes what is left of the window; its body scrolls inside.
+  const [tableBox, setTableBox] = useState<HTMLDivElement | null>(null);
+  const bodyHeight = useBodyHeight(tableBox);
+
   const currentValue = modelRef ? { entityName: modelRef.entityName, modelVersion: modelRef.modelVersion } : null;
   const shown = find !== undefined && !cancelled && job.state === 'done';
   // While a search runs the table stays, empty: a header that was used to sort keeps the focus.
@@ -468,7 +502,7 @@ export const Instances: React.FC = () => {
   return (
     // Not antd's Space: it keys its items by their place, so a part that comes or goes would make the
     // table anew, and the focus of its header would be lost.
-    <div style={PAGE}>
+    <div className="app-page-fill instances-page">
       <Title level={1}>Instances</Title>
       <Space wrap>
         <ModelPicker value={currentValue} onChange={setModel} />
@@ -514,18 +548,20 @@ export const Instances: React.FC = () => {
         </>
       )}
       {(find === undefined || shown || running) && (
-        <Table
-          rowKey="entityId"
-          onRow={onRow}
-          onChange={onTableChange}
-          dataSource={find ? (shown ? found.data?.items ?? [] : []) : query.data?.items ?? []}
-          columns={columns as any}
-          pagination={false}
-          loading={find ? running || found.isLoading : query.isLoading}
-          locale={running ? { emptyText: ' ' } : undefined}
-          size="small"
-          scroll={{ x: 'max-content' }}
-        />
+        <div ref={setTableBox} className="instances-page__table">
+          <Table
+            rowKey="entityId"
+            onRow={onRow}
+            onChange={onTableChange}
+            dataSource={find ? (shown ? found.data?.items ?? [] : []) : query.data?.items ?? []}
+            columns={columns as any}
+            pagination={false}
+            loading={find ? running || found.isLoading : query.isLoading}
+            locale={running ? { emptyText: ' ' } : undefined}
+            size="small"
+            scroll={{ x: 'max-content', y: bodyHeight }}
+          />
+        </div>
       )}
       {shown && <ResultPages page={resultPage} pages={pages} onPage={toPage} />}
       {find === undefined && filteredIds === null && (
