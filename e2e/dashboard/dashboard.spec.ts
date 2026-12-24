@@ -106,7 +106,7 @@ test.describe.serial('a person with the role', () => {
     await test.step('a changed field is there after a reload', async () => {
       await page.goto(list);
       await expect(page.getByRole('heading', { name: 'Instances' })).toBeVisible();
-      await page.getByRole('row', { name: new RegExp(fixture.entityId) }).getByRole('button', { name: 'Open' }).click();
+      await page.getByRole('row', { name: new RegExp(fixture.entityId) }).getByRole('cell').nth(2).click();
       const changed = await change();
       await saveAndSucceed();
       await page.reload();

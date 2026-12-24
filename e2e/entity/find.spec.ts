@@ -65,7 +65,7 @@ test('ticks a value and a field in a list, counts, shows them in Instances and o
   expect(page.url()).not.toContain('A1');
   await expect(chips(page).getByRole('listitem')).toHaveText(['$.code = "A1"', '$.legs[*].from = "JFK"']);
   await expect(found(page)).toHaveText('2 found');
-  const results = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Open' }) });
+  const results = page.getByRole('row').filter({ has: page.getByRole('link') });
   await expect(results).toHaveCount(2);
   // The searched fields are columns, as cyoda-go stored them.
   await expect(page.getByRole('columnheader', { name: 'code' })).toBeVisible();
@@ -74,7 +74,8 @@ test('ticks a value and a field in a list, counts, shows them in Instances and o
   await expect(also).toContainText('"JFK"');
   await expect(page.getByRole('row', { name: new RegExp(ids.aim) })).toContainText('"LHR", "JFK"');
 
-  await also.getByRole('button', { name: 'Open' }).click();
+  // A click on the row opens the entity.
+  await also.getByRole('cell').nth(2).click();
   await expect(page).toHaveURL(`/instances/${ids.also}`);
   await expect(row(page, '$.note').getByTestId('value')).toHaveText('"also"');
 
@@ -86,7 +87,7 @@ test('ticks a value and a field in a list, counts, shows them in Instances and o
   await expect(results).toHaveCount(2);
 
   // So does the browser's Back.
-  await page.getByRole('row', { name: new RegExp(ids.also) }).getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('row', { name: new RegExp(ids.also) }).getByRole('link', { name: ids.also }).click();
   await expect(row(page, '$.note').getByTestId('value')).toHaveText('"also"');
   await page.goBack();
   await expect(found(page)).toHaveText('2 found');
@@ -109,7 +110,7 @@ test('12345678901234567890 finds only its own entity, not one a rounded number w
 
   await tray(page).getByRole('button', { name: 'Show them' }).click();
   await expect(found(page)).toHaveText('1 found');
-  const results = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Open' }) });
+  const results = page.getByRole('row').filter({ has: page.getByRole('link') });
   await expect(results).toHaveCount(1);
   await expect(results).toContainText(own);
   await expect(results).toContainText('12345678901234567890');
@@ -171,7 +172,7 @@ test('the tray works by keyboard alone, and the focus never gets lost', async ({
   await expect(removeState).toBeFocused();
   await expect(found(page)).toHaveText('4 found');
 
-  const open = page.getByRole('row', { name: new RegExp(ids.noJfk) }).getByRole('button', { name: 'Open' });
+  const open = page.getByRole('row', { name: new RegExp(ids.noJfk) }).getByRole('link', { name: ids.noJfk });
   await tabTo(page, open);
   await page.keyboard.press('Enter');
   await expect(row(page, '$.note').getByTestId('value')).toHaveText('"no JFK"');

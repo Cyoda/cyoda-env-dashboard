@@ -3,7 +3,7 @@ import { axeFindings } from '../entity/entity';
 
 test('Advanced search drawer accepts JSON and replaces table', async ({ page, order }) => {
   await page.goto(order.list);
-  const rows = page.getByRole('button', { name: 'Open' });
+  const rows = page.getByRole('row').filter({ has: page.getByRole('link') });
   // The demo's own order and this test's.
   await expect(rows.nth(1)).toBeVisible();
 
@@ -50,7 +50,7 @@ test('an advanced search with 1,090 matches comes page by page, to the last', as
   // A direct search refuses more than 1,000 matches; this one runs in the background.
   const status = page.getByRole('status').filter({ hasText: /found$|Search/ });
   await expect(status).toHaveText('1,090 found', { timeout: 30_000 });
-  const rows = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Open' }) });
+  const rows = page.getByRole('row').filter({ has: page.getByRole('link') });
   await expect(rows).toHaveCount(20);
   /** The entity ids of the rows shown, from the first cell. */
   const ids = () => rows.evaluateAll((all) => all.map((row) => row.querySelector('td')?.textContent ?? ''));

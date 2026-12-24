@@ -141,10 +141,49 @@ describe('Instances — basic shell', () => {
       list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
     } as any);
     renderAt('/instances?entityName=Customer&modelVersion=1');
-    await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    const user = userEvent.setup();
+    expect(await screen.findByText('e1')).toBeInTheDocument();
+    // A click anywhere on the row opens the entity; there is no Open button and no Action column.
+    expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).not.toContain('Action');
+    await clickRow(user, 'e1');
     expect(await screen.findByText('at /instances/e1')).toBeInTheDocument();
     // From the plain list, there is no result to come back to.
     expect(seen.state).toBeNull();
+  });
+
+  it('the entity id is a link: Tab and Enter open it, and a click with a modifier is left to the browser', async () => {
+    const user = userEvent.setup();
+    const list = vi.fn().mockResolvedValue(mkPage([{ entityId: 'e/1', entityName: 'Customer', modelVersion: 1, state: 'NEW' }]));
+    vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as any);
+    renderAt('/instances?entityName=Customer&modelVersion=1');
+    const link = await screen.findByRole('link', { name: 'e/1' });
+    expect(link).toHaveAttribute('href', '/instances/e%2F1');
+    // A new tab: the browser opens it, and the row does not open the entity here as well.
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }]) {
+      fireEvent.click(link, modifier);
+      expect(seen.pathname).toBe('/instances');
+    }
+    // So does a click on the row with a modifier.
+    fireEvent.click(within(rowOf('e/1')).getAllByRole('cell')[2], { metaKey: true });
+    expect(seen.pathname).toBe('/instances');
+    act(() => link.focus());
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('at /instances/e%2F1')).toBeInTheDocument();
+  });
+
+  it('selecting text in a row does not open the entity', async () => {
+    const list = vi.fn().mockResolvedValue(mkPage([{ entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW' }]));
+    vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as any);
+    renderAt('/instances?entityName=Customer&modelVersion=1');
+    const state = await screen.findByText('NEW');
+    const range = document.createRange();
+    range.selectNodeContents(state);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    fireEvent.click(state);
+    expect(seen.pathname).toBe('/instances');
+    window.getSelection()!.removeAllRanges();
   });
 
   it('shows the times as the entity viewer does, and no workflow column: cyoda-go names none', async () => {
@@ -243,6 +282,9 @@ const withFind = (request: FindRequest, more: Record<string, unknown> = {}): Ent
   pathname: '/instances', search: ADDRESS, state: structuredClone({ ...writeFindRequest(request), ...more }),
 });
 const lastSearch = () => vi.mocked(useSearchJob).mock.calls.at(-1)!;
+/** A click on a row, away from its link, as a person clicks it: on its state. */
+const rowOf = (id: string) => screen.getByRole('row', { name: new RegExp(id) });
+const clickRow = (user: ReturnType<typeof userEvent.setup>, id: string) => user.click(within(rowOf(id)).getAllByRole('cell')[2]);
 const chips = () => within(screen.getByRole('list', { name: 'Conditions' })).getAllByRole('listitem').map((li) => li.querySelector('code')?.textContent);
 
 function plainList() {
@@ -273,8 +315,10 @@ describe('Instances — the results of a search with conditions', () => {
     expect(cells('e2')).toEqual(expect.arrayContaining(['532.50', '"SEA", not set', 'not set']));
     // The plain list is not asked for.
     expect(list).not.toHaveBeenCalled();
-    await userEvent.click(within(screen.getByRole('row', { name: /e1/ })).getByRole('button', { name: 'Open' }));
+    await userEvent.click(within(rowOf('e1')).getByRole('link', { name: 'e1' }));
     expect(await screen.findByText('at /instances/e1')).toBeInTheDocument();
+    // The link takes this entry along, as a click on the row does.
+    expect(seen.state).toEqual({ from: { ...writeFindRequest(REQUEST), page: 0, job: 'j1' } });
   });
 
   it('removing a chip searches again, and reload and Back keep what is left; none of it is in the address', async () => {
@@ -288,7 +332,7 @@ describe('Instances — the results of a search with conditions', () => {
     expect(seen.pathname).toBe('/instances');
 
     // Open a result and come Back: the smaller search is there.
-    await user.click(within(screen.getByRole('row', { name: /e1/ })).getByRole('button', { name: 'Open' }));
+    await clickRow(user, 'e1');
     expect(await screen.findByText('at /instances/e1')).toBeInTheDocument();
     act(() => go(-1));
     expect(chips()).toEqual(['$.legs[*].mode = "SEA"', 'state = SENT']);
@@ -496,7 +540,7 @@ describe('Instances — the results of a search with conditions', () => {
     // The entry keeps the page and the job that found it; the address stays as it was.
     expect(seen.state).toMatchObject({ page: 1, job: 'j1' });
     expect(seen.search).toBe(ADDRESS);
-    await user.click(within(screen.getByRole('row', { name: /e21/ })).getByRole('button', { name: 'Open' }));
+    await clickRow(user, 'e21');
     expect(await screen.findByText('at /instances/e21')).toBeInTheDocument();
     // The entity gets this entry's state, for its own Back to Instances.
     expect(seen.state).toEqual({ from: { ...writeFindRequest(REQUEST), page: 1, job: 'j1' } });
@@ -582,7 +626,7 @@ describe('Instances — the pages of a result', () => {
     // Open a result and come Back: the same page.
     await user.keyboard('2{Enter}');
     expect(screen.getByText('Page 2 of 61')).toBeInTheDocument();
-    await user.click(within(screen.getByRole('row', { name: /e21/ })).getByRole('button', { name: 'Open' }));
+    await clickRow(user, 'e21');
     expect(await screen.findByText('at /instances/e21')).toBeInTheDocument();
     act(() => go(-1));
     expect(screen.getByText('Page 2 of 61')).toBeInTheDocument();

@@ -335,7 +335,7 @@ test('the address names the entity alone, and an old address with another model 
   const own = `/instances?entityName=${model.entityName}&modelVersion=${model.modelVersion}`;
 
   await page.goto(own);
-  await page.getByRole('row', { name: new RegExp(id) }).getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('row', { name: new RegExp(id) }).getByRole('link', { name: id }).click();
   await expect(page).toHaveURL(`/instances/${id}`);
   await expect(tree(page)).toBeVisible();
 

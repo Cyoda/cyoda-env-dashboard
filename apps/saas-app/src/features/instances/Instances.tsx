@@ -5,7 +5,7 @@
  * docs/superpowers/specs/2026-12-16-entity-viewer-design.md §7 (the results of a search, page by page)
  */
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert, Button, ConfigProvider, Input, Space, Table, Tooltip, Typography, theme, type InputRef } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -353,8 +353,36 @@ export const Instances: React.FC = () => {
     });
   };
 
+  // The id names the entity, and the entity names its model. From a result, the entity gets this entry's
+  // state: its Back to Instances comes to this page of this result.
+  const entityPath = (id: string) => `/instances/${encodeURIComponent(id)}`;
+  const opened = find ? { state: { from: entryState(find, resultPage, doneJob) } } : undefined;
+  /**
+   * A click anywhere on a row opens its entity, as its link does. A click with a modifier, or one that ends
+   * a selection of text, does not.
+   */
+  const onRow = (row: EntitySummary) => ({
+    style: { cursor: 'pointer' },
+    onClick: (event: React.MouseEvent) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if ((window.getSelection()?.toString() ?? '') !== '') return;
+      navigate(entityPath(row.entityId), opened);
+    },
+  });
+
   const columns = [
-    { title: 'Entity Id', dataIndex: 'entityId', width: 300, ellipsis: true },
+    {
+      title: 'Entity Id',
+      dataIndex: 'entityId',
+      width: 300,
+      ellipsis: true,
+      // A real link: Tab and Enter open it, and a new tab opens as for any link. Its click is its own.
+      render: (id: string) => (
+        <Link to={entityPath(id)} state={opened?.state} onClick={(event) => event.stopPropagation()}>
+          {id}
+        </Link>
+      ),
+    },
     { title: 'Entity', dataIndex: 'entityName', width: 140, ellipsis: true },
     { title: 'State', dataIndex: 'state', width: 120, ellipsis: true },
     // As the entity viewer shows times: in the browser's zone, UTC in the tooltip.
@@ -366,21 +394,6 @@ export const Instances: React.FC = () => {
       title: columnTitle(path),
       render: (_: unknown, row: EntitySummary) => <code>{cellText(row.data, path)}</code>,
     })),
-    {
-      title: 'Action',
-      width: 96,
-      fixed: 'right' as const,
-      render: (_: any, row: EntitySummary) => (
-        // The id names the entity, and the entity names its model. From a result, the entity gets this
-        // entry's state: its Back to Instances comes to this page of this result.
-        <Button
-          size="small"
-          onClick={() => navigate(`/instances/${encodeURIComponent(row.entityId)}`, find ? { state: { from: entryState(find, resultPage, doneJob) } } : undefined)}
-        >
-          Open
-        </Button>
-      ),
-    },
   ];
 
   const currentValue = modelRef ? { entityName: modelRef.entityName, modelVersion: modelRef.modelVersion } : null;
@@ -434,6 +447,7 @@ export const Instances: React.FC = () => {
       {(find === undefined || shown) && (
         <Table
           rowKey="entityId"
+          onRow={onRow}
           dataSource={find ? found.data?.items ?? [] : query.data?.items ?? []}
           columns={columns as any}
           pagination={false}
