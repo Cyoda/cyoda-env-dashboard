@@ -10,6 +10,7 @@ import { Alert, Button, ConfigProvider, Input, Space, Table, Tooltip, Typography
 import { CloseOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { ModelPicker } from '../../components/ModelPicker';
+import { LocalTime } from '../../components/LocalTime';
 import type { ModelRef } from '../../api/workflows';
 import type { QueryCondition } from '../../api/workflows/workflowDocTypes';
 import {
@@ -85,6 +86,8 @@ function Chip({ text, whole, onRemove }: { text: string; whole: string; onRemove
     </li>
   );
 }
+
+const timeCell = (value: string | undefined) => (value ? <LocalTime value={value} /> : null);
 
 const sameModel = (a: ModelRef, b: ModelRef) => a.entityName === b.entityName && a.modelVersion === b.modelVersion;
 
@@ -353,10 +356,10 @@ export const Instances: React.FC = () => {
   const columns = [
     { title: 'Entity Id', dataIndex: 'entityId', width: 300, ellipsis: true },
     { title: 'Entity', dataIndex: 'entityName', width: 140, ellipsis: true },
-    { title: 'Current Workflow', dataIndex: 'currentWorkflowName', width: 180, ellipsis: true },
     { title: 'State', dataIndex: 'state', width: 120, ellipsis: true },
-    { title: 'Created', dataIndex: 'creationDate', width: 200, ellipsis: true },
-    { title: 'Updated', dataIndex: 'lastUpdateTime', width: 200, ellipsis: true },
+    // As the entity viewer shows times: in the browser's zone, UTC in the tooltip.
+    { title: 'Created', dataIndex: 'creationDate', width: 150, ellipsis: true, render: timeCell },
+    { title: 'Updated', dataIndex: 'lastUpdateTime', width: 150, ellipsis: true, render: timeCell },
     // The searched fields, as cyoda-go stored them.
     ...(find?.columns ?? []).map((path) => ({
       key: path,

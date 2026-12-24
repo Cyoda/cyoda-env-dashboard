@@ -12,6 +12,7 @@ import { useSearchJob, useSearchPage, type FoundEntity, type SearchJob } from '.
 import { useEntityModelList } from '../../../api/queries';
 import { ExactNumber } from '../../../api/exactJson';
 import { Unstyled } from '../../../components/__tests__/unstyled';
+import { utcText, whenText } from '../../../components/time';
 
 vi.mock('../../../api/instances', async () => {
   const actual = await vi.importActual<any>('../../../api/instances');
@@ -134,7 +135,7 @@ describe('Instances — basic shell', () => {
 
   it('opens an entity at its id alone: the entity names its model', async () => {
     const list = vi.fn().mockResolvedValue(mkPage([
-      { entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW', currentWorkflowName: 'wf' },
+      { entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW' },
     ]));
     vi.mocked(getInstancesGateway).mockReturnValue({
       list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
@@ -144,6 +145,27 @@ describe('Instances — basic shell', () => {
     expect(await screen.findByText('at /instances/e1')).toBeInTheDocument();
     // From the plain list, there is no result to come back to.
     expect(seen.state).toBeNull();
+  });
+
+  it('shows the times as the entity viewer does, and no workflow column: cyoda-go names none', async () => {
+    const created = '2026-12-24T04:43:32.058195845Z';
+    const updated = '2026-12-24T05:01:09.5Z';
+    const list = vi.fn().mockResolvedValue(mkPage([
+      { entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW', creationDate: created, lastUpdateTime: updated },
+    ]));
+    vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as any);
+    renderAt('/instances?entityName=Customer&modelVersion=1');
+    const row = await screen.findByRole('row', { name: /e1/ });
+    const headers = screen.getAllByRole('columnheader').map((th) => th.textContent);
+    expect(headers).not.toContain('Current Workflow');
+    expect(headers).toEqual(expect.arrayContaining(['Created', 'Updated']));
+    for (const time of [created, updated]) {
+      const shown = within(row).getByText(whenText(time));
+      expect(shown.tagName).toBe('TIME');
+      expect(shown).toHaveAttribute('dateTime', time);
+      expect(shown).toHaveAttribute('title', utcText(time));
+    }
+    expect(within(row).queryByText(created)).not.toBeInTheDocument();
   });
 
   it('Next page click increments pageNumber', async () => {

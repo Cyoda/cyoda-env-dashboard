@@ -11,7 +11,6 @@ export interface EntitySummary {
   entityName: string;
   modelVersion: number;
   state: string;
-  currentWorkflowName?: string;
   creationDate?: string;
   lastUpdateTime?: string;
   deleted?: boolean;
