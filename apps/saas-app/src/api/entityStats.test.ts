@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { countByState } from './entityStats';
+import { countByState, countMatching } from './entityStats';
 
-vi.mock('../../../api', () => ({ axios: { post: vi.fn() } }));
-const { axios } = await import('../../../api');
+vi.mock('./axios', () => ({ default: { post: vi.fn() } }));
+const { default: axios } = await import('./axios');
 
 describe('countByState', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -38,5 +38,27 @@ describe('countByState', () => {
   it('passes on a failed count', async () => {
     vi.mocked(axios.post).mockRejectedValueOnce(new Error('Network Error'));
     await expect(countByState(model, undefined)).rejects.toThrow('Network Error');
+  });
+});
+
+describe('countMatching', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const model = { entityName: 'shipment', modelVersion: 1 };
+
+  it('adds up the entities of every state', async () => {
+    const condition = { type: 'group', operator: 'AND', conditions: [] };
+    vi.mocked(axios.post).mockResolvedValueOnce({
+      data: [
+        { groupKey: [{ path: 'state', value: 'BOOKED' }], count: 1200 },
+        { groupKey: [{ path: 'state', value: 'SENT' }], count: 4 },
+      ],
+    });
+    expect(await countMatching(model, condition)).toBe(1204);
+    expect(vi.mocked(axios.post).mock.calls[0][1]).toEqual({ groupBy: ['state'], condition });
+  });
+
+  it('is 0 when nothing matches', async () => {
+    vi.mocked(axios.post).mockResolvedValueOnce({ data: [] });
+    expect(await countMatching(model, { type: 'group', operator: 'AND', conditions: [] })).toBe(0);
   });
 });

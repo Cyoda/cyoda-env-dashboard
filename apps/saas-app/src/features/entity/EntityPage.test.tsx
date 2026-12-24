@@ -28,6 +28,8 @@ vi.mock('../../api/exactJson', async (orig) => ({
   ...(await orig<typeof import('../../api/exactJson')>()),
   keepsNumbers: () => browser.keeps,
 }));
+const stats = { countMatching: vi.fn() };
+vi.mock('../../api/entityStats', () => ({ countMatching: (...a: unknown[]) => stats.countMatching(...a) }));
 vi.mock('../../api/models', () => ({
   loadSimpleView: (...a: unknown[]) => models.loadSimpleView(...a),
   validateData: (...a: unknown[]) => models.validateData(...a),
@@ -182,6 +184,7 @@ beforeEach(() => {
   models.validateData.mockResolvedValue({ fits: true, message: '' });
   gateway.loadTransitionNames.mockResolvedValue([]);
   workflows.read.mockResolvedValue([]);
+  stats.countMatching.mockResolvedValue(3);
 });
 
 describe('EntityPage', () => {
@@ -2146,5 +2149,81 @@ describe('EntityPage workflow', () => {
       expect(gateway.loadAuditEvents).toHaveBeenCalledWith('e1', expect.objectContaining({ transactionId: 'a', eventType: 'StateMachine' })),
     );
     expect(within(dialog).getByRole('radio', { name: 'The whole entity' })).toBeInTheDocument();
+  });
+});
+
+describe('EntityPage finding entities', () => {
+  const tray = () => screen.queryByRole('region', { name: 'Find entities' });
+  const box = (id: string) => within(item(id)!).getByRole('checkbox', { name: `Use ${id} to find entities`, hidden: true });
+  const tick = (id: string) => fireEvent.click(box(id));
+
+  it('ticks a value, counts the matches, and keeps the pick when another version is shown', async () => {
+    renderPage();
+    await loaded();
+    expect(tray()).toBeNull();
+    tick('$.note');
+    expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
+    await within(tray()!).findByText('3 entities match');
+    expect(stats.countMatching).toHaveBeenCalledWith({ entityName: 'shipment', modelVersion: 1 }, expect.objectContaining({ type: 'group' }));
+    seen.push(`${BASE}&v=a`);
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
+    expect(within(tray()!).getByText('from version 2')).toBeInTheDocument();
+    expect(box('$.note')).toBeChecked();
+  });
+
+  it('ticks the selected row with Space, and from the side panel', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(within(item('$.note')!).getByTestId('value'));
+    expect(screen.getByRole('tree')).toHaveFocus();
+    await user.keyboard(' ');
+    expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Find entities with this value' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'Find entities with this value' }));
+    expect(tray()).toBeNull();
+  });
+
+  it('closes the tray when the last pick is removed, and puts the focus on the tree', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    tick('$.note');
+    await user.click(within(tray()!).getByRole('button', { name: 'Remove $.note = "via JFK"' }));
+    expect(tray()).toBeNull();
+    expect(screen.getByRole('tree')).toHaveFocus();
+    expect(box('$.note')).not.toBeChecked();
+  });
+
+  it('shows them in Instances, with the conditions in the tab and not in the address', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    tick('$.amount');
+    await user.click(within(tray()!).getByRole('button', { name: 'and state = SENT' }));
+    await user.click(within(tray()!).getByRole('button', { name: 'Show them' }));
+    await screen.findByText('somewhere else');
+    expect(seen.location!.pathname).toBe('/instances');
+    expect(Object.fromEntries(new URLSearchParams(seen.location!.search))).toEqual({ entityName: 'shipment', modelVersion: '1' });
+    const request = seen.location!.state as import('../../api/instances').FindRequest;
+    expect(request.modelRef).toEqual({ entityName: 'shipment', modelVersion: 1 });
+    expect(request.conditions.map((c) => c.text)).toEqual(['$.amount = 12345678901234567890', 'state = SENT']);
+    expect(JSON.stringify(request.conditions[0].condition)).toContain('"value":12345678901234567890');
+    expect(request.columns).toEqual(['$.amount']);
+  });
+
+  it('offers no ticks and no tray while editing, and keeps the picks for after', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    tick('$.note');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).not.toHaveAttribute('aria-disabled'));
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findByRole('button', { name: 'Cancel' });
+    expect(tray()).toBeNull();
+    expect(screen.queryAllByRole('checkbox', { hidden: true })).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
   });
 });

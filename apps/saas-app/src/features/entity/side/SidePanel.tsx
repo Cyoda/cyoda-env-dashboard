@@ -2,6 +2,7 @@ import { useId, useMemo, useState, type CSSProperties } from 'react';
 import { Button, theme, Typography } from 'antd';
 import { useDarkTheme, useValueColours } from '../../../components/themeMode';
 import { editsOf, misfitShape, onlyNull, type TreeEditor } from '../edit/useDraft';
+import { canPick } from '../lib/conditions';
 import { formatJson, kindOf, showValue, type Json } from '../lib/json';
 import { typesLabel, uniqueKeysOf, type Model } from '../lib/model';
 import { formatPath, getAt, type Path } from '../lib/path';
@@ -35,6 +36,10 @@ export interface SidePanelProps {
   onEdited?(row: Row): void;
   /** Said under the actions, e.g. why there are none while the JSON editor is shown. */
   note?: string;
+  /** Whether the selected field is ticked to find entities. */
+  picked?: boolean;
+  /** Ticks or unticks the field; without it, finding entities is not offered. */
+  onPick?(row: Row): void;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -82,6 +87,7 @@ function Shortcuts() {
     ['[ ]', 'previous and next version'],
     ['↑ ↓', 'move between rows'],
     ['→ ←', 'open and close a row'],
+    ['Space', 'tick a field to find entities'],
     ['Esc', 'back to the whole entity'],
   ];
   return (
@@ -153,6 +159,7 @@ function Siblings({ row, at, data, onSelect }: { row: Row; at: number; data: Jso
 export function SidePanel(props: SidePanelProps) {
   const { row, data, model, versions, history, otherVersion, onSelect, onOpenVersion, onCopy, onOpenAlone, shown, onShown, editor, onEdited, note } =
     props;
+  const { picked, onPick } = props;
   const { token } = theme.useToken();
   const values = useValueColours();
   const dark = useDarkTheme();
@@ -275,6 +282,11 @@ export function SidePanel(props: SidePanelProps) {
           {!removed && row.set && row.shape !== 'leaf' && !row.empty && (
             <Button size="small" onClick={() => onOpenAlone(row)}>
               Open alone
+            </Button>
+          )}
+          {onPick && canPick(row) && (
+            <Button size="small" aria-pressed={picked === true} onClick={() => onPick(row)}>
+              Find entities with this value
             </Button>
           )}
           {edits?.setNull && (

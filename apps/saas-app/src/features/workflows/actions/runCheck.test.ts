@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CheckIncompleteError, WorkflowsChangedError, checkAction, writeChecked } from './runCheck';
 import { importWorkflows, readStoredWorkflows } from '../../../api/workflows/HttpWorkflowGateway';
-import { countByState } from './entityStats';
+import { countByState } from '../../../api/entityStats';
 import type { WorkflowDoc } from '../../../api/workflows';
 
 vi.mock('../../../api/workflows/HttpWorkflowGateway', () => ({ readStoredWorkflows: vi.fn(), importWorkflows: vi.fn() }));
-vi.mock('./entityStats', () => ({ countByState: vi.fn() }));
+vi.mock('../../../api/entityStats', () => ({ countByState: vi.fn() }));
 
 const model = { entityName: 'Order', modelVersion: 1 };
 const kind = { type: 'simple', jsonPath: '$.kind', operatorType: 'EQUALS', value: 'review' };

@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import type { FocusEvent, MouseEvent } from 'react';
-import { Button } from 'antd';
+import { Button, Checkbox } from 'antd';
 import { CaretDownOutlined, CaretRightOutlined } from '@ant-design/icons';
 import { editsOf, type TreeEditor } from '../edit/useDraft';
 import { typesLabel } from '../lib/model';
@@ -23,6 +23,9 @@ interface RowViewProps extends Pick<TreeProps, 'onSelect' | 'onToggle' | 'onCopy
   query?: string;
   /** While editing. */
   editor?: TreeEditor;
+  /** Whether the row is ticked to find entities; undefined when it cannot be. */
+  picked?: boolean;
+  onPick?(row: Row): void;
 }
 
 /**
@@ -44,6 +47,8 @@ export const RowView = memo(function RowView({
   onCopy,
   onOpenAlone,
   editor,
+  picked,
+  onPick,
 }: RowViewProps) {
   // An empty object or list opens to nothing: no twisty.
   const container = row.shape !== 'leaf' && !row.empty;
@@ -81,11 +86,18 @@ export const RowView = memo(function RowView({
       aria-selected={selected}
       aria-posinset={row.position}
       aria-setsize={row.siblings}
+      aria-checked={picked}
       className={classes.join(' ')}
       style={{ transform: `translateY(${top}px)` }}
       onClick={() => onSelect(row.id, 'pointer')}
       onFocus={editor ? onFocus : undefined}
     >
+      {picked !== undefined && onPick && (
+        // For the mouse: the tree tells screen readers with aria-checked, and Space ticks.
+        <span className="entity-tree__pick" aria-hidden="true" onMouseDown={keepFocus} onClick={(e) => e.stopPropagation()}>
+          <Checkbox tabIndex={-1} checked={picked} aria-label={`Use ${row.id} to find entities`} onChange={() => onPick(row)} />
+        </span>
+      )}
       <span
         className="entity-tree__name"
         data-testid="name"

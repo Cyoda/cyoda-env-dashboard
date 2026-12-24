@@ -3,7 +3,7 @@
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.2
  */
-import type { ModelRef } from '../workflows/workflowDocTypes';
+import type { ModelRef, QueryCondition } from '../workflows/workflowDocTypes';
 
 export interface EntitySummary {
   entityId: string;
@@ -14,6 +14,16 @@ export interface EntitySummary {
   creationDate?: string;
   lastUpdateTime?: string;
   deleted?: boolean;
+}
+
+/**
+ * A search the entity page hands to Instances, within the tab (never in the address: it holds values).
+ * Each condition has the text its chip shows; the columns are the searched fields, as search paths.
+ */
+export interface FindRequest {
+  modelRef: ModelRef;
+  conditions: { text: string; condition: QueryCondition }[];
+  columns: string[];
 }
 
 export interface EntityChange {

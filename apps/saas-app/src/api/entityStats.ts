@@ -1,6 +1,6 @@
 /** Counts of a model's entities, from cyoda-go's grouped statistics. */
-import { axios } from '../../../api';
-import type { ModelRef, QueryCondition } from '../../../api/workflows/workflowDocTypes';
+import axios from './axios';
+import type { ModelRef, QueryCondition } from './workflows/workflowDocTypes';
 
 interface Bucket {
   groupKey: Array<{ path: string; value: unknown }>;
@@ -23,4 +23,10 @@ export async function countByState(modelRef: ModelRef, condition: QueryCondition
     throw new Error('cyoda-go answered the count in a form the dashboard cannot read');
   }
   return Object.fromEntries(data.map((b) => [String(b.groupKey[0]?.value), b.count]));
+}
+
+/** The number of the model's entities matching `condition`, in every state. A failure is the caller's to show. */
+export async function countMatching(modelRef: ModelRef, condition: QueryCondition): Promise<number> {
+  const byState = await countByState(modelRef, condition);
+  return Object.values(byState).reduce((sum, n) => sum + n, 0);
 }

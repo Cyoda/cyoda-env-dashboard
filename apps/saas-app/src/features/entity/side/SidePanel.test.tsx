@@ -103,8 +103,8 @@ describe('SidePanel without a field', () => {
   it('lists the unique keys and the shortcuts', () => {
     setup();
     expect(screen.getByText('by-k0')).toBeInTheDocument();
-    for (const key of ['/', '[ ]', '↑ ↓', '→ ←', 'Esc']) expect(screen.getByText(key)).toBeInTheDocument();
-    expect(screen.queryByText('Space')).toBeNull();
+    for (const key of ['/', '[ ]', '↑ ↓', '→ ←', 'Space', 'Esc']) expect(screen.getByText(key)).toBeInTheDocument();
+    expect(screen.getByText('tick a field to find entities')).toBeInTheDocument();
   });
 });
 
@@ -115,6 +115,31 @@ describe('SidePanel with a field', () => {
     expect(screen.getByRole('region', { name: 'Value of $.k0' }).textContent).toBe('"v"');
     expect(screen.getByText('STRING')).toBeInTheDocument();
     expect(screen.getByText(/Part of the unique key/)).toHaveTextContent('Part of the unique key by-k0.');
+  });
+
+  it('finds entities with the value of a field, and takes it back', () => {
+    const onPick = vi.fn();
+    const json = parse(WHOLE);
+    const panel = (picked: boolean) => (
+      <SidePanel row={rowOf(json, '$.k0')} data={json} model={MODEL} versions={VERSIONS} history={loader as Loader} {...actions} picked={picked} onPick={onPick} />
+    );
+    const { rerender } = render(panel(false));
+    const find = () => screen.getByRole('button', { name: 'Find entities with this value' });
+    expect(find()).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(find());
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: '$.k0' }));
+    rerender(panel(true));
+    expect(find()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('offers no search for an object, nor without onPick', () => {
+    const json = parse('{"o":{"q":"x"}}');
+    const { rerender } = render(
+      <SidePanel row={rowOf(json, '$.o')} data={json} model={MODEL} versions={VERSIONS} history={loader as Loader} {...actions} onPick={vi.fn()} />,
+    );
+    expect(screen.queryByRole('button', { name: 'Find entities with this value' })).toBeNull();
+    rerender(<SidePanel row={rowOf(json, '$.o.q')} data={json} model={MODEL} versions={VERSIONS} history={loader as Loader} {...actions} />);
+    expect(screen.queryByRole('button', { name: 'Find entities with this value' })).toBeNull();
   });
 
   it('says what the model has seen when a field only has null', () => {

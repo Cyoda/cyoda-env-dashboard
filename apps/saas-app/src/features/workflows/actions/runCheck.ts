@@ -4,7 +4,7 @@
  * and write only if they are still the ones checked.
  */
 import { importWorkflows, readStoredWorkflows } from '../../../api/workflows/HttpWorkflowGateway';
-import { countByState } from './entityStats';
+import { countByState } from '../../../api/entityStats';
 import type { ModelRef, WorkflowDoc } from '../../../api/workflows';
 import { check, planAction, populationKey, refusals, toCount, type Plan, type Verdict, type WorkflowAction } from './check';
 

@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { App, Button, theme, Typography, type InputRef } from 'antd';
-import { Link, useBlocker, type Location } from 'react-router-dom';
+import { Link, useBlocker, useNavigate, type Location } from 'react-router-dom';
 import { keepsNumbers } from '../../api/exactJson';
+import type { FindRequest } from '../../api/instances';
 import { readJson } from '../../api/readJson';
 import { beforeLoginRedirect, isLoginRedirectSuppressed } from '../../api/redirect';
 import { reportUnsavedWork, type UnsavedWork } from '../../auth/unsavedWork';
@@ -11,6 +12,7 @@ import { RedoList } from './edit/RedoList';
 import { Review } from './edit/Review';
 import { dropStoredDraft, editsOf, readStoredDraft, storeDraft, toLose, useDraft, type Loss } from './edit/useDraft';
 import { changesOf, compare } from './lib/compare';
+import { pickKey, type Pick } from './lib/conditions';
 import { formatJson, kindOf, type Json } from './lib/json';
 import { inDialog, inHiddenTab, inTextField } from './lib/keys';
 import { formatPath, getAt, isInside, parsePath, type Path } from './lib/path';
@@ -20,6 +22,7 @@ import { exactPlace, keepRedo, mineAt, undecided, type Rebased } from './lib/reb
 import { markOf, type Mark, type Version } from './lib/versions';
 import { SidePanel } from './side/SidePanel';
 import { Timeline, type TimelineLayout } from './timeline/Timeline';
+import { SearchTray } from './tray/SearchTray';
 import { Tree } from './tree/Tree';
 import { CompareWith } from './CompareWith';
 import type { TransitionsProps } from './edit/Transitions';
@@ -46,6 +49,13 @@ const fixValues = (n: number) => `Fix ${n} ${n === 1 ? 'value' : 'values'} first
 const NONE: ReadonlySet<string> = new Set();
 const NO_CHANGES: Rebased['unplaced'] = [];
 const NOTHING: Found = { here: [], outside: 0, unset: 0 };
+
+/** A value ticked to find entities, and the version it was taken from. */
+interface Ticked {
+  pick: Pick;
+  tx?: string;
+}
+const NO_TICKS: Ticked[] = [];
 
 export interface EntityPageProps {
   entityId: string;
@@ -570,6 +580,32 @@ export function EntityPage({ entityId }: EntityPageProps) {
   );
   const [timelineLayout, setTimelineLayout] = useState<TimelineLayout>();
 
+  // Values ticked to find entities, in any version. Kept by the page, never in the address: they are values.
+  const navigate = useNavigate();
+  const [ticked, setTicked] = useState<Ticked[]>(NO_TICKS);
+  const [pickedState, setPickedState] = useState<string>();
+  const shownNumber = versions.find((v) => v.transactionId !== undefined && v.transactionId === shownTx)?.number;
+  const picks = useMemo(() => ticked.map((t) => t.pick), [ticked]);
+  const pickKeys = useMemo(() => new Set(picks.map((p) => pickKey(p.path))), [picks]);
+  const elsewhere = useMemo(() => new Set(ticked.filter((t) => t.tx !== shownTx).map((t) => t.pick)), [ticked, shownTx]);
+  const setPicks = useCallback((next: Ticked[]) => {
+    setTicked(next);
+    if (next.length === 0) setPickedState(undefined);
+  }, []);
+  // Ticks a value of the shown version, or takes a tick back.
+  const tickRow = useCallback(
+    (row: Row) => {
+      const key = pickKey(row.path);
+      if (ticked.some((t) => pickKey(t.pick.path) === key)) {
+        setPicks(ticked.filter((t) => pickKey(t.pick.path) !== key));
+        return;
+      }
+      if (row.value === undefined) return;
+      setPicks([...ticked, { pick: { path: row.path, value: row.value, fromVersion: shownNumber ?? 0, list: 'any' }, tx: shownTx }]);
+    },
+    [ticked, setPicks, shownNumber, shownTx],
+  );
+
   // Focus goes somewhere sensible when the control that had it goes away.
   const searchRef = useRef<InputRef>(null);
   const dataRef = useRef<HTMLDivElement>(null);
@@ -884,7 +920,6 @@ export function EntityPage({ entityId }: EntityPageProps) {
     onFired,
   };
   const [eventsOpen, setEventsOpen] = useState(false);
-  const shownNumber = versions.find((v) => v.transactionId !== undefined && v.transactionId === shownTx)?.number;
 
   // The edit can be on a version older than the latest: restored onto it, or a newer one arrived meanwhile.
   const loadedNumber = versions.find((v) => v.transactionId !== undefined && v.transactionId === draft.loadedTx)?.number;
@@ -947,6 +982,8 @@ export function EntityPage({ entityId }: EntityPageProps) {
         onOpenAlone={onOpenAlone}
         editor={editing ? draft.tree : undefined}
         focusRequest={focusRequest}
+        picks={editing ? undefined : pickKeys}
+        onPick={editing ? undefined : tickRow}
       />
     ) : (
       <Suspense fallback={<Typography.Text className="entity-page__wait">Loading…</Typography.Text>}>
@@ -1163,9 +1200,34 @@ export function EntityPage({ entityId }: EntityPageProps) {
             editor={editing && tree ? draft.tree : undefined}
             note={jsonEditing && selectedRow !== undefined ? 'Edit this in the JSON, or go back to the tree.' : undefined}
             onEdited={(row) => setFocusRequest({ id: row.id })}
+            picked={selectedRow !== undefined && pickKeys.has(pickKey(selectedRow.path))}
+            onPick={editing ? undefined : tickRow}
           />
         )}
       </div>
+      {/* Finding entities is off while editing; the ticks stay for after. */}
+      {ticked.length > 0 && !editing && data !== undefined && (
+        <SearchTray
+          picks={picks}
+          elsewhere={elsewhere}
+          modelRef={entity.ref}
+          shownState={shownState}
+          state={pickedState}
+          onState={setPickedState}
+          onList={(pick, list) => setPicks(ticked.map((t) => (t.pick === pick ? { ...t, pick: { ...pick, list } } : t)))}
+          onRemove={(pick) => {
+            const next = ticked.filter((t) => t.pick !== pick);
+            setPicks(next);
+            // The tray goes: the focus goes to the data.
+            if (next.length === 0) setFocusTo('data');
+          }}
+          onClear={() => {
+            setPicks(NO_TICKS);
+            setFocusTo('data');
+          }}
+          onShow={(request: FindRequest) => navigate(instancesLink(request.modelRef), { state: request })}
+        />
+      )}
       <WorkflowEvents
         open={eventsOpen}
         onClose={() => setEventsOpen(false)}

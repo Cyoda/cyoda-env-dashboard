@@ -238,6 +238,44 @@ describe('Tree', () => {
     expect(onOpenAlone).toHaveBeenCalledWith(expect.objectContaining({ id: '$.o' }));
   });
 
+  it('ticks a value to find entities by mouse, without selecting the row', () => {
+    const onPick = vi.fn();
+    const onSelect = vi.fn();
+    render(<Harness data='{"o":{"a":1},"s":"x","n":null}' initiallyOpen={['$.o']} picks={new Set(['$.n'])} onPick={onPick} onSelect={onSelect} />);
+    const box = (id: string) => within(item(id)!).queryByRole('checkbox', { name: `Use ${id} to find entities`, hidden: true });
+    expect(box('$.o')).toBeNull();
+    expect(box('$.n')).toBeChecked();
+    expect(item('$.n')).toHaveAttribute('aria-checked', 'true');
+    expect(item('$.s')).toHaveAttribute('aria-checked', 'false');
+    expect(item('$.o')).not.toHaveAttribute('aria-checked');
+    fireEvent.click(box('$.o.a')!);
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: '$.o.a' }));
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('offers no ticks without onPick', () => {
+    render(<Harness data='{"s":"x"}' />);
+    expect(screen.queryByRole('checkbox', { hidden: true })).toBeNull();
+    expect(item('$.s')).not.toHaveAttribute('aria-checked');
+  });
+
+  it('ticks the active row with Space, and Space never scrolls the page', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(<Harness data='{"o":{"a":1},"s":"x"}' onPick={onPick} />);
+    await user.tab();
+    await user.tab();
+    await user.keyboard('{ArrowDown}');
+    expect(active()).toBe('$.o');
+    const space = () => fireEvent.keyDown(screen.getByRole('tree'), { key: ' ' });
+    expect(space()).toBe(false); // prevented
+    expect(onPick).not.toHaveBeenCalled();
+    await user.keyboard('{ArrowDown}');
+    expect(space()).toBe(false);
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: '$.s' }));
+    expect(screen.getByRole('tree')).toHaveFocus();
+  });
+
   it('tells whether a row was chosen by pointer or moved to by keyboard', async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
