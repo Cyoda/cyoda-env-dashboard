@@ -101,3 +101,31 @@ test('an advanced search with 1,090 matches comes page by page, to the last', as
   await expect(pages).toContainText(`Page ${PAGES} of ${PAGES}`);
   await otherPage(LAST_ROWS);
 });
+
+test('Advanced search opens again with the search in force, every digit', async ({ page, cyoda, model }) => {
+  await cyoda.importModel(model, '{"amount":12345678901234567890,"code":"x"}');
+  await cyoda.importWorkflow(model, workflow('wf', { open: { transitions: [] } }));
+  await cyoda.lockModel(model);
+  await cyoda.createEntities(model, ['{"amount":12345678901234567890,"code":"own"}', '{"amount":12345678901234567000,"code":"rounded"}']);
+  await page.goto(`/instances?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
+
+  const open = page.getByRole('button', { name: 'Advanced search', exact: true });
+  await open.click();
+  const drawer = page.getByRole('dialog', { name: 'Advanced search' });
+  // With no search yet, the example.
+  await expect(drawer.getByRole('textbox')).toHaveValue(/"\$\.field"/);
+  const typed = '{"type":"simple","jsonPath":"$.amount","operatorType":"EQUALS","value":12345678901234567890}';
+  await drawer.getByRole('textbox').fill(typed);
+  await drawer.getByRole('button', { name: 'Search' }).click();
+  await expect(page.getByRole('status').filter({ hasText: /found$/ })).toHaveText('1 found');
+
+  await open.click();
+  const shown = '{\n  "type": "simple",\n  "jsonPath": "$.amount",\n  "operatorType": "EQUALS",\n  "value": 12345678901234567890\n}';
+  await expect(drawer.getByRole('textbox')).toHaveValue(shown);
+  await drawer.getByRole('button', { name: 'Cancel' }).click();
+  // After a reload too: the search is kept in the tab.
+  await page.reload();
+  await expect(page.getByRole('status').filter({ hasText: /found$/ })).toHaveText('1 found');
+  await open.click();
+  await expect(drawer.getByRole('textbox')).toHaveValue(shown);
+});

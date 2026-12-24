@@ -4,6 +4,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from 'antd';
 import { NUMBERS_OFF } from '../../../api/instances/findRequest';
+import { ExactNumber, parseExact } from '../../../api/exactJson';
 import { AdvancedSearchDrawer } from '../AdvancedSearchDrawer';
 
 const browser = vi.hoisted(() => ({ keeps: true }));
@@ -16,13 +17,14 @@ beforeEach(() => {
   browser.keeps = true;
 });
 
-function renderIt(props: { open: boolean; onSearch?: any; onClose?: any }) {
+function renderIt(props: { open: boolean; onSearch?: any; onClose?: any; initial?: any }) {
   return render(
     <App>
       <AdvancedSearchDrawer
         open={props.open}
         onClose={props.onClose ?? (() => {})}
         onSearch={props.onSearch ?? (() => {})}
+        initial={props.initial}
       />
     </App>
   );
@@ -37,6 +39,25 @@ describe('AdvancedSearchDrawer', () => {
   it('renders the editor when open', async () => {
     renderIt({ open: true });
     expect(await screen.findByRole('dialog', { name: 'Advanced search' })).toBeInTheDocument();
+  });
+
+  it('opens with the example when there is no search', () => {
+    renderIt({ open: true });
+    expect(parseExact((screen.getByRole('textbox') as HTMLTextAreaElement).value)).toEqual({
+      type: 'group', operator: 'AND', conditions: [{ type: 'simple', jsonPath: '$.field', operation: 'EQUALS', value: '...' }],
+    });
+  });
+
+  it('opens with the search it is given, every digit, and searches it unchanged', async () => {
+    const user = userEvent.setup();
+    const onSearch = vi.fn();
+    const initial = { type: 'simple', jsonPath: '$.amount', operatorType: 'EQUALS', value: new ExactNumber('12345678901234567890') };
+    renderIt({ open: true, onSearch, initial });
+    const text = (screen.getByRole('textbox') as HTMLTextAreaElement).value;
+    expect(text).toBe(JSON.stringify(initial, null, 2));
+    expect(text).toContain('"value": 12345678901234567890');
+    await user.click(screen.getByRole('button', { name: /^Search$/ }));
+    expect(JSON.stringify(onSearch.mock.calls[0][0])).toBe(JSON.stringify(initial));
   });
 
   it('Search click with valid JSON calls onSearch with parsed value', async () => {

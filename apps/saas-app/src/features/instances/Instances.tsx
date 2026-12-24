@@ -464,7 +464,13 @@ export const Instances: React.FC = () => {
           <Button disabled={!(query.data?.hasMore ?? false)} onClick={() => setPage(page + 1)}>Next</Button>
         </Space>
       )}
-      <AdvancedSearchDrawer key={drawerOpen ? 'open' : 'closed'} open={drawerOpen} onClose={() => setDrawerOpen(false)} onSearch={onAdvancedSearch} />
+      <AdvancedSearchDrawer
+        key={drawerOpen ? 'open' : 'closed'}
+        open={drawerOpen}
+        initial={find?.conditions.find((c) => c.text === ADVANCED)?.condition}
+        onClose={() => setDrawerOpen(false)}
+        onSearch={onAdvancedSearch}
+      />
     </Space>
   );
 };

@@ -24,10 +24,13 @@ export interface AdvancedSearchDrawerProps {
   open: boolean;
   onClose: () => void;
   onSearch: (criterion: QueryCondition) => void;
+  /** The typed search in force, shown when the drawer opens; the example when there is none. */
+  initial?: QueryCondition;
 }
 
-export const AdvancedSearchDrawer: React.FC<AdvancedSearchDrawerProps> = ({ open, onClose, onSearch }) => {
-  const [text, setText] = useState(TEMPLATE);
+export const AdvancedSearchDrawer: React.FC<AdvancedSearchDrawerProps> = ({ open, onClose, onSearch, initial }) => {
+  // JSON.stringify is the exact writer: an ExactNumber writes its own text, every digit.
+  const [text, setText] = useState(() => (initial === undefined ? TEMPLATE : JSON.stringify(initial, null, 2)));
   const parsed = useMemo(() => {
     let value: unknown;
     try {

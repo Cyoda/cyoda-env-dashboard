@@ -405,6 +405,26 @@ describe('Instances — the results of a search with conditions', () => {
     expect(JSON.stringify(lastSearch()[1])).toBe(JSON.stringify({ type: 'group', operator: 'AND', conditions: [sent, amount] }));
   });
 
+  it('Advanced search opens with the typed search shown, every digit', async () => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(withFind({ ...REQUEST, conditions: [REQUEST.conditions[2], { text: 'Advanced search', condition: amount }] }));
+    await user.click(screen.getByRole('button', { name: 'Advanced search' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Advanced search' });
+    const text = (within(drawer).getByRole('textbox') as HTMLTextAreaElement).value;
+    expect(text).toBe(JSON.stringify(amount, null, 2));
+    expect(text).toContain(`"value": ${BIG}`);
+  });
+
+  it('Advanced search opens with the example when the search has no typed part', async () => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(withFind(REQUEST));
+    await user.click(screen.getByRole('button', { name: 'Advanced search' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Advanced search' });
+    expect((within(drawer).getByRole('textbox') as HTMLTextAreaElement).value).toContain('"jsonPath": "$.field"');
+  });
+
   it('while it runs: "Searching… 4 s" and Cancel, which stops it and keeps the chips', async () => {
     const user = userEvent.setup();
     current = RUNNING;
