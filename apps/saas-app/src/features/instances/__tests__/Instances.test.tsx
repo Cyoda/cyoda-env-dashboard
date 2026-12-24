@@ -524,7 +524,6 @@ describe('Instances — the results of a search with conditions', () => {
   });
 
   it('the chip of a typed search shows what it searches, digit for digit, on hover and on focus', async () => {
-    const user = userEvent.setup();
     plainList();
     renderAt(withFind({ ...REQUEST, conditions: [{ text: 'Advanced search', condition: amount }] }));
     const written = JSON.stringify(amount);
