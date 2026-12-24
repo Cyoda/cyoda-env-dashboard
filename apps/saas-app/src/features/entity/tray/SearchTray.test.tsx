@@ -166,6 +166,15 @@ describe('SearchTray', () => {
     expect(handlers.onState).toHaveBeenCalledWith(undefined);
   });
 
+  it('hands the focus to the state condition once added: the button that added it goes', () => {
+    const { again } = setup();
+    const add = screen.getByRole('button', { name: 'and state = BOOKED' });
+    add.focus();
+    fireEvent.click(add);
+    again({ state: 'BOOKED' });
+    expect(screen.getByRole('button', { name: 'Remove state = BOOKED' })).toHaveFocus();
+  });
+
   it('removes a pick, and clears them all', () => {
     setup({ picks: [MODE, BIG] });
     fireEvent.click(screen.getByRole('button', { name: 'Remove $.amount = 12345678901234567890' }));

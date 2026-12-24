@@ -49,10 +49,17 @@ export function SearchTray(props: SearchTrayProps) {
   const loose = useMemo(() => looseLists(picks), [picks]);
   const groups = useMemo(() => pickGroups(picks), [picks]);
 
-  // A removed condition hands the focus on to the one now in its place, or to the one before.
+  // A removed condition hands the focus on to the one now in its place, or to the one before. The state,
+  // once added, takes it from the button that added it, which goes.
   const ref = useRef<HTMLElement>(null);
   const focusNext = useRef<number>();
+  const focusState = useRef(false);
   useLayoutEffect(() => {
+    if (focusState.current && state !== undefined) {
+      focusState.current = false;
+      ref.current?.querySelector<HTMLElement>('[data-state]')?.focus();
+      return;
+    }
     const at = focusNext.current;
     if (at === undefined) return;
     focusNext.current = undefined;
@@ -118,6 +125,7 @@ export function SearchTray(props: SearchTrayProps) {
               size="small"
               type="text"
               data-remove=""
+              data-state=""
               icon={<CloseOutlined />}
               aria-label={`Remove ${stateText(state)}`}
               title="Remove"
@@ -127,7 +135,14 @@ export function SearchTray(props: SearchTrayProps) {
         )}
       </ul>
       {state === undefined && shownState !== undefined && (
-        <Button size="small" type="link" onClick={() => onState(shownState)}>
+        <Button
+          size="small"
+          type="link"
+          onClick={() => {
+            focusState.current = true;
+            onState(shownState);
+          }}
+        >
           {`and ${stateText(shownState)}`}
         </Button>
       )}
