@@ -142,6 +142,8 @@ describe('Instances — basic shell', () => {
     renderAt('/instances?entityName=Customer&modelVersion=1');
     await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
     expect(await screen.findByText('at /instances/e1')).toBeInTheDocument();
+    // From the plain list, there is no result to come back to.
+    expect(seen.state).toBeNull();
   });
 
   it('Next page click increments pageNumber', async () => {
@@ -474,6 +476,9 @@ describe('Instances — the results of a search with conditions', () => {
     expect(seen.search).toBe(ADDRESS);
     await user.click(within(screen.getByRole('row', { name: /e21/ })).getByRole('button', { name: 'Open' }));
     expect(await screen.findByText('at /instances/e21')).toBeInTheDocument();
+    // The entity gets this entry's state, for its own Back to Instances.
+    expect(seen.state).toEqual({ from: { ...writeFindRequest(REQUEST), page: 1, job: 'j1' } });
+    expect(readFindRequest(structuredClone(seen.state).from)).toEqual(readFindRequest(writeFindRequest(REQUEST)));
     vi.mocked(useSearchJob).mockClear();
     act(() => go(-1));
     expect(screen.getByText('Page 2 of 61')).toBeInTheDocument();

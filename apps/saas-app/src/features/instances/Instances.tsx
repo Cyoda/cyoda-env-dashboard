@@ -368,8 +368,14 @@ export const Instances: React.FC = () => {
       width: 96,
       fixed: 'right' as const,
       render: (_: any, row: EntitySummary) => (
-        // The id names the entity, and the entity names its model.
-        <Button size="small" onClick={() => navigate(`/instances/${encodeURIComponent(row.entityId)}`)}>Open</Button>
+        // The id names the entity, and the entity names its model. From a result, the entity gets this
+        // entry's state: its Back to Instances comes to this page of this result.
+        <Button
+          size="small"
+          onClick={() => navigate(`/instances/${encodeURIComponent(row.entityId)}`, find ? { state: { from: entryState(find, resultPage, doneJob) } } : undefined)}
+        >
+          Open
+        </Button>
       ),
     },
   ];

@@ -78,7 +78,16 @@ test('ticks a value and a field in a list, counts, shows them in Instances and o
   await expect(page).toHaveURL(`/instances/${ids.also}`);
   await expect(row(page, '$.note').getByTestId('value')).toHaveText('"also"');
 
-  // Back comes to the same result.
+  // The page's own way back comes to the same result, chips and all.
+  await page.getByRole('link', { name: 'Back to Instances' }).click();
+  await expect(page).toHaveURL(new RegExp(`/instances\\?entityName=${model.entityName}&modelVersion=1$`));
+  await expect(chips(page).getByRole('listitem')).toHaveText(['$.code = "A1"', '$.legs[*].from = "JFK"']);
+  await expect(found(page)).toHaveText('2 found');
+  await expect(results).toHaveCount(2);
+
+  // So does the browser's Back.
+  await page.getByRole('row', { name: new RegExp(ids.also) }).getByRole('button', { name: 'Open' }).click();
+  await expect(row(page, '$.note').getByTestId('value')).toHaveText('"also"');
   await page.goBack();
   await expect(found(page)).toHaveText('2 found');
   await expect(results).toHaveCount(2);
@@ -104,6 +113,15 @@ test('12345678901234567890 finds only its own entity, not one a rounded number w
   await expect(results).toHaveCount(1);
   await expect(results).toContainText(own);
   await expect(results).toContainText('12345678901234567890');
+
+  // Back to the entity: the tray is as it was, every digit, also after a reload.
+  await page.goBack();
+  await expect(chips(page).getByRole('listitem')).toHaveText(['$.amount = 12345678901234567890']);
+  await expect(count(page)).toHaveText('1 entity matches');
+  await expect(row(page, '$.amount')).toHaveAttribute('aria-checked', 'true');
+  await page.reload();
+  await expect(chips(page).getByRole('listitem')).toHaveText(['$.amount = 12345678901234567890']);
+  await expect(count(page)).toHaveText('1 entity matches');
 });
 
 test('the tray works by keyboard alone, and the focus never gets lost', async ({ page, cyoda, model }) => {

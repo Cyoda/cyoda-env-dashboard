@@ -116,7 +116,7 @@ function sessionEnds() {
  * rule for each element whose style a role query or a click looks at, again after every change of the
  * page, at some 15 ms an element. The page's own CSS stays, and with it what the page hides.
  */
-function renderPage(url = BASE, person = PERSON) {
+function renderPage(url: string | { pathname: string; search: string; state: unknown } = BASE, person = PERSON) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(SESSION_QUERY_KEY, {
     environmentName: 'test',
@@ -2243,5 +2243,95 @@ describe('EntityPage finding entities', () => {
     expect(box('$.note')).toBeChecked();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
+  });
+
+  it('Back from Instances brings the picks back, from another version too, and so does a reload', async () => {
+    const user = userEvent.setup();
+    const view = renderPage();
+    await loaded();
+    tick('$.amount');
+    seen.push(`${BASE}&v=a`);
+    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    tick('$.note');
+    await user.click(within(tray()!).getByRole('button', { name: 'and state = NEW' }));
+    await user.click(within(tray()!).getByRole('button', { name: 'Show them' }));
+    await screen.findByText('somewhere else');
+
+    const picksBack = async () => {
+      await waitFor(() => expect(tray()).not.toBeNull());
+      expect(within(tray()!).getByText('$.amount = 12345678901234567890')).toBeInTheDocument();
+      expect(within(tray()!).getByText('from version 2')).toBeInTheDocument();
+      expect(within(tray()!).getByText('$.note = "old"')).toBeInTheDocument();
+      expect(within(tray()!).getByText('state = NEW')).toBeInTheDocument();
+      expect(box('$.note')).toBeChecked();
+    };
+    seen.back();
+    expect(href()).toBe(`${BASE}&v=a`);
+    await picksBack();
+
+    // A reload reads the entry as the browser kept it: a structured clone.
+    const kept = structuredClone(seen.location!.state);
+    const { pathname, search: address } = seen.location!;
+    view.unmount();
+    renderPage({ pathname, search: address, state: kept });
+    await picksBack();
+    // The number is sent as it was ticked, every digit.
+    await user.click(within(tray()!).getByRole('button', { name: 'Show them' }));
+    await screen.findByText('somewhere else');
+    const request = readFindRequest(structuredClone(seen.location!.state))!;
+    expect(JSON.stringify(request.conditions[0].condition)).toContain('"value":12345678901234567890');
+  });
+
+  it('picks in the entry that cannot be read are none', async () => {
+    renderPage({ pathname: '/instances/e1', search: '', state: { picks: '{"ticked":[{"pick":{"path":"amount"}}]}' } });
+    await loaded();
+    expect(tray()).toBeNull();
+  });
+
+  describe('Back to Instances', () => {
+    const FROM = { find: '{"modelRef":{"entityName":"shipment","modelVersion":1},"conditions":[],"columns":[]}', page: 3, job: 'j9' };
+    const backTo = () => screen.getByRole('link', { name: 'Back to Instances' });
+
+    it('takes the search it came from along, also once the view has changed', async () => {
+      const user = userEvent.setup();
+      renderPage({ pathname: '/instances/e1', search: '', state: { from: FROM } });
+      await loaded();
+      // A field selected by a click is pushed, by a key replaced: the entries keep where the page came from.
+      await user.click(within(item('$.note')!).getByTestId('value'));
+      expect(field()).toBe('$.note');
+      expect(seen.location!.state).toEqual({ from: FROM });
+      await user.keyboard('{ArrowDown}');
+      expect(field()).not.toBe('$.note');
+      expect(seen.location!.state).toEqual({ from: FROM });
+      await user.click(backTo());
+      await screen.findByText('somewhere else');
+      expect(seen.location!.pathname).toBe('/instances');
+      expect(Object.fromEntries(new URLSearchParams(seen.location!.search))).toEqual({ entityName: 'shipment', modelVersion: '1' });
+      expect(seen.location!.state).toEqual(FROM);
+    });
+
+    it('is the plain list for a page opened directly', async () => {
+      const user = userEvent.setup();
+      renderPage('/instances/e1');
+      await loaded();
+      await user.click(backTo());
+      await screen.findByText('somewhere else');
+      expect(seen.location!.state).toBeNull();
+    });
+
+    it('still takes it along after Show them and Back', async () => {
+      const user = userEvent.setup();
+      renderPage({ pathname: '/instances/e1', search: '', state: { from: FROM } });
+      await loaded();
+      tick('$.note');
+      await user.click(within(tray()!).getByRole('button', { name: 'Show them' }));
+      await screen.findByText('somewhere else');
+      seen.back();
+      await waitFor(() => expect(tray()).not.toBeNull());
+      expect(seen.location!.state).toMatchObject({ from: FROM });
+      await user.click(backTo());
+      await screen.findByText('somewhere else');
+      expect(seen.location!.state).toEqual(FROM);
+    });
   });
 });

@@ -20,6 +20,19 @@ export interface ViewState {
 const PARAMS = { version: 'v', field: 'field', compareWith: 'with', alone: 'alone' } as const;
 type Named = keyof typeof PARAMS;
 
+const stateOf = (state: unknown): Record<string, unknown> =>
+  typeof state === 'object' && state !== null && !Array.isArray(state) ? (state as Record<string, unknown>) : {};
+
+/**
+ * The history state a view change keeps. The entry it replaces keeps all of it: the picks and the search
+ * the page was opened from. A new entry keeps only that search, so that Back to Instances still finds it.
+ */
+function kept(state: unknown, how: 'push' | 'replace'): unknown {
+  if (how === 'replace') return state;
+  const { from } = stateOf(state);
+  return from === undefined ? null : { from };
+}
+
 /** The data router of the app, whose state is current the moment a navigation is done. */
 function useRouter() {
   const context = useContext(UNSAFE_DataRouterContext);
@@ -31,7 +44,7 @@ function useRouter() {
  * The view state in the search parameters `v`, `field`, `with`, `view=json`
  * and `alone`. Every other parameter stays as it is. A change pushes a new
  * history entry unless `replace` is asked for, and nothing happens when
- * nothing changes.
+ * nothing changes. The third function adds to the state of the history entry, in its place.
  *
  * It follows the router's own location, at once, not the location React
  * Router renders in a transition a frame or more later. The arrow keys move
@@ -40,7 +53,11 @@ function useRouter() {
  * late took the selection back, and a change built from it could undo a newer
  * one. Back and links count the moment they are done, like a change made here.
  */
-export function useViewState(): [ViewState, (change: Partial<ViewState>, how?: 'push' | 'replace') => void] {
+export function useViewState(): [
+  ViewState,
+  (change: Partial<ViewState>, how?: 'push' | 'replace') => void,
+  (state: Record<string, unknown>) => void,
+] {
   const router = useRouter();
   const current = useSyncExternalStore(router.subscribe, () => router.state.location);
   // Once the router is on another page, this one shows its own address until it is gone, and changes nothing.
@@ -78,10 +95,19 @@ export function useViewState(): [ViewState, (change: Partial<ViewState>, how?: '
         else out.delete('view');
       }
       if (out.toString() === params.toString()) return;
-      void navigate({ search: `?${out.toString()}` }, { replace: how === 'replace' });
+      void navigate({ search: `?${out.toString()}` }, { replace: how === 'replace', state: kept(now.state, how) });
     },
     [router, navigate, here],
   );
 
-  return [state, change];
+  const keep = useCallback(
+    (more: Record<string, unknown>) => {
+      const now = router.state.location;
+      if (now.pathname !== here) return;
+      void navigate({ search: now.search, hash: now.hash }, { replace: true, state: { ...stateOf(now.state), ...more } });
+    },
+    [router, navigate, here],
+  );
+
+  return [state, change, keep];
 }
