@@ -406,6 +406,15 @@ describe('Timeline transactions', () => {
     expect(option(/^Version 4,/)).toHaveAccessibleName(/^Version 4, loopback, NEW,/);
   });
 
+  it('reads loopback first when the save ran only automatic transitions, on the line and in the list', async () => {
+    const auto = version(4, { time: at(15, 12), transitions: ['Auto', 'Next'], loopback: true });
+    render(<Harness versions={[...THREE, auto]} shown="t4" />);
+    expect(option(/^Version 4,/)).toHaveTextContent('4 loopback, then Auto, Next');
+    expect(option(/^Version 4,/)).toHaveAccessibleName(/^Version 4, loopback, then Auto, Next, NEW,/);
+    await pick('List');
+    expect(option(/^Version 4,/)).toHaveTextContent(/^4loopback, then Auto, NextNEW/);
+  });
+
   it('names in the tooltip who executed a change made on someone else\'s behalf', () => {
     const versions = [version(1, { executedBy: 'p1' }), version(2, { person: 'ada', executedBy: 'obo-client' })];
     render(<Harness versions={versions} shown="t2" />);

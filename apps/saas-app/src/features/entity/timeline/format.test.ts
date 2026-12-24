@@ -44,6 +44,7 @@ describe('matchesFilter', () => {
   it('matches Created, loopback and Deleted', () => {
     expect(matchesFilter(version({ kind: 'created', transitions: [] }), 'created', BERLIN)).toBe(true);
     expect(matchesFilter(version({ transitions: [] }), 'loopback', BERLIN)).toBe(true);
+    expect(matchesFilter(version({ transitions: ['Auto'], loopback: true }), 'loopback', BERLIN)).toBe(true);
     expect(matchesFilter(version({ kind: 'deleted', transitions: [], transactionId: undefined }), 'deleted', BERLIN)).toBe(true);
   });
 });

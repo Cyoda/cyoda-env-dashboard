@@ -122,11 +122,21 @@ all" afterwards wins.
 
 ### 6.5 Timeline
 
-- One entry per version: number, transition (or Saved, Created), state, time, person. A deletion is a last
-  entry that cannot be opened.
+- One entry per version: number, transition, state, time and person, and its transaction. A deletion is a
+  last entry that cannot be opened. It has no transaction.
+- The transition is the one the save named, then those that ran by themselves after it. A save that named
+  none reads `loopback`, as cyoda-go calls it. When it ran automatic transitions, it reads `loopback, then`
+  and their names. The entity's workflow tells: none of the transitions is `manual` there. Without the
+  workflow, or with a transition it does not hold, the names stand alone. A creation reads Created.
+- Time and person share one line. When someone else made the change on the person's behalf, the tooltip
+  names who.
+- The line shows the transaction's first 8 characters, the list the whole id. A button beside it copies the
+  whole id; on the line, hover or focus shows it. A copy opens nothing and keeps the focus.
 - **Horizontal** while every version fits at about 104 px each, otherwise a **vertical** list grouped by day
   with a filter by person, transition, state or date. Line | List switches by hand; the choice holds until
   the page is left.
+- The list has the columns #, Transition, State, When, By and Transaction. Where they do not fit in one line,
+  the transaction goes on a second line.
 - With a field selected, each version is marked: changed the field, did not, or **not compared yet**. The last
   must never look like "did not". A legend explains the marks.
 - Times are in the browser's time zone, which is named; UTC is in the tooltip. The year appears when it is not
@@ -257,6 +267,8 @@ that cannot do this can view but not edit, and is told why. **[call]**
 | A version | `GET /entity/{id}?transactionId=` |
 | Versions | `GET /entity/{id}/changes` |
 | State and transition of each version | `GET /audit/entity/{id}`, state machine events |
+| Who made each version, for whom, its transaction | `GET /entity/{id}/changes` (`user`, `executedBy`, `transactionId`) |
+| Whether a save named its transition | `GET /model/{name}/{version}/workflow/export` (`manual`) |
 | Types, unique keys | `GET /model/export/SIMPLE_VIEW/{name}/{version}` **new** |
 | Check before saving | `POST /model/validate/{name}/{version}` **new** |
 | Transitions | `GET /entity/{id}/transitions` **new**, `GET /model/{name}/{version}/workflow/export` |
@@ -297,7 +309,9 @@ histories. Search conditions therefore travel within the tab only. **[call]**
 - **Speed.** With 10,000 rows open, scrolling is smooth, and selecting, opening and typing in search respond
   within 100 ms. Only the visible rows are drawn. Comparing long lists must not freeze the page.
 - **Keyboard.** Everything works without a mouse, with the shortcuts listed in the mockup's side panel. The
-  tree and the timeline are one Tab stop each, with arrow keys inside. Using a control never loses the focus.
+  tree is one Tab stop, with arrow keys inside. The timeline has two: the versions, with arrow keys inside,
+  then the copy button of the version the arrows are on (the shown version until they move). Using a control
+  never loses the focus.
   Tab goes from one edited field to the next.
 - **Screen readers.** The tree follows the ARIA tree pattern and works when only part of it is drawn.
   Versions, marks and toggles expose their state; changed counts, errors and saves are announced.

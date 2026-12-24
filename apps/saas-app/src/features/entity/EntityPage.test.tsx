@@ -849,6 +849,21 @@ describe('EntityPage timeline', () => {
     expect(await screen.findByText('The version in this link was not found. This is the latest one.')).toBeInTheDocument();
   });
 
+  it('reads loopback first for a save that ran only automatic transitions, by the entity\'s workflow', async () => {
+    const make = (transition: string, from: string, to: string) => ({
+      auditEventType: 'StateMachine', severity: 'INFO', utcTime: T2, transactionId: 'b', eventType: 'TRANSITION_MAKE',
+      state: from, data: { transition, newState: to, workflowName: 'wf' },
+    });
+    gateway.loadAuditEvents.mockResolvedValue({ items: [make('Check', 'NEW', 'SENT')], hasNext: false });
+    workflows.read.mockResolvedValue([
+      { version: '1.0', name: 'wf', initialState: 'NEW', states: { NEW: { transitions: [{ name: 'Check', next: 'SENT', manual: false }] } } },
+    ]);
+    renderPage();
+    await loaded();
+    await versionsBox();
+    await waitFor(() => expect(version(/^Version 2,/)).toHaveAccessibleName(/^Version 2, loopback, then Check, SENT,/));
+  });
+
   it('gives the shown and the latest version their state from the entity when the audit failed', async () => {
     const user = userEvent.setup();
     gateway.loadAuditEvents.mockRejectedValue(new Error('down'));

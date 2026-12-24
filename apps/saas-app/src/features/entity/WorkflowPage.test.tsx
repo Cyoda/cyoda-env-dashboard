@@ -18,6 +18,12 @@ vi.mock('../graph/GraphicalStateMachine', () => ({
 const gateway = { load: vi.fn(), loadChanges: vi.fn(), loadAuditEvents: vi.fn(), save: vi.fn() };
 vi.mock('../../api/instances', () => ({ getInstancesGateway: () => gateway }));
 vi.mock('../../api/models', () => ({ loadSimpleView: () => new Promise(() => {}) }));
+// The workflows tell a loopback from a named transition; none here.
+vi.mock('../../api/workflows/HttpWorkflowGateway', async (orig) => ({
+  ...(await orig<typeof import('../../api/workflows/HttpWorkflowGateway')>()),
+  readStoredWorkflows: async () => [],
+}));
+
 const workflows = { loadWorkflow: vi.fn() };
 vi.mock('../../api/workflows', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/workflows')>()),

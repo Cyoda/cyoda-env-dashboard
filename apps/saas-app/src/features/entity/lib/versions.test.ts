@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { ExactNumber } from '../../../api/exactJson';
 import type { AuditEvent, EntityChange } from '../../../api/instances';
 import type { Json } from './json';
-import { buildVersions, historyOf, markOf, versionLabel, workflowOf } from './versions';
+import type { WorkflowDoc } from '../../../api/workflows/workflowDocTypes';
+import { buildVersions, historyOf, markLoopbacks, markOf, versionLabel, workflowOf } from './versions';
 
 const T = '2026-01-01T10:00:00.000000Z';
 const upd = (tx: string, user = 'u'): EntityChange => ({ transactionId: tx, timestamp: T, user, changeType: 'UPDATE' });
@@ -71,6 +72,43 @@ describe('versionLabel', () => {
     expect(versionLabel({ ...base, kind: 'saved' })).toBe('loopback');
     expect(versionLabel({ ...base, kind: 'created' })).toBe('Created');
     expect(versionLabel({ ...base, kind: 'deleted' })).toBe('Deleted');
+  });
+});
+
+describe('markLoopbacks', () => {
+  // `Book` is named by a save; `Auto` and `Next` run by themselves.
+  const WF: WorkflowDoc[] = [{
+    version: '1.0', name: 'ship', initialState: 'NEW', states: {
+      NEW: { transitions: [{ name: 'Book', next: 'BOOKED', manual: true }, { name: 'Auto', next: 'CHECKED', manual: false }] },
+      BOOKED: { transitions: [{ name: 'Auto', next: 'DONE', manual: false }] },
+      CHECKED: { transitions: [{ name: 'Next', next: 'DONE', manual: false }] },
+    },
+  }];
+  const make = (tx: string, transition: string, from: string, workflowName = 'ship') =>
+    ev(tx, 'TRANSITION_MAKE', { transition, newState: 'X', workflowName }, from);
+  const label = (events: AuditEvent[]) => versionLabel(markLoopbacks(buildVersions([upd('b')], events), WF)[0]);
+
+  it('reads loopback first when every transition the save ran is automatic', () => {
+    expect(label([make('b', 'Next', 'CHECKED'), make('b', 'Auto', 'NEW')])).toBe('loopback, then Auto, Next');
+  });
+  it('reads as before when the first transition is manual: the save named it', () => {
+    expect(label([make('b', 'Auto', 'BOOKED'), make('b', 'Book', 'NEW')])).toBe('Book, Auto');
+  });
+  it('reads as before without the workflow, or when it does not hold the transition', () => {
+    const events = [make('b', 'Auto', 'NEW')];
+    expect(versionLabel(markLoopbacks(buildVersions([upd('b')], events), undefined)[0])).toBe('Auto');
+    expect(label([make('b', 'Gone', 'NEW')])).toBe('Gone');
+    expect(label([make('b', 'Auto', 'NEW', 'other')])).toBe('Auto');
+    expect(label([make('b', 'Auto', 'NOWHERE')])).toBe('Auto');
+  });
+  it('leaves a scheduled firing and a creation alone: neither is a save', () => {
+    const fired = [
+      ev('b', 'SCHEDULED_TRANSITION_FIRE', { transition: 'Auto', workflowName: 'ship', sourceState: 'NEW' }, 'CHECKED'),
+      make('b', 'Auto', 'NEW'),
+    ];
+    expect(label(fired)).not.toMatch(/^loopback/);
+    const created = buildVersions([create('a')], [make('a', 'Auto', 'NEW')]);
+    expect(versionLabel(markLoopbacks(created, WF)[0])).toBe('Auto');
   });
 });
 

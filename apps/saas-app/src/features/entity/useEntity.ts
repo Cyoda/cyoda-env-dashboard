@@ -8,7 +8,7 @@ import { readStoredWorkflows } from '../../api/workflows/HttpWorkflowGateway';
 import type { ModelRef, WorkflowDoc } from '../../api/workflows/workflowDocTypes';
 import { formatJson, type Json } from './lib/json';
 import { parseSimpleView, type Model } from './lib/model';
-import { buildVersions, type Version } from './lib/versions';
+import { buildVersions, markLoopbacks, type Version } from './lib/versions';
 
 const AUDIT_PAGE = 1000;
 const AUDIT_PAGES = 10;
@@ -184,9 +184,15 @@ export function useEntity(entityId: string): {
     retry,
   });
 
+  // Its workflows tell a save that named a transition from one that ran only automatic ones.
+  const workflows = useQuery({
+    ...workflowsQuery(resolvedRef ?? { entityName: '', modelVersion: 0 }),
+    enabled: resolvedRef !== undefined,
+  });
+
   const versions = useMemo(
-    () => (changes.data ? buildVersions(changes.data, events.data ?? []) : []),
-    [changes.data, events.data],
+    () => (changes.data ? markLoopbacks(buildVersions(changes.data, events.data ?? []), workflows.data) : []),
+    [changes.data, events.data, workflows.data],
   );
   const deleted = useMemo(() => versions.find((v) => v.kind === 'deleted'), [versions]);
 
