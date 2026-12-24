@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
+import { StyleProvider } from '@ant-design/cssinjs';
 import { parseExact } from '../../api/exactJson';
 import { redirectToLogin } from '../../api/redirect';
 import { ENTITY_DRAFT_KEY, SESSION_QUERY_KEY } from '../../auth/session';
@@ -105,7 +106,13 @@ function sessionEnds() {
   }
 }
 
-/** The page in a data router, as in the app, signed in as `person`. Every other address shows "somewhere else". */
+/**
+ * The page in a data router, as in the app, signed in as `person`. Every other address shows "somewhere else".
+ *
+ * Without antd's own styles, which it would put in the document as about 1,000 rules: jsdom matches every
+ * rule for each element whose style a role query or a click looks at, again after every change of the
+ * page, at some 15 ms an element. The page's own CSS stays, and with it what the page hides.
+ */
 function renderPage(url = BASE, person = PERSON) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(SESSION_QUERY_KEY, {
@@ -137,11 +144,13 @@ function renderPage(url = BASE, person = PERSON) {
     { initialEntries: [url] },
   );
   return render(
-    <App>
-      <QueryClientProvider client={client}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>
-    </App>,
+    <StyleProvider mock="server">
+      <App>
+        <QueryClientProvider client={client}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </App>
+    </StyleProvider>,
   );
 }
 
