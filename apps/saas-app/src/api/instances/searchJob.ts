@@ -5,7 +5,7 @@
  *
  * Spec: docs/superpowers/specs/2026-12-16-entity-viewer-design.md §7
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { axios } from '..';
 import { problemOf } from '../cyodaProblem';
@@ -39,7 +39,7 @@ type Config = Parameters<typeof axios.get>[1];
 const JOB_NOT_FOUND = 'SEARCH_JOB_NOT_FOUND';
 
 /** cyoda-go no longer has the search: it never existed, or it has expired. */
-function isExpired(error: unknown): boolean {
+export function isExpired(error: unknown): boolean {
   const { status, code } = problemOf(error);
   return status === 404 && code === JOB_NOT_FOUND;
 }
@@ -168,10 +168,17 @@ function cancelUnwatched(jobId: string): void {
  * Runs a search in the background while the page shows it. A new model or condition (compared by its JSON
  * text, every digit) starts a new search and cancels the one that runs; so does leaving the page. A search
  * that is done, failed or expired is not cancelled. Each run starts clean: nothing of an earlier one shows.
+ *
+ * `resume` is the job of an earlier run of this search, for a page that comes back to it: its status is read
+ * instead of a new search. Done, it shows at once; gone, it has expired; failed or cancelled, the search runs
+ * anew. Only the first run uses it: Search again starts a new search.
  */
-export function useSearchJob(ref?: ModelRef, condition?: unknown): SearchJob {
+export function useSearchJob(ref?: ModelRef, condition?: unknown, resume?: string): SearchJob {
   const key = ref && condition !== undefined ? JSON.stringify([ref.entityName, ref.modelVersion, condition]) : undefined;
   const [run, setRun] = useState(0);
+  // Read when a run starts, not a reason to start one.
+  const resumeRef = useRef(resume);
+  resumeRef.current = resume;
   const [current, setCurrent] = useState<Run | undefined>(undefined);
   // Until the effect writes the first news of a search, it runs.
   const shown: Run | undefined =
@@ -184,9 +191,12 @@ export function useSearchJob(ref?: ModelRef, condition?: unknown): SearchJob {
     const started = Date.now();
     const secondsNow = () => Math.floor((Date.now() - started) / 1000);
     const mine = (r: Run | undefined): r is Run => r?.key === key && r.run === run;
+    const resumed = run === 0 ? resumeRef.current : undefined;
     let left = false;
-    let jobId: string | undefined;
-    let running = true; // as far as cyoda-go told: only then is it cancelled
+    let jobId: string | undefined = resumed;
+    // As far as cyoda-go told: only then is it cancelled. A job taken up is running once its status says so.
+    let running = resumed === undefined;
+    let resuming = resumed !== undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let delay = FIRST_POLL;
     let failedCalls = 0;
@@ -224,6 +234,18 @@ export function useSearchJob(ref?: ModelRef, condition?: unknown): SearchJob {
       }
       if (left) return; // the answer of a search the page has left
       failedCalls = 0;
+      if (resuming) {
+        resuming = false;
+        if (status.state === 'failed' || status.state === 'cancelled') {
+          // Its result is of no use: the search runs anew.
+          jobId = undefined;
+          running = true;
+          update({ jobId: undefined });
+          submit();
+          return;
+        }
+        if (status.state === 'running') running = true;
+      }
       switch (status.state) {
         case 'running':
           schedule();
@@ -242,21 +264,30 @@ export function useSearchJob(ref?: ModelRef, condition?: unknown): SearchJob {
       }
     }
 
-    // React's StrictMode runs this twice in development: the first search is cancelled once its id is known.
-    startSearch({ entityName, modelVersion }, searched).then(
-      (id) => {
-        if (left) {
-          cancelUnwatched(id);
-          return;
-        }
-        jobId = id;
-        update({ jobId: id });
-        schedule();
-      },
-      (error) => {
-        end({ state: 'failed', detail: problemOf(error).detail ?? 'The search could not be started.' });
-      },
-    );
+    function submit() {
+      // React's StrictMode runs this twice in development: the first search is cancelled once its id is known.
+      startSearch({ entityName, modelVersion }, searched).then(
+        (id) => {
+          if (left) {
+            cancelUnwatched(id);
+            return;
+          }
+          jobId = id;
+          update({ jobId: id });
+          schedule();
+        },
+        (error) => {
+          end({ state: 'failed', detail: problemOf(error).detail ?? 'The search could not be started.' });
+        },
+      );
+    }
+
+    if (resumed !== undefined) {
+      update({ jobId: resumed });
+      void poll();
+    } else {
+      submit();
+    }
 
     return () => {
       left = true;

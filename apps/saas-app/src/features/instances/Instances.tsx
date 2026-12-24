@@ -4,9 +4,9 @@
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.6;
  * docs/superpowers/specs/2026-12-16-entity-viewer-design.md §7 (the results of a search, page by page)
  */
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Input, Space, Table, Typography } from 'antd';
+import { Alert, Button, Input, Space, Table, Typography, type InputRef } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { ModelPicker } from '../../components/ModelPicker';
@@ -20,7 +20,7 @@ import {
   type EntitySummary,
   type FindRequest,
 } from '../../api/instances';
-import { useSearchJob, useSearchPage, type SearchJob } from '../../api/instances/searchJob';
+import { isExpired, useSearchJob, useSearchPage, type SearchJob } from '../../api/instances/searchJob';
 import { AdvancedSearchDrawer } from './AdvancedSearchDrawer';
 import { cellText, columnTitle } from './columns';
 
@@ -31,6 +31,22 @@ const ADVANCED = 'Advanced search';
 
 const CHIPS: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, listStyle: 'none', margin: 0, padding: 0 };
 const CHIP: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4 };
+
+/**
+ * What the history entry keeps besides the search: the page of the result shown, from 0, and the job that
+ * found it, once done. Back from an opened entity comes to that page of that result.
+ */
+function entryOf(state: unknown): { page: number; job?: string } {
+  const entry = typeof state === 'object' && state !== null ? (state as Record<string, unknown>) : {};
+  const page = typeof entry.page === 'number' && Number.isSafeInteger(entry.page) && entry.page > 0 ? entry.page : 0;
+  return { page, job: typeof entry.job === 'string' && entry.job !== '' ? entry.job : undefined };
+}
+
+/** Where the focus goes once removed chips are gone: the chip in place of the removed one, or the one before. */
+interface ChipFocus {
+  chips: number;
+  index: number;
+}
 
 const sameModel = (a: ModelRef, b: ModelRef) => a.entityName === b.entityName && a.modelVersion === b.modelVersion;
 
@@ -83,16 +99,21 @@ export const Instances: React.FC = () => {
   const stored = useMemo(() => readFindRequest(location.state), [location.state]);
   const find: FindRequest | undefined =
     stored && modelRef && sameModel(stored.modelRef, modelRef) && stored.conditions.length > 0 ? stored : undefined;
+  const entry = useMemo(() => entryOf(location.state), [location.state]);
   const condition = useMemo(() => find && allOf(find.conditions.map((c) => c.condition)), [find]);
   const searchKey = find && JSON.stringify([find.modelRef, condition]);
 
   // Cancel stops the search that runs: the job hook cancels a search it no longer gets.
   const [cancelledKey, setCancelledKey] = useState<string>();
   const cancelled = searchKey !== undefined && cancelledKey === searchKey;
-  const job = useSearchJob(cancelled ? undefined : find?.modelRef, cancelled ? undefined : condition);
-  // The page of the result, from 0; a new search starts at the first.
-  const [at, setAt] = useState<{ key?: string; page: number }>({ page: 0 });
-  const resultPage = at.key === searchKey ? at.page : 0;
+  const job = useSearchJob(
+    cancelled ? undefined : find?.modelRef,
+    cancelled ? undefined : condition,
+    cancelled ? undefined : entry.job,
+  );
+  // The page kept in the entry; a search found anew may have fewer.
+  const pages = Math.max(1, Math.ceil((job.total ?? 0) / PAGE_SIZE));
+  const resultPage = job.state === 'done' ? Math.min(entry.page, pages - 1) : entry.page;
   const found = useSearchPage(job, resultPage, PAGE_SIZE);
 
   const query = useQuery({
@@ -104,13 +125,25 @@ export const Instances: React.FC = () => {
     enabled: modelRef !== null && find === undefined,
   });
 
-  /** Puts the search in this history entry, or takes it out: reload and Back keep what it has now. */
-  const setFind = (next: FindRequest | undefined) => {
-    navigate(
-      { pathname: location.pathname, search: location.search },
-      { replace: true, state: next ? writeFindRequest(next) : null },
-    );
+  /**
+   * Puts the search in this history entry, or takes it out: reload and Back keep what it has now. A new
+   * search starts at its first page.
+   */
+  const setFind = (next: FindRequest | undefined, page = 0, jobId?: string) => {
+    const state = next ? { ...writeFindRequest(next), page, ...(jobId ? { job: jobId } : {}) } : null;
+    navigate({ pathname: location.pathname, search: location.search }, { replace: true, state });
   };
+
+  // A done search keeps its job in the entry, to be taken up on the way Back.
+  const doneJob = find && job.state === 'done' ? job.jobId : undefined;
+  useEffect(() => {
+    if (find && doneJob && entry.job !== doneJob) {
+      navigate(
+        { pathname: location.pathname, search: location.search },
+        { replace: true, state: { ...writeFindRequest(find), page: entry.page, job: doneJob } },
+      );
+    }
+  }, [find, doneJob, entry, navigate, location.pathname, location.search]);
 
   // A new address has no state: another model drops the conditions.
   const setModel = (next: { entityName: string; modelVersion: number } | null) => {
@@ -138,8 +171,8 @@ export const Instances: React.FC = () => {
     }
     setIdsError(null);
     setFilteredIds(ids.length > 0 ? ids : null);
-    // The ids are searched instead of the conditions.
-    if (find) setFind(undefined);
+    // Ids are searched instead of the conditions; no ids leave them.
+    if (find && ids.length > 0) setFind(undefined);
   };
 
   // The typed search becomes one more chip, in place of an earlier typed one.
@@ -155,22 +188,38 @@ export const Instances: React.FC = () => {
     });
   };
 
-  // A removed chip hands the focus on to the one now in its place, or to the one before.
+  // A removed chip hands the focus on to the one now in its place, or to the one before, or, after the
+  // last, to the id search. It waits for the removal to show: other renders may come first.
   const chipList = useRef<HTMLUListElement>(null);
-  const focusNext = useRef<number>();
+  const idInput = useRef<InputRef>(null);
+  const statusLine = useRef<HTMLDivElement>(null);
+  const chipFocus = useRef<ChipFocus>();
+  const chipsShown = find?.conditions.length ?? 0;
   useLayoutEffect(() => {
-    const index = focusNext.current;
-    if (index === undefined) return;
-    focusNext.current = undefined;
+    const target = chipFocus.current;
+    if (target === undefined || target.chips !== chipsShown) return;
+    chipFocus.current = undefined;
     const buttons = chipList.current?.querySelectorAll<HTMLElement>('[data-remove]');
-    if (buttons && buttons.length > 0) buttons[Math.min(index, buttons.length - 1)].focus();
+    if (buttons && buttons.length > 0) buttons[Math.min(target.index, buttons.length - 1)].focus();
+    else idInput.current?.focus();
   });
 
   const removeCondition = (index: number) => {
     if (!find) return;
-    focusNext.current = index;
     const conditions = find.conditions.filter((_, i) => i !== index);
+    chipFocus.current = { chips: conditions.length, index };
     setFind(conditions.length > 0 ? { ...find, conditions } : undefined);
+  };
+
+  // Cancel and Search again give way to another control: the focus goes to the line that says what happens.
+  const cancel = () => {
+    setCancelledKey(searchKey);
+    statusLine.current?.focus();
+  };
+  const searchAgain = () => {
+    if (cancelled) setCancelledKey(undefined);
+    else job.again();
+    statusLine.current?.focus();
   };
 
   const columns = [
@@ -199,8 +248,7 @@ export const Instances: React.FC = () => {
 
   const currentValue = modelRef ? { entityName: modelRef.entityName, modelVersion: modelRef.modelVersion } : null;
   const shown = find !== undefined && !cancelled && job.state === 'done';
-  const pages = Math.max(1, Math.ceil((job.total ?? 0) / PAGE_SIZE));
-  const toPage = (next: number) => setAt({ key: searchKey, page: next });
+  const toPage = (next: number) => find && setFind(find, next, doneJob);
 
   return (
     <Space direction="vertical" style={{ width: '100%', padding: 16 }} size="middle">
@@ -210,6 +258,7 @@ export const Instances: React.FC = () => {
       </Space>
       <Space>
         <Input
+          ref={idInput}
           placeholder="Search by id (comma-separated)"
           value={idsRaw}
           onChange={(e) => setIdsRaw(e.target.value)}
@@ -224,7 +273,8 @@ export const Instances: React.FC = () => {
           <ul ref={chipList} aria-label="Conditions" style={CHIPS}>
             {find.conditions.map((c, i) => (
               <li key={`${i}:${c.text}`} style={CHIP}>
-                <code title={c.text}>{c.text}</code>
+                {/* A typed search shows what it searches, digit for digit, on hover. */}
+                <code title={c.text === ADVANCED ? JSON.stringify(c.condition) : c.text}>{c.text}</code>
                 <Button
                   size="small"
                   type="text"
@@ -237,15 +287,11 @@ export const Instances: React.FC = () => {
               </li>
             ))}
           </ul>
-          <div role="status">
-            <SearchState
-              job={job}
-              cancelled={cancelled}
-              onCancel={() => setCancelledKey(searchKey)}
-              onAgain={() => (cancelled ? setCancelledKey(undefined) : job.again())}
-            />
+          <div role="status" ref={statusLine} tabIndex={-1}>
+            <SearchState job={job} cancelled={cancelled} onCancel={cancel} onAgain={searchAgain} />
           </div>
-          {shown && found.isError && (
+          {/* An expired result says so in the line above. */}
+          {shown && found.isError && !isExpired(found.error) && (
             <Alert
               type="error"
               message="This page could not be read."

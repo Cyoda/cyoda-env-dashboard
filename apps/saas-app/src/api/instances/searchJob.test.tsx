@@ -158,10 +158,10 @@ describe('useSearchJob', () => {
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
-  function mount(props: { ref?: ModelRef; condition?: unknown } = { ref, condition }) {
+  function mount(props: { ref?: ModelRef; condition?: unknown; resume?: string } = { ref, condition }) {
     return renderHook(
-      ({ ref: r, condition: c }: { ref?: ModelRef; condition?: unknown }) => {
-        const job = useSearchJob(r, c);
+      ({ ref: r, condition: c, resume }: { ref?: ModelRef; condition?: unknown; resume?: string }) => {
+        const job = useSearchJob(r, c, resume);
         // React Query renders anew only for what was read in a render.
         const { data } = useSearchPage(job, 0, 20);
         return { job, data };
@@ -395,5 +395,60 @@ describe('useSearchJob', () => {
     await wait(10);
     expect(result.current.job.state).toBe('expired');
     expect(calls.filter((c) => c.url === `/search/async/${A}`)).toHaveLength(1); // not tried again
+  });
+
+  describe('takes up the job of an earlier run', () => {
+    it('done: shows it at once, without a new search, and reads its pages', async () => {
+      serve({ statuses: [done(2)] });
+      const { result, unmount } = mount({ ref, condition, resume: B });
+      await wait(0);
+      expect(statusCalls().map((c) => c.url)).toEqual([`/search/async/${B}/status`]);
+      expect(posts()).toEqual([]);
+      expect(result.current.job).toMatchObject({ state: 'done', total: 2, jobId: B });
+      await wait(10);
+      expect(calls.filter((c) => c.url === `/search/async/${B}`)).toHaveLength(1);
+      expect(result.current.data?.total).toBe(2);
+      unmount();
+      await wait(0);
+      expect(cancels()).toEqual([]);
+    });
+
+    it('gone: it has expired, and Search again runs a new search', async () => {
+      serve({ statuses: [notFound, RUNNING] });
+      const { result } = mount({ ref, condition, resume: B });
+      await wait(0);
+      expect(result.current.job.state).toBe('expired');
+      expect(posts()).toEqual([]);
+      act(() => result.current.job.again());
+      await wait(0);
+      expect(posts()).toHaveLength(1);
+      expect(result.current.job).toMatchObject({ state: 'running', jobId: A });
+    });
+
+    it.each([
+      ['failed', status('FAILED', { failureReason: 'no' })],
+      ['cancelled', status('CANCELLED')],
+    ])('%s: the search runs anew', async (_, answer) => {
+      serve({ statuses: [answer, RUNNING] });
+      const { result } = mount({ ref, condition, resume: B });
+      await wait(0);
+      expect(posts()).toHaveLength(1);
+      expect(result.current.job).toMatchObject({ state: 'running', jobId: A });
+      await wait(400);
+      expect(statusCalls().at(-1)!.url).toBe(`/search/async/${A}/status`);
+      expect(cancels()).toEqual([]);
+    });
+
+    it('still running: it is watched, and cancelled when the page is left', async () => {
+      serve({ statuses: [RUNNING] });
+      const { result, unmount } = mount({ ref, condition, resume: B });
+      await wait(400);
+      expect(result.current.job).toMatchObject({ state: 'running', jobId: B });
+      expect(statusCalls().length).toBe(2);
+      expect(posts()).toEqual([]);
+      unmount();
+      await wait(0);
+      expect(cancels()).toEqual([`/search/async/${B}/cancel`]);
+    });
   });
 });

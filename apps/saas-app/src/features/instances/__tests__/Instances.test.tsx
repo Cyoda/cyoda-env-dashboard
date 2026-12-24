@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -17,7 +18,10 @@ vi.mock('../../../api/instances', async () => {
   return { ...actual, getInstancesGateway: vi.fn() };
 });
 
-vi.mock('../../../api/instances/searchJob', () => ({ useSearchJob: vi.fn(), useSearchPage: vi.fn() }));
+vi.mock('../../../api/instances/searchJob', async () => {
+  const actual = await vi.importActual<typeof import('../../../api/instances/searchJob')>('../../../api/instances/searchJob');
+  return { ...actual, useSearchJob: vi.fn(), useSearchPage: vi.fn() };
+});
 
 vi.mock('../../../api/queries', async () => {
   const actual = await vi.importActual<typeof import('../../../api/queries')>('../../../api/queries');
@@ -211,8 +215,8 @@ const REQUEST: FindRequest = {
 };
 const ADDRESS = '?entityName=shipment&modelVersion=1';
 /** The entry as the browser keeps it: state goes through a structured clone. */
-const withFind = (request: FindRequest): Entry => ({
-  pathname: '/instances', search: ADDRESS, state: structuredClone(writeFindRequest(request)),
+const withFind = (request: FindRequest, more: Record<string, unknown> = {}): Entry => ({
+  pathname: '/instances', search: ADDRESS, state: structuredClone({ ...writeFindRequest(request), ...more }),
 });
 const lastSearch = () => vi.mocked(useSearchJob).mock.calls.at(-1)!;
 const chips = () => within(screen.getByRole('list', { name: 'Conditions' })).getAllByRole('listitem').map((li) => li.textContent);
@@ -342,7 +346,7 @@ describe('Instances — the results of a search with conditions', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     // No search is watched any more: the job hook cancels the one that ran.
-    expect(lastSearch()).toEqual([undefined, undefined]);
+    expect(lastSearch()).toEqual([undefined, undefined, undefined]);
     expect(screen.getByRole('status')).toHaveTextContent('Search cancelled.');
     expect(chips()).toHaveLength(3);
     await user.click(screen.getByRole('button', { name: 'Search again' }));
@@ -408,5 +412,105 @@ describe('Instances — the results of a search with conditions', () => {
     await waitFor(() => expect(list).toHaveBeenLastCalledWith(ref, { entityIds: ['a', 'b'] }));
     expect(screen.queryByRole('list', { name: 'Conditions' })).not.toBeInTheDocument();
     expect(readFindRequest(seen.state)).toBeUndefined();
+  });
+
+  it('a search with no ids leaves the conditions', async () => {
+    const user = userEvent.setup();
+    const { list } = plainList();
+    renderAt(withFind(REQUEST));
+    await user.click(screen.getByRole('button', { name: /^Search$/i }));
+    expect(chips()).toHaveLength(3);
+    expect(readFindRequest(seen.state)?.conditions).toHaveLength(3);
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('the chip of a typed search shows what it searches, digit for digit', () => {
+    plainList();
+    renderAt(withFind({ ...REQUEST, conditions: [{ text: 'Advanced search', condition: amount }] }));
+    expect(screen.getByText('Advanced search')).toHaveAttribute('title', JSON.stringify(amount));
+    expect(JSON.stringify(amount)).toContain(`"value":${BIG}`);
+  });
+
+  it('Back from an opened result comes to the same page of the same result', async () => {
+    const user = userEvent.setup();
+    current = MANY;
+    plainList();
+    renderAt(withFind(REQUEST), ['/start']);
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    // The entry keeps the page and the job that found it; the address stays as it was.
+    expect(seen.state).toMatchObject({ page: 1, job: 'j1' });
+    expect(seen.search).toBe(ADDRESS);
+    await user.click(within(screen.getByRole('row', { name: /e21/ })).getByRole('button', { name: 'Open' }));
+    expect(await screen.findByText('at /instances/e21')).toBeInTheDocument();
+    vi.mocked(useSearchJob).mockClear();
+    act(() => go(-1));
+    expect(screen.getByText('Page 2 of 61')).toBeInTheDocument();
+    // The done job is taken up, not searched anew.
+    expect(vi.mocked(useSearchJob).mock.calls[0][2]).toBe('j1');
+    expect(useSearchPage).toHaveBeenLastCalledWith(MANY, 1, 20);
+  });
+
+  it('a kept page past the last shows the last', () => {
+    current = MANY;
+    plainList();
+    renderAt(withFind(REQUEST, { page: 99, job: 'j1' }));
+    expect(screen.getByText('Page 61 of 61')).toBeInTheDocument();
+    expect(useSearchPage).toHaveBeenLastCalledWith(MANY, 60, 20);
+  });
+
+  it('a page whose result has expired does not say it could not be read', () => {
+    const response = {
+      status: 404, statusText: '', headers: {}, config: { headers: new AxiosHeaders() },
+      data: { status: 404, detail: 'search job not found', properties: { errorCode: 'SEARCH_JOB_NOT_FOUND' } },
+    };
+    const error = new AxiosError('refused', undefined, response.config, undefined, response);
+    const gone = { data: undefined, isLoading: false, isError: true, error, refetch: vi.fn() };
+    vi.mocked(useSearchPage).mockReturnValue(gone as unknown as SearchPageResult);
+    plainList();
+    renderAt(withFind(REQUEST));
+    expect(screen.queryByText('This page could not be read.')).not.toBeInTheDocument();
+  });
+});
+
+describe('Instances — the focus stays', () => {
+  beforeEach(() => { vi.mocked(getInstancesGateway).mockReset(); });
+
+  it.each([
+    ['the next chip', 1, 'Remove state = SENT'],
+    ['the chip before, after the last one', 2, '$.legs[*].mode = "SEA"'],
+  ])('a removed chip hands it to %s', async (_, index, next) => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(withFind(REQUEST));
+    await user.click(screen.getByRole('button', { name: `Remove ${REQUEST.conditions[index].text}` }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: next.startsWith('Remove') ? next : `Remove ${next}` }));
+  });
+
+  it('after the only chip, it goes to the id search', async () => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(withFind({ ...REQUEST, conditions: [REQUEST.conditions[2]] }));
+    await user.click(screen.getByRole('button', { name: 'Remove state = SENT' }));
+    expect(document.activeElement).toBe(screen.getByPlaceholderText(/Search by id/i));
+  });
+
+  it('Cancel and Search again hand it to the status line', async () => {
+    const user = userEvent.setup();
+    current = RUNNING;
+    plainList();
+    renderAt(withFind(REQUEST));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(document.activeElement).toBe(screen.getByRole('status'));
+    await user.click(screen.getByRole('button', { name: 'Search again' }));
+    expect(document.activeElement).toBe(screen.getByRole('status'));
+  });
+
+  it('Search again after an expired result hands it to the status line', async () => {
+    const user = userEvent.setup();
+    current = EXPIRED;
+    plainList();
+    renderAt(withFind(REQUEST));
+    await user.click(screen.getByRole('button', { name: 'Search again' }));
+    expect(document.activeElement).toBe(screen.getByRole('status'));
   });
 });
