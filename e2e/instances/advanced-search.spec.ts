@@ -1,4 +1,5 @@
 import { test, expect, workflow } from '../fixtures/testModel';
+import { axeFindings } from '../entity/entity';
 
 test('Advanced Search drawer accepts JSON and replaces table', async ({ page, order }) => {
   await page.goto(order.list);
@@ -47,19 +48,41 @@ test('an advanced search with 1,100 matches comes page by page, to the last', as
   await expect(status).toHaveText('1,100 found', { timeout: 30_000 });
   const rows = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Open' }) });
   await expect(rows).toHaveCount(20);
-  await expect(page.getByText(`Page 1 of ${PAGES}`)).toBeVisible();
+  const pages = page.getByRole('navigation', { name: 'Pages of the result' });
+  await expect(pages).toContainText(`Page 1 of ${PAGES}`);
+  const button = (name: string) => pages.getByRole('button', { name, exact: true });
+  await button('Next').click();
+  await expect(pages).toContainText(`Page 2 of ${PAGES}`);
 
-  const next = page.getByRole('button', { name: 'Next' });
-  for (let at = 2; at <= PAGES; at++) {
-    await next.click();
-    await expect(page.getByText(`Page ${at} of ${PAGES}`)).toBeVisible();
-  }
-  await expect(next).toBeDisabled();
+  // Last: the last page, and the button keeps the focus, now off.
+  await button('Last').click();
+  await expect(pages).toContainText(`Page ${PAGES} of ${PAGES}`);
   await expect(rows).toHaveCount(20);
   await expect(rows.first()).toContainText(model.entityName);
+  await expect(button('Last')).toHaveAttribute('aria-disabled', 'true');
+  await expect(button('Next')).toHaveAttribute('aria-disabled', 'true');
+  await expect(button('Last')).toBeFocused();
+
+  // First, then the last page by its number, by keyboard.
+  await button('First').press('Enter');
+  await expect(pages).toContainText(`Page 1 of ${PAGES}`);
+  await expect(button('First')).toBeFocused();
+  const number = pages.getByRole('textbox', { name: 'Go to page' });
+  await number.fill(String(PAGES));
+  await number.press('Enter');
+  await expect(pages).toContainText(`Page ${PAGES} of ${PAGES}`);
+  await expect(number).toBeFocused();
+  await expect(rows).toHaveCount(20);
+
+  // A page that is not there says so and goes nowhere.
+  await number.fill(String(PAGES + 1));
+  await number.press('Enter');
+  await expect(pages.getByRole('alert')).toHaveText(`Enter a page from 1 to ${PAGES}.`);
+  await expect(pages).toContainText(`Page ${PAGES} of ${PAGES}`);
+  expect(await axeFindings(page)).toEqual([]);
 
   // Reload keeps the page: it is in the history entry, with the search.
   await page.reload();
-  await expect(page.getByText(`Page ${PAGES} of ${PAGES}`)).toBeVisible();
+  await expect(pages).toContainText(`Page ${PAGES} of ${PAGES}`);
   await expect(rows).toHaveCount(20);
 });

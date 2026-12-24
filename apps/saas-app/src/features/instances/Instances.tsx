@@ -4,9 +4,9 @@
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.6;
  * docs/superpowers/specs/2026-12-16-entity-viewer-design.md §7 (the results of a search, page by page)
  */
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Input, Space, Table, Typography, type InputRef } from 'antd';
+import { Alert, Button, Input, Space, Table, Typography, theme, type InputRef } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { ModelPicker } from '../../components/ModelPicker';
@@ -80,6 +80,68 @@ function SearchState({ job, cancelled, onCancel, onAgain }: {
         </Space>
       );
   }
+}
+
+/**
+ * The pages of a result: First, Previous, Next, Last, and a page number with Enter. A button that is off says
+ * so with aria-disabled, so that it keeps the focus once it has taken the person to the end.
+ */
+function ResultPages({ page, pages, onPage }: { page: number; pages: number; onPage(page: number): void }) {
+  const { token } = theme.useToken();
+  const [typed, setTyped] = useState('');
+  const [wrong, setWrong] = useState(false);
+  const problemId = useId();
+  const offLook: React.CSSProperties = {
+    color: token.colorTextDisabled,
+    background: token.colorBgContainerDisabled,
+    cursor: 'not-allowed',
+  };
+  const step = (label: string, to: number, off: boolean) => (
+    <Button aria-disabled={off || undefined} style={off ? offLook : undefined} onClick={() => !off && onPage(to)}>
+      {label}
+    </Button>
+  );
+  const go = () => {
+    const n = /^\s*[0-9]+\s*$/.test(typed) ? Number(typed) : NaN;
+    if (!(n >= 1 && n <= pages)) {
+      setWrong(true);
+      return;
+    }
+    setTyped('');
+    onPage(n - 1);
+  };
+  return (
+    <nav aria-label="Pages of the result">
+      <Space wrap>
+        {step('First', 0, page <= 0)}
+        {step('Previous', page - 1, page <= 0)}
+        <span>{`Page ${page + 1} of ${pages}`}</span>
+        {step('Next', page + 1, page >= pages - 1)}
+        {step('Last', pages - 1, page >= pages - 1)}
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          Go to page
+          <Input
+            inputMode="numeric"
+            value={typed}
+            status={wrong ? 'error' : undefined}
+            aria-invalid={wrong || undefined}
+            aria-describedby={wrong ? problemId : undefined}
+            style={{ width: 72 }}
+            onChange={(e) => {
+              setTyped(e.target.value);
+              setWrong(false);
+            }}
+            onPressEnter={go}
+          />
+        </label>
+      </Space>
+      {wrong && (
+        <div id={problemId} role="alert">
+          <Text type="danger">{`Enter a page from 1 to ${pages}.`}</Text>
+        </div>
+      )}
+    </nav>
+  );
 }
 
 export const Instances: React.FC = () => {
@@ -313,13 +375,7 @@ export const Instances: React.FC = () => {
           scroll={{ x: 'max-content' }}
         />
       )}
-      {shown && (
-        <Space>
-          <Button disabled={resultPage <= 0} onClick={() => toPage(resultPage - 1)}>Previous</Button>
-          <span>{`Page ${resultPage + 1} of ${pages}`}</span>
-          <Button disabled={resultPage >= pages - 1} onClick={() => toPage(resultPage + 1)}>Next</Button>
-        </Space>
-      )}
+      {shown && <ResultPages page={resultPage} pages={pages} onPage={toPage} />}
       {find === undefined && filteredIds === null && (
         <Space>
           <Button disabled={page <= 1} onClick={() => setPage(page - 1)}>Prev</Button>

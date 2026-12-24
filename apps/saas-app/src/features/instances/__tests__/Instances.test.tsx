@@ -472,6 +472,83 @@ describe('Instances — the results of a search with conditions', () => {
   });
 });
 
+describe('Instances — the pages of a result', () => {
+  beforeEach(() => {
+    vi.mocked(getInstancesGateway).mockReset();
+    current = MANY;
+    plainList();
+  });
+  const pageBox = () => screen.getByRole('textbox', { name: 'Go to page' });
+  const button = (name: string) => screen.getByRole('button', { name });
+
+  it('First and Last go to the ends; each is off there, and keeps the focus', async () => {
+    const user = userEvent.setup();
+    renderAt(withFind(REQUEST));
+    expect(screen.getByRole('navigation', { name: 'Pages of the result' })).toBeInTheDocument();
+    expect(button('First')).toHaveAttribute('aria-disabled', 'true');
+    expect(button('Previous')).toHaveAttribute('aria-disabled', 'true');
+
+    await user.click(button('Last'));
+    expect(screen.getByText('Page 61 of 61')).toBeInTheDocument();
+    expect(useSearchPage).toHaveBeenLastCalledWith(MANY, 60, 20);
+    expect(seen.state).toMatchObject({ page: 60, job: 'j1' });
+    expect(seen.search).toBe(ADDRESS);
+    // Off now, and still focused: a button that is off keeps the focus.
+    expect(button('Last')).toHaveAttribute('aria-disabled', 'true');
+    expect(button('Next')).toHaveAttribute('aria-disabled', 'true');
+    expect(document.activeElement).toBe(button('Last'));
+    // Pressed while off, it does nothing.
+    await user.click(button('Last'));
+    await user.click(button('Next'));
+    expect(seen.state).toMatchObject({ page: 60 });
+
+    await user.click(button('First'));
+    expect(screen.getByText('Page 1 of 61')).toBeInTheDocument();
+    expect(seen.state).toMatchObject({ page: 0, job: 'j1' });
+    expect(document.activeElement).toBe(button('First'));
+    expect(button('Last')).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('a page number and Enter go to that page; the focus stays in the box', async () => {
+    const user = userEvent.setup();
+    renderAt(withFind(REQUEST), ['/start']);
+    await user.click(pageBox());
+    await user.keyboard('42{Enter}');
+    expect(screen.getByText('Page 42 of 61')).toBeInTheDocument();
+    expect(useSearchPage).toHaveBeenLastCalledWith(MANY, 41, 20);
+    expect(seen.state).toMatchObject({ page: 41, job: 'j1' });
+    expect(document.activeElement).toBe(pageBox());
+    expect(pageBox()).toHaveValue('');
+
+    // Open a result and come Back: the same page.
+    await user.keyboard('2{Enter}');
+    expect(screen.getByText('Page 2 of 61')).toBeInTheDocument();
+    await user.click(within(screen.getByRole('row', { name: /e21/ })).getByRole('button', { name: 'Open' }));
+    expect(await screen.findByText('at /instances/e21')).toBeInTheDocument();
+    act(() => go(-1));
+    expect(screen.getByText('Page 2 of 61')).toBeInTheDocument();
+  });
+
+  it.each([['0'], ['62'], ['abc'], ['2.5'], ['']])('"%s" says which pages there are and goes nowhere', async (typed) => {
+    const user = userEvent.setup();
+    renderAt(withFind(REQUEST));
+    await user.click(button('Next'));
+    await user.click(pageBox());
+    await user.keyboard(`${typed}{Enter}`);
+    expect(screen.getByText('Page 2 of 61')).toBeInTheDocument();
+    expect(seen.state).toMatchObject({ page: 1 });
+    const problem = screen.getByRole('alert');
+    expect(problem).toHaveTextContent('Enter a page from 1 to 61.');
+    expect(pageBox()).toHaveAttribute('aria-invalid', 'true');
+    expect(pageBox()).toHaveAccessibleDescription('Enter a page from 1 to 61.');
+    expect(document.activeElement).toBe(pageBox());
+    // Typing again takes the message away.
+    await user.keyboard('{Backspace}3');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(pageBox()).not.toHaveAttribute('aria-invalid');
+  });
+});
+
 describe('Instances — the focus stays', () => {
   beforeEach(() => { vi.mocked(getInstancesGateway).mockReset(); });
 
