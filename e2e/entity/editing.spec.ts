@@ -1,8 +1,7 @@
-import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 import { readFixture } from '../dashboard/providers';
 import { test, expect, workflow, type ChangeLevel, type Cyoda, type ModelRef } from '../fixtures/testModel';
-import { openEntity, panel, row, storeEntity, tree, useTheme, versions } from './entity';
+import { axeFindings, openEntity, panel, row, settled, storeEntity, tabTo, tree, useTheme, versions } from './entity';
 
 /**
  * Editing, the review, saving and transitions, against a real cyoda-go. Each
@@ -46,15 +45,6 @@ async function writeJson(page: Page, text: string): Promise<void> {
   await editor.click();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText(text);
-}
-
-/** Presses Tab (or Shift+Tab) until the target has the focus. */
-async function tabTo(page: Page, target: Locator, backwards = false): Promise<void> {
-  for (let i = 0; i < 80; i++) {
-    if (await target.evaluate((el) => el === document.activeElement)) return;
-    await page.keyboard.press(backwards ? 'Shift+Tab' : 'Tab');
-  }
-  throw new Error(`Tab never reached ${target}`);
 }
 
 test('counts the changes on the second line while editing, and steps to them', async ({ page, cyoda, model }) => {
@@ -279,26 +269,6 @@ test('edits and saves by keyboard alone', async ({ page, cyoda, model }) => {
   await expect(saved(page, 'Saved as version 2.')).toBeVisible();
   expect(await stored(cyoda, id)).toEqual({ code: 'A12', note: 'via JFK and back' });
 });
-
-/** Waits until what moves or changes colour on the page now has ended; endless ones, such as a spinner, are not waited for. */
-async function settled(page: Page): Promise<void> {
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
-        .map((a) => a.finished.catch(() => undefined)),
-    ),
-  );
-}
-
-/** What axe finds on the whole page, by rule and element. */
-async function axeFindings(page: Page): Promise<{ rule: string; targets: string[] }[]> {
-  // Colours are measured where they end: a dialog fading in, or a button changing colour, is not done yet.
-  await settled(page);
-  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze();
-  return result.violations.map((v) => ({ rule: v.id, targets: v.nodes.map((n) => n.target.join(' ')) }));
-}
 
 for (const mode of ['light', 'dark'] as const) {
   test(`axe finds nothing in the ${mode} theme: editing, a wrong value, the logout question, the review and the dialogs`, async ({ page, cyoda, model }) => {

@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures/testModel';
+import { axeFindings } from '../entity/entity';
 import { openOrder } from './open';
 
 test('the workflow events of a version show its state machine events and no data change', async ({ page, cyoda, order }) => {
@@ -16,6 +17,8 @@ test('the workflow events of a version show its state machine events and no data
   // The window says how many it holds, whatever page of its table is shown.
   const shown = kinds('StateMachine');
   await expect(audit.getByText(shown === 1 ? '1 event' : `${shown} events`, { exact: true })).toBeVisible();
+  await expect(audit.getByRole('combobox', { name: 'Severity' })).toBeVisible();
+  expect(await axeFindings(page)).toEqual([]);
 });
 
 test('Workflow leads to the graph of the entity\'s workflow, and back', async ({ page, order }) => {

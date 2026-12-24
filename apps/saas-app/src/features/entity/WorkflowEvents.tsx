@@ -91,7 +91,7 @@ export const WorkflowEvents: React.FC<WorkflowEventsProps> = ({ open, onClose, e
           />
         )}
         <Text>Severity:</Text>
-        <Select value={severity} onChange={setSeverity} style={{ width: 120 }}
+        <Select aria-label="Severity" value={severity} onChange={setSeverity} style={{ width: 120 }}
           options={[
             { value: 'ALL', label: 'All' },
             ...SEVERITIES.map((s) => ({ value: s, label: s })),

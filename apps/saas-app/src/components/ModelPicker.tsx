@@ -46,6 +46,8 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({ value, onChange }) => 
 
   return (
     <AutoComplete
+      // The placeholder goes when a model is chosen: the box needs a name of its own.
+      aria-label="Model"
       style={{ minWidth: 320 }}
       value={text}
       options={options}

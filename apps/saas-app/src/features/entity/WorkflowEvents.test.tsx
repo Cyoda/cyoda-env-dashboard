@@ -121,12 +121,13 @@ describe('WorkflowEvents', () => {
     expect(await screen.findByText('12 events')).toBeInTheDocument();
   });
 
-  it('renders a severity selector', () => {
+  it('renders a severity selector, named', () => {
     vi.mocked(getInstancesGateway).mockReturnValue({
       loadAuditEvents: vi.fn().mockReturnValue(new Promise(() => {})),
     } as any);
     renderIt({ open: true, entityId: 'eid' });
     expect(screen.getByText('Severity:')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Severity' })).toBeInTheDocument();
   });
 
   // cyoda-go answers events of exactly the severity asked for: DEBUG alone hides the INFO ones.
