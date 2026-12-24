@@ -1,12 +1,35 @@
 /* The layout of the entity page. Colours come from the antd theme through the variables EntityPage sets. */
 
+/*
+ * The page fills the window: the top part, then the data and the side panel in what is left, which scroll
+ * inside, then the tray. In a window too low for that the page scrolls, and the tray stays at the bottom
+ * of the window (sticky). The data then keeps 280 px, or less where the window has less room between its
+ * header and the tray: the tray never covers the data.
+ */
 .entity-page {
+  --entity-page-room: calc(100dvh - var(--app-header-height, 64px) - var(--entity-tray-height, 0px) - 16px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(min(280px, var(--entity-page-room)), 1fr);
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--app-page-height, 0);
+  /* As on the list of Instances. */
+  padding: 16px;
+}
+
+.entity-page__top {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  /* As on the list of Instances. */
-  padding: 16px;
+}
+
+.entity-page__tray {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
 }
 
 /* On a narrow screen the width goes to the data. */
@@ -108,23 +131,38 @@
 .entity-page__main {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+  grid-template-rows: minmax(0, 1fr);
   gap: 12px;
+  min-height: 0;
+  /* Its height comes from the page, not from the rows of the tree or the length of the side panel. */
+  contain: size;
 }
 
-@media (max-width: 1000px) {
-  .entity-page__main {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* The tree draws only the rows in view, so its box needs a height. */
+/* The tree draws only the rows in view, so its box needs a height: here the height of the row. */
 .entity-page__data {
-  height: clamp(360px, calc(100vh - 340px), 1400px);
   min-width: 0;
+  min-height: 0;
   overflow: hidden;
   border: 1px solid var(--entity-page-line);
   border-radius: var(--entity-page-radius);
+}
+
+/* The side panel above each other with the data: the page scrolls, and the data fits between the header and the tray. */
+@media (max-width: 1000px) {
+  .entity-page {
+    grid-template-rows: auto auto;
+    min-height: 0;
+  }
+
+  .entity-page__main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    contain: none;
+  }
+
+  .entity-page__data {
+    height: clamp(160px, var(--entity-page-room), 1400px);
+  }
 }
 
 .entity-page__wait {

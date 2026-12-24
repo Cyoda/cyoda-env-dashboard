@@ -20,6 +20,8 @@ export interface TreeProps {
   otherVersion?: string;
   /** `pointer` when a row was chosen by click, `keyboard` when the active row moved by key. */
   onSelect(id: string, how: 'pointer' | 'keyboard'): void;
+  /** A second click on the selected row: no field is selected then. Without it the click selects it again. */
+  onDeselect?(): void;
   onToggle(id: string): void;
   onCopy(row: Row, what: 'value' | 'path'): void;
   onOpenAlone(row: Row): void;
@@ -51,7 +53,7 @@ const STEP = 24;
  * While editing, the inputs in the rows are Tab stops too, in the order of the rows.
  */
 export function Tree(props: TreeProps) {
-  const { rows, typed, selected, otherVersion, onSelect, onToggle, onCopy, onOpenAlone, query, editor, focusRequest, onPick, pickOff } = props;
+  const { rows, typed, selected, otherVersion, onSelect, onDeselect, onToggle, onCopy, onOpenAlone, query, editor, focusRequest, onPick, pickOff } = props;
   const picks = props.picks ?? NO_PICKS;
   const scrollRef = useRef<HTMLDivElement>(null);
   const domPrefix = useId();
@@ -325,6 +327,7 @@ export function Tree(props: TreeProps) {
                   otherVersion={label}
                   query={query}
                   onSelect={onSelect}
+                  onDeselect={onDeselect}
                   onToggle={onToggle}
                   onCopy={onCopy}
                   onOpenAlone={onOpenAlone}

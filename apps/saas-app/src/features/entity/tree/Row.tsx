@@ -10,7 +10,7 @@ import type { TreeProps } from './Tree';
 import { Marked, ValueCell } from './ValueCell';
 import { ValueEditor } from './ValueEditor';
 
-interface RowViewProps extends Pick<TreeProps, 'onSelect' | 'onToggle' | 'onCopy' | 'onOpenAlone'> {
+interface RowViewProps extends Pick<TreeProps, 'onSelect' | 'onDeselect' | 'onToggle' | 'onCopy' | 'onOpenAlone'> {
   row: Row;
   domId: string;
   /** Pixels from the top of the tree. */
@@ -46,6 +46,7 @@ export const RowView = memo(function RowView({
   otherVersion,
   query,
   onSelect,
+  onDeselect,
   onToggle,
   onCopy,
   onOpenAlone,
@@ -75,6 +76,11 @@ export const RowView = memo(function RowView({
   const edits = editor ? editsOf(row, editor) : undefined;
   const problem = edits?.value ? editor!.inputOf(row).problem : undefined;
   const problemId = `${domId}-problem`;
+  // A second click on the selected row deselects it; not one in its input, which is for editing.
+  const onClick = (event: MouseEvent) => {
+    if (selected && onDeselect && !(event.target as Element).closest('.entity-tree__editor')) onDeselect();
+    else onSelect(row.id, 'pointer');
+  };
   // An input that takes the focus makes its row the selected one, so that the side panel shows it.
   const onFocus = (event: FocusEvent) => {
     if (!selected && (event.target as Element).closest('.entity-tree__editor')) onSelect(row.id, 'keyboard');
@@ -93,7 +99,7 @@ export const RowView = memo(function RowView({
       aria-checked={onPick ? picked : undefined}
       className={classes.join(' ')}
       style={{ transform: `translateY(${top}px)` }}
-      onClick={() => onSelect(row.id, 'pointer')}
+      onClick={onClick}
       onFocus={editor ? onFocus : undefined}
     >
       {picked !== undefined && (

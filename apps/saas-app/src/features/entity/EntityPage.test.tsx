@@ -631,14 +631,33 @@ describe('EntityPage side panel', () => {
     await waitFor(() => expect(field()).toBeNull());
   });
 
-  it('keeps the focus on the page when the panel lets go of the field', async () => {
+  it('deselects the field with Deselect (Esc), shows the whole entity, and puts the focus on the tree', async () => {
     const user = userEvent.setup();
     renderPage(`${BASE}&field=${encodeURIComponent('$.note')}`);
     await loaded();
-    await user.click(within(panel()).getByRole('button', { name: 'Whole entity' }));
+    await user.click(within(panel()).getByRole('button', { name: 'Deselect (Esc)' }));
     await waitFor(() => expect(field()).toBeNull());
+    expect(within(panel()).getByText(/values set\./)).toBeInTheDocument();
+    expect(within(panel()).getByText('deselect the field')).toBeInTheDocument();
     await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     expect(screen.getByRole('tree')).toHaveFocus();
+  });
+
+  it('deselects the field by a second click on its row, in place in the history', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(within(item('$.note')!).getByTestId('value'));
+    await waitFor(() => expect(field()).toBe('$.note'));
+    expect(within(panel()).getByText('$.note')).toBeInTheDocument();
+    await user.click(within(item('$.note')!).getByTestId('name'));
+    await waitFor(() => expect(field()).toBeNull());
+    expect(item('$.note')).toHaveAttribute('aria-selected', 'false');
+    expect(within(panel()).getByText(/values set\./)).toBeInTheDocument();
+    expect(screen.getByRole('tree')).toHaveFocus();
+    // As Escape: the entry of the field is replaced, so Back goes to where the page was before the field.
+    seen.back!();
+    await waitFor(() => expect(field()).toBeNull());
   });
 
   it('keeps the focus on the chosen element in the list of siblings', async () => {
@@ -2122,7 +2141,7 @@ describe('EntityPage workflow', () => {
     await loaded();
     await waitFor(() => expect(transitions()).not.toHaveAttribute('aria-disabled'));
     await user.click(transitions());
-    await user.click(await screen.findByRole('menuitem', { name: 'Cancel to CANCELLED' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Cancel' }));
     const dialog = await screen.findByRole('dialog', { name: 'Fire Cancel?' });
     expect(dialog).toHaveTextContent('The state goes from SENT to CANCELLED.');
     gateway.loadChanges.mockResolvedValue([change('c', 'UPDATE', T3), change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
@@ -2181,9 +2200,26 @@ describe('EntityPage finding entities', () => {
     expect(screen.getByRole('tree')).toHaveFocus();
     await user.keyboard(' ');
     expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Find entities with this value' })).toHaveAttribute('aria-pressed', 'true');
-    await user.click(screen.getByRole('button', { name: 'Find entities with this value' }));
+    expect(screen.queryByRole('button', { name: 'Add to the search' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Remove from the search' }));
     expect(tray()).toBeNull();
+    expect(box('$.note')).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Add to the search' }));
+    expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
+    expect(box('$.note')).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Remove from the search' })).toHaveFocus();
+  });
+
+  it('keeps room for the tray when the page scrolls something into view, while the tray is there', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('');
+    tick('$.note');
+    await waitFor(() => expect(document.documentElement.style.scrollPaddingBottom).toMatch(/^[1-9]\d*px$/));
+    await user.click(within(tray()!).getByRole('button', { name: 'Clear' }));
+    expect(tray()).toBeNull();
+    expect(document.documentElement.style.scrollPaddingBottom).toBe('');
   });
 
   it('closes the tray when the last pick is removed, and puts the focus on the tree', async () => {
@@ -2224,7 +2260,7 @@ describe('EntityPage finding entities', () => {
     await user.click(within(item('$.amount')!).getByTestId('value'));
     await user.keyboard(' ');
     expect(tray()).toBeNull();
-    const find = screen.getByRole('button', { name: 'Find entities with this value' });
+    const find = screen.getByRole('button', { name: 'Add to the search' });
     expect(find).toHaveAccessibleDescription('This browser cannot keep every digit of a number, so numbers cannot be used to find entities.');
     tick('$.note');
     expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();

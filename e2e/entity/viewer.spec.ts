@@ -352,6 +352,26 @@ for (const mode of ['light', 'dark'] as const) {
 }
 
 /** Nothing scrolls sideways: neither the app's content area, which scrolls, nor the viewer itself. */
+test('a second click on the selected row deselects it, and so does Deselect (Esc)', async ({ page, cyoda, model }) => {
+  const id = await storeEntity(cyoda, model, DATA);
+  await openEntity(page, id);
+  await value(page, '$.note').click();
+  await expect(row(page, '$.note')).toHaveAttribute('aria-selected', 'true');
+  await expect(panel(page).getByRole('heading', { name: 'Field', exact: true })).toBeVisible();
+  await row(page, '$.note').getByTestId('name').click();
+  await expect(row(page, '$.note')).toHaveAttribute('aria-selected', 'false');
+  await expect(panel(page).getByRole('heading', { name: 'Whole entity' })).toBeVisible();
+  await expect(panel(page)).toContainText('deselect the field');
+  expect(new URL(page.url()).searchParams.get('field')).toBeNull();
+
+  await value(page, '$.code').click();
+  await expect(panel(page).getByRole('heading', { name: 'Field', exact: true })).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Deselect (Esc)' }).click();
+  await expect(panel(page).getByRole('heading', { name: 'Whole entity' })).toBeVisible();
+  await expect(row(page, '$.code')).toHaveAttribute('aria-selected', 'false');
+  await expect(tree(page)).toBeFocused();
+});
+
 async function expectNoSideways(page: Page): Promise<void> {
   for (const box of ['.saas-app-content', '.entity-page']) {
     const sideways = () => page.locator(box).evaluate((el) => el.scrollWidth - el.clientWidth);

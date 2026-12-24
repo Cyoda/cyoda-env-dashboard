@@ -170,6 +170,9 @@ function modeOf(readOnly: boolean, label: string, describedBy?: string): Extensi
   return [
     EditorState.readOnly.of(readOnly),
     EditorView.contentAttributes.of({
+      // Focusable already, as an editable element; said so, so that the box around it counts as one that can
+      // be scrolled by keyboard (WCAG 2.1.1) once the text is longer than the box.
+      tabindex: '0',
       'aria-label': label,
       'aria-readonly': String(readOnly),
       ...(describedBy ? { 'aria-invalid': 'true', 'aria-describedby': describedBy } : {}),

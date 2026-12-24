@@ -9,6 +9,7 @@ import { parseSimpleView, type Model } from '../lib/model';
 import { visibleRows } from '../lib/rows';
 import { fakeLayout } from './testLayout';
 import { Tree, type TreeProps } from './Tree';
+import { Unstyled } from '../../../components/__tests__/unstyled';
 
 const parse = (text: string) => parseExact(text) as Json;
 
@@ -46,6 +47,7 @@ function Harness({ data, model, showUnset = false, initiallyOpen = [], other, ..
         typed={model !== undefined}
         selected={selected}
         onSelect={setSelected}
+        onDeselect={() => setSelected(undefined)}
         onToggle={toggle}
         onCopy={() => {}}
         onOpenAlone={() => {}}
@@ -301,6 +303,33 @@ describe('Tree', () => {
     expect(onSelect).toHaveBeenLastCalledWith('$.c', 'keyboard');
     await user.keyboard('{Home}');
     expect(onSelect).toHaveBeenLastCalledWith('$.a', 'keyboard');
+  });
+
+  it('deselects the selected row by a second click, and keeps the focus on the tree', async () => {
+    const user = userEvent.setup();
+    render(<Harness data='{"a":1,"b":2}' />, { wrapper: Unstyled });
+    await user.click(within(item('$.a')!).getByTestId('value'));
+    expect(item('$.a')).toHaveAttribute('aria-selected', 'true');
+    await user.click(within(item('$.a')!).getByTestId('name'));
+    expect(item('$.a')).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByRole('tree')).not.toHaveAttribute('aria-activedescendant');
+    expect(screen.getByRole('tree')).toHaveFocus();
+    // Another row is selected by its first click.
+    await user.click(within(item('$.a')!).getByTestId('value'));
+    await user.click(within(item('$.b')!).getByTestId('value'));
+    expect(item('$.b')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('keeps the selected row when its box is ticked or a row action is used', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(<Harness data='{"a":"x"}' onPick={onPick} />, { wrapper: Unstyled });
+    await user.click(within(item('$.a')!).getByTestId('value'));
+    await user.click(within(item('$.a')!).getByRole('checkbox', { hidden: true }));
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(item('$.a')).toHaveAttribute('aria-selected', 'true');
+    await user.click(within(item('$.a')!).getByRole('button', { name: 'Copy', hidden: true }));
+    expect(item('$.a')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('marks the searched text in names and values, keeping the text the same', () => {

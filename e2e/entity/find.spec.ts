@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../fixtures/testModel';
-import { axeFindings, openEntity, row, storeEntity, tabTo, tree, useTheme, versions } from './entity';
+import { axeFindings, openEntity, panel, row, storeEntity, tabTo, tree, useTheme, versions } from './entity';
 
 /**
  * Finding entities with the same values (section 7 of the design): tick values in the viewer, read the
@@ -200,6 +200,91 @@ for (const mode of ['light', 'dark'] as const) {
     expect(await axeFindings(page), 'results').toEqual([]);
   });
 }
+
+/** An entity with more fields than the window has room for: the tree scrolls inside its box. */
+const MANY = JSON.stringify({
+  code: 'A1',
+  ...Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`f${String(i).padStart(2, '0')}`, `v${i}`])),
+});
+
+/** The bottom of the window's header, which stays at the top. */
+async function headerBottom(page: Page): Promise<number> {
+  const box = (await page.locator('.saas-app-header').boundingBox())!;
+  return box.y + box.height;
+}
+
+test('at 1440 x 900 the page fits the window: with a field added from the side panel, Show them is in view without scrolling', async ({ page, cyoda, model }) => {
+  const id = await storeEntity(cyoda, model, MANY);
+  await openEntity(page, id);
+  await row(page, '$.code').click();
+  await panel(page).getByRole('button', { name: 'Add to the search' }).click();
+  await expect(panel(page).getByRole('button', { name: 'Remove from the search' })).toBeFocused();
+  await expect(count(page)).toHaveText('1 entity matches');
+
+  // The window does not scroll: the tree and the side panel scroll inside, and the tray is in view.
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
+  await expect(tray(page).getByRole('button', { name: 'Show them' })).toBeInViewport({ ratio: 1 });
+  const scroller = tree(page);
+  expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  expect((await page.locator('.entity-page__data').boundingBox())!.height).toBeGreaterThanOrEqual(280);
+  // Below the data and the side panel, not over them.
+  const trayTop = (await tray(page).boundingBox())!.y;
+  for (const box of [page.locator('.entity-page__data'), panel(page)]) {
+    const b = (await box.boundingBox())!;
+    expect(b.y + b.height).toBeLessThanOrEqual(trayTop);
+  }
+
+  // Taking it back from the side panel closes the tray.
+  await panel(page).getByRole('button', { name: 'Remove from the search' }).click();
+  await expect(tray(page)).toHaveCount(0);
+  await expect(row(page, '$.code')).toHaveAttribute('aria-checked', 'false');
+});
+
+test('in a low window the page scrolls, the tray stays at the bottom of the window, and the data keeps 280 px', async ({ page, cyoda, model }) => {
+  const id = await storeEntity(cyoda, model, MANY);
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await openEntity(page, id);
+  await tick(page, '$.code');
+  await expect(count(page)).toHaveText('1 entity matches');
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeGreaterThan(0);
+  await expect(tray(page).getByRole('button', { name: 'Show them' })).toBeInViewport({ ratio: 1 });
+  expect((await page.locator('.entity-page__data').boundingBox())!.height).toBeGreaterThanOrEqual(280);
+  // At the end of the page the tray is below the data.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const data = (await page.locator('.entity-page__data').boundingBox())!;
+  expect(data.y + data.height).toBeLessThanOrEqual((await tray(page).boundingBox())!.y);
+});
+
+test('at 390 px the tray stays at the bottom of the window and leaves room for the last rows', async ({ page, cyoda, model }) => {
+  const id = await storeEntity(cyoda, model, MANY);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openEntity(page, id);
+  await tick(page, '$.code');
+  await expect(count(page)).toHaveText('1 entity matches');
+  // At the top of the page the tray is at the bottom of the window.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(tray(page).getByRole('button', { name: 'Show them' })).toBeInViewport({ ratio: 1 });
+  const atTop = (await tray(page).boundingBox())!;
+  expect(atTop.y + atTop.height).toBeCloseTo(800, 0);
+
+  // The data fits between the header and the tray: scrolled to its top, nothing of it is under the tray.
+  const top = await headerBottom(page);
+  const data = page.locator('.entity-page__data');
+  await page.evaluate(([y]) => window.scrollBy(0, y), [(await data.boundingBox())!.y - top]);
+  const box = (await data.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(top - 1);
+  expect(box.y + box.height).toBeLessThanOrEqual((await tray(page).boundingBox())!.y + 1);
+
+  // The last row, scrolled to, is above the tray.
+  await tree(page).focus();
+  await page.keyboard.press('End');
+  const last = row(page, '$.f59');
+  await expect(last).toHaveAttribute('aria-selected', 'true');
+  await last.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+  const lastBox = (await last.boundingBox())!;
+  expect(lastBox.y + lastBox.height).toBeLessThanOrEqual((await tray(page).boundingBox())!.y + 1);
+  expect(lastBox.y).toBeGreaterThanOrEqual(top - 1);
+});
 
 test('at 1100 px with the tray open, the tree keeps its types beside the list and the side panel', async ({ page, cyoda, model }) => {
   const ids = await fourEntities(cyoda, model);

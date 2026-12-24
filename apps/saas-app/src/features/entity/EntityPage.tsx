@@ -618,6 +618,32 @@ export function EntityPage({ entityId }: EntityPageProps) {
     [ticked, setPicks, shownNumber, shownTx],
   );
 
+  // The tray stays at the bottom of the window. The data leaves room for it, and so does the scrolling
+  // that brings an element into view.
+  const trayShown = ticked.length > 0 && !editing && data !== undefined;
+  const trayRef = useRef<HTMLDivElement>(null);
+  const [trayHeight, setTrayHeight] = useState(0);
+  useLayoutEffect(() => {
+    const tray = trayRef.current;
+    if (!trayShown || !tray) {
+      setTrayHeight(0);
+      return undefined;
+    }
+    const measure = () => setTrayHeight(tray.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(tray);
+    return () => observer.disconnect();
+  }, [trayShown]);
+  useEffect(() => {
+    if (trayHeight === 0) return undefined;
+    const root = document.documentElement.style;
+    root.setProperty('scroll-padding-bottom', `${trayHeight}px`);
+    return () => {
+      root.removeProperty('scroll-padding-bottom');
+    };
+  }, [trayHeight]);
+
   // Focus goes somewhere sensible when the control that had it goes away.
   const searchRef = useRef<InputRef>(null);
   const dataRef = useRef<HTMLDivElement>(null);
@@ -649,6 +675,14 @@ export function EntityPage({ entityId }: EntityPageProps) {
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
+  // No field selected: the side panel shows the whole entity, and the focus goes to the data. In place in the
+  // history, by Escape, by Deselect and by a second click on the row alike.
+  const deselect = useCallback(() => {
+    setSelected(undefined);
+    setView({ field: undefined }, 'replace');
+    setFocusTo('data');
+  }, [setView]);
+
   // Escape clears the selected field, unless the focus is in a text field or a dialog.
   const fieldSelected = view.field !== undefined;
   useEffect(() => {
@@ -658,13 +692,11 @@ export function EntityPage({ entityId }: EntityPageProps) {
       if (inTextField(event.target) || inDialog(event.target)) return;
       // Not in a tab that is hidden.
       if (inHiddenTab(dataRef.current)) return;
-      setSelected(undefined);
-      setView({ field: undefined }, 'replace');
-      setFocusTo('data');
+      deselect();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [fieldSelected, setView]);
+  }, [fieldSelected, deselect]);
 
   const copy = useCallback(
     async (text: string) => {
@@ -699,15 +731,10 @@ export function EntityPage({ entityId }: EntityPageProps) {
   // The side panel chooses a field, or none: the whole entity.
   const onPick = useCallback(
     (id?: string) => {
-      if (id !== undefined) {
-        onSelect(id, 'pointer');
-        return;
-      }
-      setSelected(undefined);
-      setView({ field: undefined }, 'replace');
-      setFocusTo('data');
+      if (id !== undefined) onSelect(id, 'pointer');
+      else deselect();
     },
-    [onSelect, setView],
+    [onSelect, deselect],
   );
   // Choosing a version is a new place in the history; the latest one has no version in the address.
   // While editing the draft stays: no other version is shown.
@@ -989,6 +1016,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
         otherVersion={otherName}
         query={q}
         onSelect={onSelect}
+        onDeselect={deselect}
         onToggle={onToggle}
         onCopy={onCopy}
         onOpenAlone={onOpenAlone}
@@ -1057,6 +1085,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
   }
 
   const colours = {
+    '--entity-tray-height': `${trayHeight}px`,
     '--entity-page-line': token.colorBorderSecondary,
     '--entity-page-sub': token.colorTextSecondary,
     '--entity-page-edge': token.colorTextTertiary,
@@ -1065,133 +1094,135 @@ export function EntityPage({ entityId }: EntityPageProps) {
   } as CSSProperties;
 
   return (
-    <div ref={pageRef} className="entity-page" style={colours}>
-      {!notFound && (
-        <Link to={instancesLink(entity.ref)} state={from} className="entity-page__back">
-          Back to Instances
-        </Link>
-      )}
-      <Header
-        entityId={entityId}
-        modelRef={entity.ref}
-        state={envelope?.meta?.state}
-        deleted={deleted !== undefined}
-        onCopyId={() => void copy(entityId)}
-        transitions={transitions}
-        edit={editActions}
-      />
-      <Notice
-        missingVersion={missingVersion}
-        failedVersion={failedVersion ? { number: askedNumber } : undefined}
-        onRetryVersion={() => void other.refetch()}
-        loadingVersion={loadingVersion && data !== undefined ? { number: askedNumber } : undefined}
-        missingPart={missingPart?.tx === shownTx ? missingPart?.path : undefined}
-        missingField={missingField}
-        earlier={
-          earlier
-            ? {
-                version: versions.find((v) => v.transactionId !== undefined && v.transactionId === shownTx),
-                of: versions.filter((v) => v.kind !== 'deleted').length,
-              }
-            : undefined
-        }
-        deleted={deleted}
-        saved={savedText}
-        restored={restored && editing}
-        onLatest={() => {
-          setView({ version: undefined });
-          setFocusTo('data');
-        }}
-      />
-      {redo.length > 0 && <RedoList changes={redo} onSelect={selectRedo} />}
-      <Timeline
-        versions={timelineVersions}
-        shown={shownTx}
-        marks={marks}
-        deleted={deleted}
-        failed={entity.versionsFailed ? 'versions' : entity.auditFailed ? 'audit' : undefined}
-        onRetry={entity.retryVersions}
-        onOpen={onOpenVersion}
-        onOpenEvents={shownTx !== undefined ? () => setEventsOpen(true) : undefined}
-        layout={timelineLayout}
-        onLayout={setTimelineLayout}
-      />
-      <Toolbar
-        searchRef={searchRef}
-        query={query}
-        onQuery={setQuery}
-        onStep={step}
-        view={view.view}
-        searchOff={searchOff}
-        viewOff={
-          editing && !tree && reviewOff !== undefined
-            ? { tree: reviewOff }
-            : editing && tree && draft.problems.size > 0
-              ? { json: fixValues(draft.problems.size) }
+    <div ref={pageRef} className="entity-page app-page-fill" style={colours}>
+      <div className="entity-page__top">
+        {!notFound && (
+          <Link to={instancesLink(entity.ref)} state={from} className="entity-page__back">
+            Back to Instances
+          </Link>
+        )}
+        <Header
+          entityId={entityId}
+          modelRef={entity.ref}
+          state={envelope?.meta?.state}
+          deleted={deleted !== undefined}
+          onCopyId={() => void copy(entityId)}
+          transitions={transitions}
+          edit={editActions}
+        />
+        <Notice
+          missingVersion={missingVersion}
+          failedVersion={failedVersion ? { number: askedNumber } : undefined}
+          onRetryVersion={() => void other.refetch()}
+          loadingVersion={loadingVersion && data !== undefined ? { number: askedNumber } : undefined}
+          missingPart={missingPart?.tx === shownTx ? missingPart?.path : undefined}
+          missingField={missingField}
+          earlier={
+            earlier
+              ? {
+                  version: versions.find((v) => v.transactionId !== undefined && v.transactionId === shownTx),
+                  of: versions.filter((v) => v.kind !== 'deleted').length,
+                }
               : undefined
-        }
-        onView={(next) => {
-          if (editing && next !== view.view) {
-            if (next === 'tree' && !takeJson()) return;
-            if (next === 'json' && draft.problems.size > 0) {
-              review();
-              return;
-            }
           }
-          setHit(-1);
-          setView({ view: next }, 'replace');
-        }}
-        showUnset={showUnset}
-        unsetOff={model === undefined}
-        unsetReason={model === undefined && modelFailed ? NO_MODEL : undefined}
-        onShowUnset={() => setUnsetWanted((on) => !on)}
-        comparing={comparing}
-        compareOff={editing || (!comparing && defaultOther === undefined)}
-        compareReason={editing ? FINISH_FIRST : comparing ? undefined : compareReason}
-        onCompare={toggleCompare}
-        onExpandAll={expandAll}
-        onCollapseAll={() => setOpen(NONE)}
-        onCopyJson={() => {
-          if (jsonEditing) void copy(typedJson ?? draftText);
-          else if (part !== undefined) void copy(formatJson(part));
-        }}
-      />
-      <CompareWith
-        active={comparing && tree}
-        versions={versions}
-        shown={shownTx}
-        other={withVersion}
-        onChoose={(transactionId) => setView({ compareWith: transactionId, ...removedField })}
-        state={compareState}
-        onRetry={() => void otherQuery.refetch()}
-        at={changeAt}
-        count={changes?.top.length ?? 0}
-        onStep={stepChange}
-        only={onlyChanges}
-        onOnly={() => setOnlyChanges((on) => !on)}
-      />
-      <EditLine
-        active={editing && tree}
-        at={changeAt}
-        count={changes?.top.length ?? 0}
-        onStep={stepChange}
-        only={onlyChanges}
-        onOnly={() => setOnlyChanges((on) => !on)}
-      />
-      <SearchLine
-        active={query.trim() !== '' && searchOff === undefined}
-        hit={hit}
-        count={count}
-        onStep={step}
-        offerOnly={tree}
-        only={only}
-        onOnly={() => setOnly((on) => !on)}
-        unset={tree ? found.unset : 0}
-        onUnset={showUnsetMatches}
-        outside={tree ? found.outside : 0}
-        onOutside={showOutside}
-      />
-      {root.length > 0 && !jsonEditing && <PathBack root={root} onOpen={openLevel} />}
+          deleted={deleted}
+          saved={savedText}
+          restored={restored && editing}
+          onLatest={() => {
+            setView({ version: undefined });
+            setFocusTo('data');
+          }}
+        />
+        {redo.length > 0 && <RedoList changes={redo} onSelect={selectRedo} />}
+        <Timeline
+          versions={timelineVersions}
+          shown={shownTx}
+          marks={marks}
+          deleted={deleted}
+          failed={entity.versionsFailed ? 'versions' : entity.auditFailed ? 'audit' : undefined}
+          onRetry={entity.retryVersions}
+          onOpen={onOpenVersion}
+          onOpenEvents={shownTx !== undefined ? () => setEventsOpen(true) : undefined}
+          layout={timelineLayout}
+          onLayout={setTimelineLayout}
+        />
+        <Toolbar
+          searchRef={searchRef}
+          query={query}
+          onQuery={setQuery}
+          onStep={step}
+          view={view.view}
+          searchOff={searchOff}
+          viewOff={
+            editing && !tree && reviewOff !== undefined
+              ? { tree: reviewOff }
+              : editing && tree && draft.problems.size > 0
+                ? { json: fixValues(draft.problems.size) }
+                : undefined
+          }
+          onView={(next) => {
+            if (editing && next !== view.view) {
+              if (next === 'tree' && !takeJson()) return;
+              if (next === 'json' && draft.problems.size > 0) {
+                review();
+                return;
+              }
+            }
+            setHit(-1);
+            setView({ view: next }, 'replace');
+          }}
+          showUnset={showUnset}
+          unsetOff={model === undefined}
+          unsetReason={model === undefined && modelFailed ? NO_MODEL : undefined}
+          onShowUnset={() => setUnsetWanted((on) => !on)}
+          comparing={comparing}
+          compareOff={editing || (!comparing && defaultOther === undefined)}
+          compareReason={editing ? FINISH_FIRST : comparing ? undefined : compareReason}
+          onCompare={toggleCompare}
+          onExpandAll={expandAll}
+          onCollapseAll={() => setOpen(NONE)}
+          onCopyJson={() => {
+            if (jsonEditing) void copy(typedJson ?? draftText);
+            else if (part !== undefined) void copy(formatJson(part));
+          }}
+        />
+        <CompareWith
+          active={comparing && tree}
+          versions={versions}
+          shown={shownTx}
+          other={withVersion}
+          onChoose={(transactionId) => setView({ compareWith: transactionId, ...removedField })}
+          state={compareState}
+          onRetry={() => void otherQuery.refetch()}
+          at={changeAt}
+          count={changes?.top.length ?? 0}
+          onStep={stepChange}
+          only={onlyChanges}
+          onOnly={() => setOnlyChanges((on) => !on)}
+        />
+        <EditLine
+          active={editing && tree}
+          at={changeAt}
+          count={changes?.top.length ?? 0}
+          onStep={stepChange}
+          only={onlyChanges}
+          onOnly={() => setOnlyChanges((on) => !on)}
+        />
+        <SearchLine
+          active={query.trim() !== '' && searchOff === undefined}
+          hit={hit}
+          count={count}
+          onStep={step}
+          offerOnly={tree}
+          only={only}
+          onOnly={() => setOnly((on) => !on)}
+          unset={tree ? found.unset : 0}
+          onUnset={showUnsetMatches}
+          outside={tree ? found.outside : 0}
+          onOutside={showOutside}
+        />
+        {root.length > 0 && !jsonEditing && <PathBack root={root} onOpen={openLevel} />}
+      </div>
       <div className="entity-page__main">
         <div ref={dataRef} className="entity-page__data" onBlur={onDataBlur}>
           {body}
@@ -1224,31 +1255,33 @@ export function EntityPage({ entityId }: EntityPageProps) {
         )}
       </div>
       {/* Finding entities is off while editing; the ticks stay for after. */}
-      {ticked.length > 0 && !editing && data !== undefined && (
-        <SearchTray
-          picks={picks}
-          elsewhere={elsewhere}
-          modelRef={entity.ref}
-          shownState={shownState}
-          state={pickedState}
-          onState={setPickedState}
-          onList={(group, list) => setPicks(ticked.map((t) => (group.includes(t.pick) ? { ...t, pick: { ...t.pick, list } } : t)))}
-          onRemove={(group) => {
-            const next = ticked.filter((t) => !group.includes(t.pick));
-            setPicks(next);
-            // The tray goes: the focus goes to the data.
-            if (next.length === 0) setFocusTo('data');
-          }}
-          onClear={() => {
-            setPicks(NO_TICKS);
-            setFocusTo('data');
-          }}
-          // As text: history keeps state as a structured clone, which would lose the digits of an ExactNumber.
-          onShow={(request: FindRequest) => {
-            keepInEntry({ picks: writePicks({ ticked, state: pickedState }) });
-            navigate(instancesLink(request.modelRef), { state: writeFindRequest(request) });
-          }}
-        />
+      {trayShown && (
+        <div ref={trayRef} className="entity-page__tray">
+          <SearchTray
+            picks={picks}
+            elsewhere={elsewhere}
+            modelRef={entity.ref}
+            shownState={shownState}
+            state={pickedState}
+            onState={setPickedState}
+            onList={(group, list) => setPicks(ticked.map((t) => (group.includes(t.pick) ? { ...t, pick: { ...t.pick, list } } : t)))}
+            onRemove={(group) => {
+              const next = ticked.filter((t) => !group.includes(t.pick));
+              setPicks(next);
+              // The tray goes: the focus goes to the data.
+              if (next.length === 0) setFocusTo('data');
+            }}
+            onClear={() => {
+              setPicks(NO_TICKS);
+              setFocusTo('data');
+            }}
+            // As text: history keeps state as a structured clone, which would lose the digits of an ExactNumber.
+            onShow={(request: FindRequest) => {
+              keepInEntry({ picks: writePicks({ ticked, state: pickedState }) });
+              navigate(instancesLink(request.modelRef), { state: writeFindRequest(request) });
+            }}
+          />
+        </div>
       )}
       <WorkflowEvents
         open={eventsOpen}

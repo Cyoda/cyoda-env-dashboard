@@ -1,9 +1,7 @@
 /* The search tray at the bottom of the entity page. Colours come from the antd theme through the variables SearchTray sets. */
 
+/* The page keeps it at the bottom of the window. */
 .entity-tray {
-  position: sticky;
-  bottom: 0;
-  z-index: 3;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

@@ -15,6 +15,8 @@ describe('CodeView', () => {
     expect(content).toHaveTextContent('"big": 12345678901234567890');
     expect(content).toHaveTextContent('"name": "JFK"');
     expect(content).toHaveAttribute('aria-readonly', 'true');
+    // One Tab stop, which also scrolls a text longer than its box by keyboard.
+    expect(content).toHaveAttribute('tabindex', '0');
   });
 
   it('follows a new text', () => {

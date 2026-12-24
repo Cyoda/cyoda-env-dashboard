@@ -225,15 +225,15 @@ test('with two workflows that share a transition name, offers those of the workf
   await page.getByRole('button', { name: 'Transitions' }).click();
   // `close` leads to closed in one workflow and to archived in the other: no target is named. `drop` is not offered.
   const menu = page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name: 'close' }) });
-  await expect(menu.getByRole('menuitem')).toHaveText(['close', 'hold to held']);
-  await page.getByRole('menuitem', { name: 'close' }).click();
+  await expect(menu.getByRole('menuitem')).toHaveText(['close', 'hold']);
+  await page.getByRole('menuitem', { name: 'close', exact: true }).click();
   const close = page.getByRole('dialog', { name: 'Fire close?' });
   await expect(close).toContainText('The workflow decides the next state.');
   await close.getByRole('button', { name: 'Keep as open' }).click();
   await expect(close).toBeHidden();
 
   await page.getByRole('button', { name: 'Transitions' }).click();
-  await page.getByRole('menuitem', { name: 'hold to held' }).click();
+  await page.getByRole('menuitem', { name: 'hold', exact: true }).click();
   const hold = page.getByRole('dialog', { name: 'Fire hold?' });
   await expect(hold).toContainText('The state goes from open to held.');
   await hold.getByRole('button', { name: 'Fire hold' }).click();
@@ -304,7 +304,7 @@ for (const mode of ['light', 'dark'] as const) {
     await discard.getByRole('button', { name: 'Discard' }).click();
 
     await page.getByRole('button', { name: 'Transitions' }).click();
-    await page.getByRole('menuitem', { name: 'hold to held' }).click();
+    await page.getByRole('menuitem', { name: 'hold', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Fire hold?' })).toBeVisible();
     expect(await axeFindings(page), 'the transition').toEqual([]);
   });

@@ -39,9 +39,9 @@ export interface SidePanelProps {
   note?: string;
   /** Whether the selected field is ticked to find entities. */
   picked?: boolean;
-  /** Ticks or unticks the field; without it, finding entities is not offered. */
+  /** Adds the field to the search or takes it out; without it, finding entities is not offered. */
   onPick?(row: Row): void;
-  /** Why the field cannot be ticked: Find is then off, with the reason. */
+  /** Why the field cannot be ticked: Add to the search is then off, with the reason. */
   pickOff?: string;
 }
 
@@ -91,7 +91,7 @@ function Shortcuts() {
     ['↑ ↓', 'move between rows'],
     ['→ ←', 'open and close a row'],
     ['Space', 'tick a field to find entities'],
-    ['Esc', 'back to the whole entity'],
+    ['Esc', 'deselect the field'],
   ];
   return (
     <>
@@ -288,12 +288,12 @@ export function SidePanel(props: SidePanelProps) {
             </Button>
           )}
           {onPick && pickable(row) && (
+            // One button whose name says what it does: no pressed state besides. A tick can always be taken back.
             <OffButton
               size="small"
-              label="Find entities with this value"
-              on={picked === true}
-              off={pickOff !== undefined}
-              reason={pickOff}
+              label={picked ? 'Remove from the search' : 'Add to the search'}
+              off={!picked && pickOff !== undefined}
+              reason={picked ? undefined : pickOff}
               onClick={() => onPick(row)}
             />
           )}
@@ -312,8 +312,8 @@ export function SidePanel(props: SidePanelProps) {
               Undo
             </Button>
           )}
-          <Button size="small" onClick={() => onSelect(undefined)}>
-            Whole entity
+          <Button size="small" aria-keyshortcuts="Escape" onClick={() => onSelect(undefined)}>
+            Deselect (Esc)
           </Button>
         </div>
         {note && <p className="entity-side__sub">{note}</p>}

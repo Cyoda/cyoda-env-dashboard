@@ -46,6 +46,7 @@ function Harness({ data, model = MODEL, showUnset = false, open: initiallyOpen =
         typed
         selected={selected}
         onSelect={setSelected}
+        onDeselect={() => setSelected(undefined)}
         onToggle={(id) => setOpen((now) => new Set(now.has(id) ? [...now].filter((x) => x !== id) : [...now, id]))}
         onCopy={() => {}}
         onOpenAlone={() => {}}
@@ -216,6 +217,16 @@ describe('Tree while editing', () => {
     await waitFor(() => expect(box('$.z')).toHaveFocus());
     await user.tab({ shift: true });
     await waitFor(() => expect(box('$.s')).toHaveFocus());
+  });
+
+  it('keeps the row selected when its input is clicked again', async () => {
+    const user = userEvent.setup();
+    render(<Harness data='{"s":"x"}' />, { wrapper: Unstyled });
+    await user.click(await screen.findByRole('textbox', { name: 'Value of $.s' }));
+    expect(item('$.s')).toHaveAttribute('aria-selected', 'true');
+    await user.click(box('$.s'));
+    expect(item('$.s')).toHaveAttribute('aria-selected', 'true');
+    expect(box('$.s')).toHaveFocus();
   });
 
   it('leaves the tree with Tab after the last input', async () => {

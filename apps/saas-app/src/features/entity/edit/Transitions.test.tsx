@@ -91,7 +91,7 @@ async function openMenu() {
 }
 async function ask(name: string) {
   const { user, menu } = await openMenu();
-  await user.click(await within(menu).findByRole('menuitem', { name: new RegExp(`^${name}`) }));
+  await user.click(await within(menu).findByRole('menuitem', { name }));
   return { user, dialog: await screen.findByRole('dialog', { name: `Fire ${name}?` }) };
 }
 const fire = (dialog: HTMLElement, name: string) => within(dialog).getByRole('button', { name: `Fire ${name}` });
@@ -111,7 +111,13 @@ describe('Transitions', () => {
     const { user, menu } = await openMenu();
     expect(await within(menu).findByText('The transitions could not be loaded.')).toBeInTheDocument();
     await user.click(within(menu).getByRole('menuitem', { name: 'Try again' }));
-    expect(await within(screen.getByRole('menu')).findByRole('menuitem', { name: 'Cancel to CANCELLED' })).toBeInTheDocument();
+    expect(await within(screen.getByRole('menu')).findByRole('menuitem', { name: 'Cancel' })).toBeInTheDocument();
+  });
+
+  it('names each transition alone in the menu; the question names the states', async () => {
+    const { menu } = await openMenu();
+    await within(menu).findByRole('menuitem', { name: 'Cancel' });
+    for (const item of within(menu).getAllByRole('menuitem')) expect(item.textContent).not.toMatch(/ to /);
   });
 
   it('asks first, naming both states; Keep sends nothing', async () => {
