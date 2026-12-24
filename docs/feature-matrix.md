@@ -16,8 +16,8 @@ The routes are in `apps/saas-app/src/routes/index.tsx`; the menu is in
 | `/workflows` | `Workflows` | A model's workflows, with import, activate, deactivate, copy and rename, each checked first ([workflows.md](./workflows.md)) |
 | `/workflow/:entityName/:modelVersion/:workflowName` | `WorkflowReadOnly` | One workflow, read-only, as a graph or as JSON, with Export |
 | `/workflow/:entityName/:modelVersion/new` | `WorkflowReadOnly` | The address of the former new-workflow page: shows a workflow named `new` if the model has one, and otherwise leads to the model's list of workflows |
-| `/instances` | `Instances` | The entities of a model; search by id, and an advanced search by condition |
-| `/instances/:instanceId` | `EntityPage` | One entity, the entity viewer ([design](./superpowers/specs/2026-12-16-entity-viewer-design.md)). The id names the entity and the entity names its model, so the address carries no model; other parameters of an older address are left alone. The data as a tree with the model's types, or as JSON; search, copy, unset fields, the timeline of the versions, earlier versions, the past values of a field, Compare, and the workflow events of a version. Its data can be edited in the tree or as JSON and saved after a review, which says whether the data fits the model; its manual transitions can be fired. A deleted entity opens at its last version |
+| `/instances` | `Instances` | The entities of a model; search by id, and searches by condition: typed in Advanced, or sent from the entity viewer's search tray. A search by condition runs in the background and shows its time; its conditions are chips that can be removed, its searched fields are columns, and its result comes page by page with no limit on the matches. Leaving the page cancels it; an expired result says so and can be run again. Conditions stay in the browser tab, never in the address |
+| `/instances/:instanceId` | `EntityPage` | One entity, the entity viewer ([design](./superpowers/specs/2026-12-16-entity-viewer-design.md)). The id names the entity and the entity names its model, so the address carries no model; other parameters of an older address are left alone. The data as a tree with the model's types, or as JSON; search, copy, unset fields, the timeline of the versions, earlier versions, the past values of a field, Compare, and the workflow events of a version. Ticked values become conditions in a search tray at the bottom, which counts the matching entities and shows them in Instances. Its data can be edited in the tree or as JSON and saved after a review, which says whether the data fits the model; its manual transitions can be fired. A deleted entity opens at its last version |
 | `/instances/:instanceId/workflow` | `WorkflowPage` | The workflow of one entity as a graph, with its present state |
 | anything else | | Redirects to `/workflows` |
 
@@ -37,9 +37,13 @@ call on to cyoda-go only if it is on its allow-list,
 | `GET /model/export/SIMPLE_VIEW/{name}/{version}` | The types and unique keys of a model, for the entity viewer; only this format |
 | `POST /model/validate/{name}/{version}` | Whether edited data fits the model, before it is saved; it changes nothing |
 | `POST /model/{name}/{version}/workflow/import` | Every workflow action |
-| `POST /entity/stats/{name}/{version}/query` | The check before a workflow action |
+| `POST /entity/stats/{name}/{version}/query` | The check before a workflow action, and the number of matching entities in the entity viewer's search tray |
 | `GET /entity/{name}/{version}` | The list of entities |
-| `POST /search/direct/{name}/{version}` | The advanced search |
+| `POST /search/direct/{name}/{version}` | The search by id |
+| `POST /search/async/{name}/{version}` | Starting a search by condition in the background, in Instances |
+| `GET /search/async/{id}/status` | Whether that search still runs, and how many it found |
+| `GET /search/async/{id}` | A page of its result, `?pageNumber=&pageSize=` |
+| `PUT /search/async/{id}/cancel` | Stopping it when the page leaves it or Cancel is pressed; it changes no entity |
 | `GET /entity/{id}`, `GET /entity/{id}/changes`, `GET /audit/entity/{id}` | One entity, its versions (`?transactionId=`), its history and its workflow events |
 | `GET /entity/{id}/transitions` | The names of the transitions an entity can take now |
 | `PUT /entity/JSON/{id}`, `PUT /entity/JSON/{id}/{transition}` | Saving an entity, with or without a transition, with `If-Match` |
