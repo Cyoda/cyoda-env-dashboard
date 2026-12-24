@@ -1,5 +1,5 @@
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -41,7 +41,15 @@ const WORKFLOWS: WorkflowDoc[] = [
   flow('wf2', { BOOKED: { transitions: [{ name: 'Odd', next: 'B', manual: true }] } }),
 ];
 
-const NOW = new Date();
+// A fixed midday, so that "minutes ago" never crosses midnight and the clock-only texts stay stable.
+const NOW = new Date('2026-06-15T12:00:00');
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+  vi.setSystemTime(NOW);
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 const at = (minutesAgo: number) => new Date(NOW.getTime() - minutesAgo * 60_000).toISOString();
 const change = (tx: string, user: string, minutesAgo: number, type: EntityChange['changeType'] = 'UPDATE'): EntityChange => ({
   transactionId: tx, timestamp: at(minutesAgo), user, changeType: type,

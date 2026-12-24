@@ -1,5 +1,5 @@
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -42,7 +42,15 @@ const WITH_ZZ = { ...VIEW, model: { ...VIEW.model, $: { ...VIEW.model.$, '.zz': 
 const LOADED = parseExact('{"amount":1,"legs":[{"m":"x"}],"note":"a","other":7,"reference":"R1"}') as Json;
 const DATA = parseExact('{"amount":12345678901234567890,"legs":[{"m":"x"},{"m":"y"}],"other":7,"reference":"R2","zz":5}') as Json;
 
-const NOW = new Date();
+// A fixed midday, so that "minutes ago" never crosses midnight and the clock-only texts stay stable.
+const NOW = new Date('2026-06-15T12:00:00');
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+  vi.setSystemTime(NOW);
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 const at = (minutesAgo: number) => new Date(NOW.getTime() - minutesAgo * 60_000).toISOString();
 const VERSION: Version = {
   number: 8, transactionId: 'tx-8', time: at(60), person: 'ann', kind: 'saved', transitions: [], state: 'BOOKED',
