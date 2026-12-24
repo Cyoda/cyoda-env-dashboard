@@ -1,0 +1,201 @@
+import type { Locator, Page } from '@playwright/test';
+import { test, expect } from '../fixtures/testModel';
+import { axeFindings, openEntity, row, storeEntity, tabTo, tree, useTheme, versions } from './entity';
+
+/**
+ * Finding entities with the same values (section 7 of the design): tick values in the viewer, read the
+ * number in the tray, and see them in Instances, page by page. Every test has a model of its own.
+ */
+
+const AIM = '{"code":"A1","legs":[{"from":"LHR","to":"JFK"},{"from":"JFK","to":"SFO"}],"note":"aim"}';
+/** Meets both conditions, JFK in another element. */
+const ALSO = '{"code":"A1","legs":[{"from":"JFK","to":"LHR"}],"note":"also"}';
+/** Another code. */
+const OTHER_CODE = '{"code":"B2","legs":[{"from":"JFK","to":"SFO"}],"note":"other code"}';
+/** No leg from JFK. */
+const NO_JFK = '{"code":"A1","legs":[{"from":"LHR","to":"CDG"}],"note":"no JFK"}';
+
+test.use({ viewport: { width: 1440, height: 900 } });
+
+const tray = (page: Page): Locator => page.getByRole('region', { name: 'Find entities' });
+const count = (page: Page): Locator => tray(page).getByRole('status');
+const chips = (page: Page): Locator => page.getByRole('list', { name: 'Conditions' });
+/** The line of Instances that says how far the search has come. */
+const found = (page: Page): Locator => page.locator('main').getByRole('status').filter({ hasText: /found$|Search/ });
+
+/** Ticks a row with the mouse, by its box. */
+const tick = (page: Page, id: string) => row(page, id).locator('.entity-tree__pick').click();
+
+/** The model and its four entities; answers the ids by note. */
+async function fourEntities(cyoda: Parameters<typeof storeEntity>[0], model: Parameters<typeof storeEntity>[1]) {
+  const aim = await storeEntity(cyoda, model, AIM);
+  const [also, otherCode, noJfk] = await cyoda.createEntities(model, [ALSO, OTHER_CODE, NO_JFK]);
+  return { aim, also, otherCode, noJfk };
+}
+
+test('ticks a value and a field in a list, counts, shows them in Instances and opens one', async ({ page, cyoda, model }) => {
+  const ids = await fourEntities(cyoda, model);
+  await openEntity(page, ids.aim);
+  await page.getByRole('button', { name: 'Expand all' }).click();
+
+  await tick(page, '$.code');
+  await expect(row(page, '$.code')).toHaveAttribute('aria-checked', 'true');
+  await expect(chips(page).getByRole('listitem')).toHaveText(['$.code = "A1"']);
+  await expect(count(page)).toHaveText('3 entities match');
+
+  // In any element of the list, by default.
+  await tick(page, '$.legs[1].from');
+  await expect(chips(page).getByRole('listitem').nth(1)).toContainText('$.legs[*].from = "JFK"');
+  await expect(count(page)).toHaveText('2 entities match');
+
+  // At this position only: the other entity has JFK in its first element.
+  // The box of antd's select takes the click, for its input.
+  const where = tray(page).locator('.ant-select').filter({ has: page.getByRole('combobox', { name: 'Where in the list' }) });
+  await where.click();
+  await page.getByRole('option', { name: 'at this position' }).click();
+  await expect(chips(page).getByRole('listitem').nth(1)).toContainText('$.legs[1].from = "JFK"');
+  await expect(count(page)).toHaveText('1 entity matches');
+  await where.click();
+  await page.getByRole('option', { name: 'in any element' }).click();
+  await expect(count(page)).toHaveText('2 entities match');
+
+  await tray(page).getByRole('button', { name: 'Show them' }).click();
+  await expect(page).toHaveURL(new RegExp(`/instances\\?entityName=${model.entityName}&modelVersion=1$`));
+  // No value in the address.
+  expect(page.url()).not.toContain('A1');
+  await expect(chips(page).getByRole('listitem')).toHaveText(['$.code = "A1"', '$.legs[*].from = "JFK"']);
+  await expect(found(page)).toHaveText('2 found');
+  const results = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Open' }) });
+  await expect(results).toHaveCount(2);
+  // The searched fields are columns, as cyoda-go stored them.
+  await expect(page.getByRole('columnheader', { name: 'code' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'legs[*].from' })).toBeVisible();
+  const also = page.getByRole('row', { name: new RegExp(ids.also) });
+  await expect(also).toContainText('"JFK"');
+  await expect(page.getByRole('row', { name: new RegExp(ids.aim) })).toContainText('"LHR", "JFK"');
+
+  await also.getByRole('button', { name: 'Open' }).click();
+  await expect(page).toHaveURL(`/instances/${ids.also}`);
+  await expect(row(page, '$.note').getByTestId('value')).toHaveText('"also"');
+
+  // Back comes to the same result.
+  await page.goBack();
+  await expect(found(page)).toHaveText('2 found');
+  await expect(results).toHaveCount(2);
+});
+
+test('12345678901234567890 finds only its own entity, not one a rounded number would', async ({ page, cyoda, model }) => {
+  const own = await storeEntity(cyoda, model, '{"amount":12345678901234567890,"code":"own"}');
+  // Both are 12345678901234567000 as a JavaScript number.
+  await cyoda.createEntities(model, ['{"amount":12345678901234567891,"code":"near"}', '{"amount":12345678901234567000,"code":"rounded"}']);
+  await openEntity(page, own);
+
+  await tick(page, '$.amount');
+  await expect(chips(page).getByRole('listitem')).toHaveText(['$.amount = 12345678901234567890']);
+  await expect(count(page)).toHaveText('1 entity matches');
+
+  await tray(page).getByRole('button', { name: 'Show them' }).click();
+  await expect(found(page)).toHaveText('1 found');
+  const results = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Open' }) });
+  await expect(results).toHaveCount(1);
+  await expect(results).toContainText(own);
+  await expect(results).toContainText('12345678901234567890');
+});
+
+test('the tray works by keyboard alone, and the focus never gets lost', async ({ page, cyoda, model }) => {
+  const ids = await fourEntities(cyoda, model);
+  await openEntity(page, ids.aim);
+
+  // In the tree, Space ticks the selected row.
+  await tabTo(page, tree(page));
+  await page.keyboard.press('Home');
+  await expect(row(page, '$.code')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Space');
+  await expect(row(page, '$.code')).toHaveAttribute('aria-checked', 'true');
+  await expect(count(page)).toHaveText('3 entities match');
+  // $.legs, opened, its first element, opened, its first field.
+  for (const key of ['ArrowDown', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight']) await page.keyboard.press(key);
+  await expect(row(page, '$.legs[0].from')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Space');
+  await expect(chips(page).getByRole('listitem')).toHaveCount(2);
+  await expect(tree(page)).toBeFocused();
+  await expect(count(page)).toHaveText('2 entities match');
+
+  // The state is a condition on request.
+  const state = tray(page).getByRole('button', { name: 'and state = open' });
+  await tabTo(page, state);
+  await page.keyboard.press('Enter');
+  await expect(chips(page).getByRole('listitem')).toHaveCount(3);
+  await expect(chips(page).getByRole('listitem').nth(2)).toHaveText('state = open');
+  // The button that added it goes: the focus goes to the condition.
+  await expect(tray(page).getByRole('button', { name: 'Remove state = open' })).toBeFocused();
+
+  // A removed condition hands the focus to the one in its place.
+  const removeCode = tray(page).getByRole('button', { name: 'Remove $.code = "A1"' });
+  await tabTo(page, removeCode, true);
+  await page.keyboard.press('Enter');
+  await expect(chips(page).getByRole('listitem')).toHaveCount(2);
+  await expect(tray(page).getByRole('button', { name: 'Remove $.legs[*].from = "LHR"' })).toBeFocused();
+  await expect(count(page)).toHaveText('2 entities match');
+
+  await tabTo(page, tray(page).getByRole('button', { name: 'Show them' }));
+  await page.keyboard.press('Enter');
+  await expect(found(page)).toHaveText('2 found');
+
+  // In Instances too: the focus goes to the chip in place of a removed one, after the last to the id search.
+  await tabTo(page, page.getByRole('button', { name: 'Remove $.legs[*].from = "LHR"' }));
+  await page.keyboard.press('Enter');
+  const removeState = page.getByRole('button', { name: 'Remove state = open' });
+  await expect(removeState).toBeFocused();
+  await expect(found(page)).toHaveText('4 found');
+
+  const open = page.getByRole('row', { name: new RegExp(ids.noJfk) }).getByRole('button', { name: 'Open' });
+  await tabTo(page, open);
+  await page.keyboard.press('Enter');
+  await expect(row(page, '$.note').getByTestId('value')).toHaveText('"no JFK"');
+});
+
+for (const mode of ['light', 'dark'] as const) {
+  test(`axe finds nothing in the ${mode} theme: the tray and the results`, async ({ page, cyoda, model }) => {
+    const ids = await fourEntities(cyoda, model);
+    await cyoda.updateEntity(ids.aim, AIM.replace('"aim"', '"aim again"'));
+    await openEntity(page, ids.aim);
+    await useTheme(page, mode);
+    await page.getByRole('button', { name: 'Expand all' }).click();
+
+    // Two conditions in one list, one of them from another version: every part of the tray shows.
+    await tick(page, '$.legs[0].from');
+    await versions(page).getByRole('option', { name: /^Version 1,/ }).click();
+    await expect(row(page, '$.note').getByTestId('value')).toHaveText('"aim"');
+    await tick(page, '$.legs[1].from');
+    await expect(tray(page)).toContainText('These may be met by different elements of legs.');
+    await expect(tray(page)).toContainText('from version 2');
+    await expect(count(page)).toHaveText('1 entity matches');
+    expect(await axeFindings(page), 'tray').toEqual([]);
+
+    await tray(page).getByRole('button', { name: 'Show them' }).click();
+    await expect(found(page)).toHaveText('1 found');
+    expect(await axeFindings(page), 'results').toEqual([]);
+  });
+}
+
+test('at 1100 px with the tray open, the tree keeps its types beside the list and the side panel', async ({ page, cyoda, model }) => {
+  const ids = await fourEntities(cyoda, model);
+  await cyoda.updateEntity(ids.aim, AIM.replace('"aim"', '"aim again"'));
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await openEntity(page, ids.aim, `&field=${encodeURIComponent('$.code')}`);
+  await page.locator('label').filter({ has: page.getByRole('radio', { name: 'List' }) }).click();
+  await expect(versions(page)).toHaveAttribute('aria-orientation', 'vertical');
+
+  await tick(page, '$.code');
+  await tick(page, '$.note');
+  await expect(count(page)).toHaveText('1 entity matches');
+  await expect(page.getByRole('complementary', { name: 'Selected field' })).toBeVisible();
+  await expect(row(page, '$.code').getByTestId('types')).toBeVisible();
+  await expect(row(page, '$.code').getByTestId('types')).toHaveText('STRING');
+  await expect(page.locator('.entity-tree__head > :nth-child(3)')).toBeVisible();
+  // Neither the page nor the tray scrolls sideways.
+  for (const box of ['.saas-app-content', '.entity-page', '.entity-tray']) {
+    await expect.poll(() => page.locator(box).evaluate((el) => el.scrollWidth - el.clientWidth), box).toBeLessThanOrEqual(0);
+  }
+});
