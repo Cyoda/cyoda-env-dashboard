@@ -6,7 +6,7 @@
  */
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Input, Space, Table, Typography, theme, type InputRef } from 'antd';
+import { Alert, Button, ConfigProvider, Input, Space, Table, Typography, theme, type InputRef } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { ModelPicker } from '../../components/ModelPicker';
@@ -91,15 +91,27 @@ function ResultPages({ page, pages, onPage }: { page: number; pages: number; onP
   const [typed, setTyped] = useState('');
   const [wrong, setWrong] = useState(false);
   const problemId = useId();
+  // Inline, so that hovering changes nothing either.
   const offLook: React.CSSProperties = {
     color: token.colorTextDisabled,
     background: token.colorBgContainerDisabled,
+    borderColor: token.colorBorder,
+    boxShadow: 'none',
     cursor: 'not-allowed',
   };
+  // Moving elsewhere leaves a wrong page number behind.
+  const move = (to: number) => {
+    setTyped('');
+    setWrong(false);
+    onPage(to);
+  };
   const step = (label: string, to: number, off: boolean) => (
-    <Button aria-disabled={off || undefined} style={off ? offLook : undefined} onClick={() => !off && onPage(to)}>
-      {label}
-    </Button>
+    // A button that is off does not ripple when pressed.
+    <ConfigProvider wave={{ disabled: off }}>
+      <Button aria-disabled={off || undefined} style={off ? offLook : undefined} onClick={() => !off && move(to)}>
+        {label}
+      </Button>
+    </ConfigProvider>
   );
   const go = () => {
     const n = /^\s*[0-9]+\s*$/.test(typed) ? Number(typed) : NaN;
@@ -107,8 +119,7 @@ function ResultPages({ page, pages, onPage }: { page: number; pages: number; onP
       setWrong(true);
       return;
     }
-    setTyped('');
-    onPage(n - 1);
+    move(n - 1);
   };
   return (
     <nav aria-label="Pages of the result">

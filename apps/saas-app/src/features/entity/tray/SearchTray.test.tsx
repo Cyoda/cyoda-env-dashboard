@@ -175,6 +175,17 @@ describe('SearchTray', () => {
     expect(screen.getByRole('button', { name: 'Remove state = BOOKED' })).toHaveFocus();
   });
 
+  it('a state that does not come takes no focus later', () => {
+    const { again } = setup({ picks: [MODE, BIG] });
+    fireEvent.click(screen.getByRole('button', { name: 'and state = BOOKED' }));
+    // The parent did not add it.
+    again({ picks: [MODE, BIG] });
+    const clear = screen.getByRole('button', { name: 'Clear' });
+    clear.focus();
+    again({ picks: [MODE, BIG], state: 'BOOKED' });
+    expect(clear).toHaveFocus();
+  });
+
   it('removes a pick, and clears them all', () => {
     setup({ picks: [MODE, BIG] });
     fireEvent.click(screen.getByRole('button', { name: 'Remove $.amount = 12345678901234567890' }));

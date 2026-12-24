@@ -529,6 +529,45 @@ describe('Instances — the pages of a result', () => {
     expect(screen.getByText('Page 2 of 61')).toBeInTheDocument();
   });
 
+  it('a result of one page: all four are off, and only 1 is a page', async () => {
+    const user = userEvent.setup();
+    current = DONE;
+    renderAt(withFind(REQUEST));
+    expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
+    for (const name of ['First', 'Previous', 'Next', 'Last']) expect(button(name)).toHaveAttribute('aria-disabled', 'true');
+    await user.click(pageBox());
+    await user.keyboard('2{Enter}');
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a page from 1 to 1.');
+    await user.keyboard('{Backspace}1{Enter}');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
+    expect(useSearchPage).toHaveBeenLastCalledWith(DONE, 0, 20);
+  });
+
+  it('a stored page past the end shows the last, with Next and Last off and Previous going to the one before', async () => {
+    const user = userEvent.setup();
+    renderAt(withFind(REQUEST, { page: 99, job: 'j1' }));
+    expect(screen.getByText('Page 61 of 61')).toBeInTheDocument();
+    expect(button('Next')).toHaveAttribute('aria-disabled', 'true');
+    expect(button('Last')).toHaveAttribute('aria-disabled', 'true');
+    await user.click(button('Previous'));
+    expect(screen.getByText('Page 60 of 61')).toBeInTheDocument();
+    expect(seen.state).toMatchObject({ page: 59 });
+  });
+
+  it('moving with a button takes a wrong page number and its message away', async () => {
+    const user = userEvent.setup();
+    renderAt(withFind(REQUEST));
+    await user.click(pageBox());
+    await user.keyboard('99{Enter}');
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    await user.click(button('Last'));
+    expect(screen.getByText('Page 61 of 61')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(pageBox()).not.toHaveAttribute('aria-invalid');
+    expect(pageBox()).toHaveValue('');
+  });
+
   it.each([['0'], ['62'], ['abc'], ['2.5'], ['']])('"%s" says which pages there are and goes nowhere', async (typed) => {
     const user = userEvent.setup();
     renderAt(withFind(REQUEST));

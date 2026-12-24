@@ -55,10 +55,13 @@ export function SearchTray(props: SearchTrayProps) {
   const focusNext = useRef<number>();
   const focusState = useRef(false);
   useLayoutEffect(() => {
-    if (focusState.current && state !== undefined) {
+    if (focusState.current) {
+      // Once: a state that did not come does not take the focus later.
       focusState.current = false;
-      ref.current?.querySelector<HTMLElement>('[data-state]')?.focus();
-      return;
+      if (state !== undefined) {
+        ref.current?.querySelector<HTMLElement>('[data-state]')?.focus();
+        return;
+      }
     }
     const at = focusNext.current;
     if (at === undefined) return;

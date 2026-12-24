@@ -86,8 +86,12 @@ test('ticks a value and a field in a list, counts, shows them in Instances and o
 
 test('12345678901234567890 finds only its own entity, not one a rounded number would', async ({ page, cyoda, model }) => {
   const own = await storeEntity(cyoda, model, '{"amount":12345678901234567890,"code":"own"}');
-  // Both are 12345678901234567000 as a JavaScript number.
-  await cyoda.createEntities(model, ['{"amount":12345678901234567891,"code":"near"}', '{"amount":12345678901234567000,"code":"rounded"}']);
+  // All are 12345678901234567000 as a JavaScript number: a rounded count would say 3 or 2, not 1.
+  await cyoda.createEntities(model, [
+    '{"amount":12345678901234567891,"code":"near"}',
+    '{"amount":12345678901234567000,"code":"rounded"}',
+    '{"amount":12345678901234567000,"code":"rounded too"}',
+  ]);
   await openEntity(page, own);
 
   await tick(page, '$.amount');
