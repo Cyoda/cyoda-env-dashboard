@@ -90,20 +90,11 @@ export class HttpInstancesGateway implements InstancesGateway {
       hasMore: opts.pageSize !== undefined && items.length === opts.pageSize,
     };
   }
-  async search(modelRef: ModelRef, criterion: unknown, opts: { limit?: number; pointInTime?: string } = {}): Promise<InstancesPage> {
+  /** The id search: one page, all it finds. Searches with conditions run in the background (searchJob.ts). */
+  async search(modelRef: ModelRef, criterion: unknown): Promise<InstancesPage> {
     const url = `/search/direct/${encodeURIComponent(modelRef.entityName)}/${modelRef.modelVersion}`;
-    const sparams: Record<string, unknown> = {};
-    if (opts.limit !== undefined) sparams.limit = opts.limit;
-    if (opts.pointInTime !== undefined) sparams.pointInTime = opts.pointInTime;
-    const response = await axios.post<unknown>(url, criterion, {
-      ...exactResponse,
-      ...(Object.keys(sparams).length > 0 ? { params: sparams } : {}),
-    } as Parameters<typeof axios.post>[2]);
-    const items = readEntityLines(response.data).map((env) => summaryOf(env, modelRef));
-    return {
-      items,
-      hasMore: opts.limit !== undefined && items.length === opts.limit,
-    };
+    const response = await axios.post<unknown>(url, criterion, exactResponse as Parameters<typeof axios.post>[2]);
+    return { items: readEntityLines(response.data).map((env) => summaryOf(env, modelRef)), hasMore: false };
   }
   async load(entityId: string, opts: { pointInTime?: string; transactionId?: string; muteErrors?: boolean } = {}): Promise<EntityEnvelopeResponse> {
     const url = `/entity/${encodeURIComponent(entityId)}`;

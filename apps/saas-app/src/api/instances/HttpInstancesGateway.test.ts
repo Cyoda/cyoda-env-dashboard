@@ -104,17 +104,6 @@ describe('HttpInstancesGateway.search', () => {
       keepingNumbers,
     );
   });
-
-  it('passes limit and pointInTime as query params when provided', async () => {
-    (axios.post as any).mockResolvedValueOnce({ data: [] });
-    const gw = new HttpInstancesGateway();
-    await gw.search(ref, {}, { limit: 50, pointInTime: '2026-04-17T00:00:00Z' });
-    expect(axios.post).toHaveBeenCalledWith(
-      '/search/direct/Customer/1',
-      {},
-      expect.objectContaining({ transformResponse: expect.any(Function), params: { limit: 50, pointInTime: '2026-04-17T00:00:00Z' } }),
-    );
-  });
 });
 
 describe('HttpInstancesGateway.load', () => {
