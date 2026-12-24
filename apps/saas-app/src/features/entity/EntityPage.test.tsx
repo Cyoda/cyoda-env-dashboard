@@ -240,8 +240,9 @@ describe('EntityPage', () => {
 
     seen.back!();
     await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
+    // The page follows the address at once; the location rendered for Spy comes in a transition.
+    await waitFor(() => expect(new URLSearchParams(seen.location!.search).get('v')).toBe('a'));
     const params = new URLSearchParams(seen.location!.search);
-    expect(params.get('v')).toBe('a');
     expect(params.get('entityName')).toBe('shipment');
     expect(params.get('modelVersion')).toBe('1');
     expect(params.get('workflowName')).toBe('wf');

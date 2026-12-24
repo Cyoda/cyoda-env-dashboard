@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
+import { UNSAFE_DataRouterContext, useNavigate } from 'react-router-dom';
 
 /** What the address says about the viewer. Entity values never go into it. */
 export interface ViewState {
@@ -17,11 +17,11 @@ export interface ViewState {
 const PARAMS = { version: 'v', field: 'field', compareWith: 'with', alone: 'alone' } as const;
 type Named = keyof typeof PARAMS;
 
-/** Fields asked for that the address the router shows does not have yet, oldest first. */
-interface Asked {
-  /** The address these are pending against. */
-  address: string;
-  fields: (string | undefined)[];
+/** The data router of the app, whose state is current the moment a navigation is done. */
+function useRouter() {
+  const context = useContext(UNSAFE_DataRouterContext);
+  if (!context) throw new Error('useViewState needs a data router');
+  return context.router;
 }
 
 /**
@@ -30,50 +30,33 @@ interface Asked {
  * history entry unless `replace` is asked for, and nothing happens when
  * nothing changes.
  *
- * The field is the one asked for last, at once. React Router shows a new
- * address in a transition, a frame or more later, while the arrow keys move
- * the selection at once: the side panel and its Copy path would show and copy
- * the field selected before, and an address arriving late would take the
- * selection back. An address showing a field asked for ends the wait for it
- * and those before it; any other address (Back, a link) ends every wait.
- * The other parameters change only with the address: leaving can be blocked
- * on them, never on a field.
+ * It follows the router's own location, at once, not the location React
+ * Router renders in a transition a frame or more later. The arrow keys move
+ * the selection at once: with the rendered location the side panel and its
+ * Copy path showed and copied the field selected before, an address arriving
+ * late took the selection back, and a change built from it could undo a newer
+ * one. Back and links count the moment they are done, like a change made here.
  */
 export function useViewState(): [ViewState, (change: Partial<ViewState>, how?: 'push' | 'replace') => void] {
-  const [params, setParams] = useSearchParams();
-  const address = params.toString();
-
-  const [asked, setAsked] = useState<Asked>({ address, fields: [] });
-  let fields = asked.fields;
-  if (asked.address !== address) {
-    const at = fields.lastIndexOf(params.get(PARAMS.field) || undefined);
-    fields = at < 0 ? [] : fields.slice(at + 1);
-    setAsked({ address, fields });
-  }
-  const waiting = fields.length > 0;
-  const field = fields[fields.length - 1];
-
-  // The address with the field asked for last.
-  const latest = useMemo(() => {
-    const out = new URLSearchParams(params);
-    if (!waiting) return out;
-    if (field) out.set(PARAMS.field, field);
-    else out.delete(PARAMS.field);
-    return out;
-  }, [params, waiting, field]);
+  const router = useRouter();
+  const search = useSyncExternalStore(router.subscribe, () => router.state.location.search);
+  const navigate = useNavigate();
 
   const state = useMemo<ViewState>(() => {
-    const read: ViewState = { view: latest.get('view') === 'json' ? 'json' : 'tree' };
+    const params = new URLSearchParams(search);
+    const read: ViewState = { view: params.get('view') === 'json' ? 'json' : 'tree' };
     for (const [key, name] of Object.entries(PARAMS) as [Named, string][]) {
-      const value = latest.get(name);
+      const value = params.get(name);
       if (value) read[key] = value;
     }
     return read;
-  }, [latest]);
+  }, [search]);
 
   const change = useCallback(
     (next: Partial<ViewState>, how: 'push' | 'replace' = 'push') => {
-      const out = new URLSearchParams(latest);
+      // From the address as it is now, also after another change in the same event.
+      const params = new URLSearchParams(router.state.location.search);
+      const out = new URLSearchParams(params);
       for (const [key, name] of Object.entries(PARAMS) as [Named, string][]) {
         if (!(key in next)) continue;
         const value = next[key];
@@ -84,14 +67,10 @@ export function useViewState(): [ViewState, (change: Partial<ViewState>, how?: '
         if (next.view === 'json') out.set('view', 'json');
         else out.delete('view');
       }
-      if (out.toString() === latest.toString()) return;
-      const nextField = out.get(PARAMS.field) || undefined;
-      if (nextField !== (latest.get(PARAMS.field) || undefined)) {
-        setAsked((now) => ({ address: now.address, fields: [...now.fields, nextField] }));
-      }
-      setParams(out, { replace: how === 'replace' });
+      if (out.toString() === params.toString()) return;
+      void navigate({ search: `?${out.toString()}` }, { replace: how === 'replace' });
     },
-    [latest, setParams],
+    [router, navigate],
   );
 
   return [state, change];

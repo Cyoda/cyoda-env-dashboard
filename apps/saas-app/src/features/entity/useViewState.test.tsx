@@ -1,27 +1,52 @@
-import React from 'react';
 import { describe, expect, it } from 'vitest';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import { flushSync } from 'react-dom';
-import { MemoryRouter, useLocation, useNavigate, type Location } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { allowRouterRequests } from '../../components/__tests__/dataRouter';
 import { useViewState } from './useViewState';
 
-function setup(url: string) {
-  const seen: { location?: Location; back?: () => void; fields: (string | undefined)[] } = { fields: [] };
-  const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <MemoryRouter initialEntries={[url]}>{children}</MemoryRouter>
-  );
-  const hook = renderHook(
-    () => {
-      seen.location = useLocation();
-      const navigate = useNavigate();
-      seen.back = () => navigate(-1);
-      const result = useViewState();
-      seen.fields.push(result[0].field);
-      return result;
-    },
-    { wrapper },
-  );
-  return { hook, seen };
+allowRouterRequests();
+
+type Result = ReturnType<typeof useViewState>;
+
+/** The hook in a data router, as in the app. `fields` has the field of every render. */
+function setup(url: string | string[]) {
+  const entries = Array.isArray(url) ? url : [url];
+  const hook: { result: { current: Result } } = { result: { current: undefined as unknown as Result } };
+  const seen = { fields: [] as (string | undefined)[] };
+  function Probe() {
+    const result = useViewState();
+    hook.result.current = result;
+    seen.fields.push(result[0].field);
+    return null;
+  }
+  const router = createMemoryRouter([{ path: '*', element: <Probe /> }], {
+    initialEntries: entries,
+    initialIndex: entries.length - 1,
+  });
+  render(<RouterProvider router={router} />);
+  const params = () => new URLSearchParams(router.state.location.search);
+  const back = () => void router.navigate(-1);
+  return { hook, seen, router, params, back };
+}
+
+/**
+ * As in a browser: each change comes from a key or a click, urgent, and only the microtasks run after
+ * it, not the transition React Router shows the address in. `settle` lets everything run.
+ */
+async function likeABrowser(run: (tools: { urgent: (f: () => void) => void; microtasks: () => Promise<void> }) => Promise<void>) {
+  const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const actEnvironment = scope.IS_REACT_ACT_ENVIRONMENT;
+  scope.IS_REACT_ACT_ENVIRONMENT = false;
+  const microtasks = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+  try {
+    await run({ urgent: (f) => flushSync(f), microtasks });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  } finally {
+    scope.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+  }
 }
 
 describe('useViewState', () => {
@@ -35,76 +60,98 @@ describe('useViewState', () => {
     expect(setup('/instances/e1?view=other').hook.result.current[0].view).toBe('tree');
   });
 
-  it('keeps every other parameter and pushes by default', () => {
-    const { hook, seen } = setup('/instances/e1?entityName=order&modelVersion=1&workflowName=wf&tab=data');
+  it('keeps every other parameter and pushes by default', async () => {
+    const { hook, params, back } = setup('/instances/e1?entityName=order&modelVersion=1&workflowName=wf&tab=data');
     act(() => hook.result.current[1]({ version: 'tx1' }));
-    const params = new URLSearchParams(seen.location!.search);
-    expect(params.get('v')).toBe('tx1');
-    expect(params.get('entityName')).toBe('order');
-    expect(params.get('modelVersion')).toBe('1');
-    expect(params.get('workflowName')).toBe('wf');
-    expect(params.get('tab')).toBe('data');
-    act(() => seen.back!());
-    expect(new URLSearchParams(seen.location!.search).get('v')).toBeNull();
+    expect(params().get('v')).toBe('tx1');
+    expect(params().get('entityName')).toBe('order');
+    expect(params().get('modelVersion')).toBe('1');
+    expect(params().get('workflowName')).toBe('wf');
+    expect(params().get('tab')).toBe('data');
+    await act(async () => back());
+    expect(params().get('v')).toBeNull();
     expect(hook.result.current[0].version).toBeUndefined();
   });
 
-  it('replaces when asked to', () => {
-    const { hook, seen } = setup('/instances/e1?entityName=order');
+  it('replaces when asked to', async () => {
+    const { hook, back } = setup('/instances/e1?entityName=order');
     act(() => hook.result.current[1]({ field: '$.a' }));
     act(() => hook.result.current[1]({ view: 'json' }, 'replace'));
     expect(hook.result.current[0]).toMatchObject({ field: '$.a', view: 'json' });
-    act(() => seen.back!());
+    await act(async () => back());
     // The replaced entry is gone: back leads to the one before the field was chosen.
     expect(hook.result.current[0]).toEqual({ view: 'tree' });
   });
 
   it('removes a parameter set to undefined and writes the tree as no view', () => {
-    const { hook, seen } = setup('/instances/e1?v=tx1&view=json&alone=%24.a&entityName=order');
+    const { hook, router } = setup('/instances/e1?v=tx1&view=json&alone=%24.a&entityName=order');
     act(() => hook.result.current[1]({ version: undefined, view: 'tree', alone: undefined }));
-    expect(seen.location!.search).toBe('?entityName=order');
+    expect(router.state.location.search).toBe('?entityName=order');
   });
 
   it('does not navigate when nothing changes', () => {
-    const { hook, seen } = setup('/instances/e1?v=tx1');
-    const before = seen.location!.key;
+    const { hook, router } = setup('/instances/e1?v=tx1');
+    const before = router.state.location.key;
     act(() => hook.result.current[1]({ version: 'tx1' }));
-    expect(seen.location!.key).toBe(before);
+    expect(router.state.location.key).toBe(before);
   });
 
   it('has the field asked for at once, and a late address does not take it back; Back still leads back', async () => {
-    const { hook, seen } = setup('/instances/e1?entityName=order');
-    const actEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
-    // As in a browser: each change comes from a key, urgent, and only the microtasks run after it,
-    // not the transition React Router shows the address in.
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
-    const ask = (field: string) => flushSync(() => hook.result.current[1]({ field }, 'replace'));
-    const microtasks = async () => {
-      for (let i = 0; i < 20; i++) await Promise.resolve();
-    };
-    try {
+    const { hook, seen, params, back } = setup('/instances/e1?entityName=order');
+    await likeABrowser(async ({ urgent, microtasks }) => {
+      const ask = (field: string) => urgent(() => hook.result.current[1]({ field }, 'replace'));
       ask('$.a');
       await microtasks();
       expect(hook.result.current[0].field).toBe('$.a');
       ask('$.b');
       await microtasks();
       expect(hook.result.current[0].field).toBe('$.b');
-      // Back to $.a before its address arrived: the last word is the person's.
       ask('$.a');
       await microtasks();
       expect(hook.result.current[0].field).toBe('$.a');
       seen.fields.length = 0;
-      await waitFor(() => expect(new URLSearchParams(seen.location!.search).get('field')).toBe('$.a'));
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    } finally {
-      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = actEnvironment;
-    }
+    });
     expect(seen.fields.every((field) => field === '$.a')).toBe(true);
-    expect(new URLSearchParams(seen.location!.search).get('entityName')).toBe('order');
+    expect(params().get('field')).toBe('$.a');
+    expect(params().get('entityName')).toBe('order');
 
     act(() => hook.result.current[1]({ field: '$.c' }));
     expect(hook.result.current[0].field).toBe('$.c');
-    act(() => seen.back!());
+    await act(async () => back());
     expect(hook.result.current[0].field).toBe('$.a');
+  });
+
+  it('Back wins over a field still on its way, and the next change keeps what Back shows', async () => {
+    const { hook, params, back } = setup('/instances/e1?field=%24.a');
+    await likeABrowser(async ({ urgent, microtasks }) => {
+      urgent(() => hook.result.current[1]({ field: '$.b' }));
+      await microtasks();
+      expect(hook.result.current[0].field).toBe('$.b');
+      urgent(() => back());
+      await microtasks();
+      expect(hook.result.current[0].field).toBe('$.a');
+    });
+    expect(hook.result.current[0].field).toBe('$.a');
+    act(() => hook.result.current[1]({ alone: '$.x' }));
+    expect(params().get('field')).toBe('$.a');
+    expect(params().get('alone')).toBe('$.x');
+  });
+
+  it('Back to an entry with a field the keys passed through shows that field', async () => {
+    const { hook, params, back } = setup(['/instances/e1?field=%24.b', '/instances/e1?x=1']);
+    await likeABrowser(async ({ urgent, microtasks }) => {
+      for (const field of ['$.a', '$.b', '$.a']) {
+        urgent(() => hook.result.current[1]({ field }, 'replace'));
+        await microtasks();
+      }
+      expect(hook.result.current[0].field).toBe('$.a');
+    });
+    expect(params().get('field')).toBe('$.a');
+    await likeABrowser(async ({ urgent, microtasks }) => {
+      urgent(() => back());
+      await microtasks();
+    });
+    expect(params().get('field')).toBe('$.b');
+    expect(hook.result.current[0].field).toBe('$.b');
   });
 });
