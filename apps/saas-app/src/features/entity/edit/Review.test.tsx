@@ -13,6 +13,7 @@ import type { Json } from '../lib/json';
 import { parseSimpleView } from '../lib/model';
 import type { Version } from '../lib/versions';
 import { clockText } from '../timeline/format';
+import { Unstyled } from '../../../components/__tests__/unstyled';
 
 const gateway = { save: vi.fn(), load: vi.fn(), loadTransitionNames: vi.fn(), loadChanges: vi.fn() };
 vi.mock('../../../api/instances', () => ({ getInstancesGateway: () => gateway }));
@@ -90,6 +91,7 @@ function renderReview(props: Partial<ReviewProps> = {}) {
         <Review {...all} />
       </QueryClientProvider>
     </App>,
+    { wrapper: Unstyled },
   );
   return { ...view, props: all };
 }

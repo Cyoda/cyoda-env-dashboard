@@ -11,6 +11,7 @@ import type { WorkflowDoc } from '../../../api/workflows/workflowDocTypes';
 import { SESSION_QUERY_KEY } from '../../../auth/session';
 import type { Json } from '../lib/json';
 import { clockText } from '../timeline/format';
+import { Unstyled } from '../../../components/__tests__/unstyled';
 
 const gateway = { save: vi.fn(), load: vi.fn(), loadTransitionNames: vi.fn(), loadChanges: vi.fn() };
 vi.mock('../../../api/instances', () => ({ getInstancesGateway: () => gateway }));
@@ -77,6 +78,7 @@ function renderIt(props: Partial<TransitionsProps> = {}) {
         <Transitions {...all} />
       </QueryClientProvider>
     </App>,
+    { wrapper: Unstyled },
   );
 }
 

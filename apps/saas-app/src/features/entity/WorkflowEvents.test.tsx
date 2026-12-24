@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { WorkflowEvents } from './WorkflowEvents';
 import { getInstancesGateway } from '../../api/instances';
+import { Unstyled } from '../../components/__tests__/unstyled';
 
 vi.mock('../../api/instances', async () => {
   const actual = await vi.importActual<any>('../../api/instances');
@@ -18,7 +19,8 @@ function renderIt(props: { open: boolean; entityId: string; transactionId?: stri
       <QueryClientProvider client={client}>
         <WorkflowEvents {...props} onClose={() => {}} />
       </QueryClientProvider>
-    </App>
+    </App>,
+    { wrapper: Unstyled },
   );
 }
 

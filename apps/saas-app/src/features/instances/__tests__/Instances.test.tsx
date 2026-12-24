@@ -67,6 +67,7 @@ describe('Instances — basic shell', () => {
     );
   });
 
+  // Renders the Instances page with its antd table and model picker, styles included: about 3.5 s on a busy machine.
   it('opens an entity at its id alone: the entity names its model', async () => {
     const list = vi.fn().mockResolvedValue(mkPage([
       { entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW', currentWorkflowName: 'wf' },
@@ -77,7 +78,7 @@ describe('Instances — basic shell', () => {
     renderAt('/instances?entityName=Customer&modelVersion=1');
     await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
     expect(await screen.findByText('at /instances/e1')).toBeInTheDocument();
-  });
+  }, 20_000);
 
   it('Next page click increments pageNumber', async () => {
     const list = vi.fn().mockResolvedValue(mkPage([{ entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW' }], true));
@@ -117,6 +118,7 @@ describe('Instances — entity-IDs filter', () => {
     });
   });
 
+  // Types 101 ids key by key into the Instances page, with antd's styles in the document: about 8 s on a busy machine.
   it('with >100 IDs: shows a banner and does NOT call list', async () => {
     const list = vi.fn().mockResolvedValue(mkPage([]));
     vi.mocked(getInstancesGateway).mockReturnValue({
@@ -130,5 +132,5 @@ describe('Instances — entity-IDs filter', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Search$/i }));
     expect(await screen.findByText(/Too many IDs/i)).toBeInTheDocument();
     expect(list).not.toHaveBeenCalled();
-  });
+  }, 20_000);
 });

@@ -17,10 +17,12 @@ export default defineConfig({
     // caused >3800 regressions because many tests rely on vi.mock state
     // being fresh per file. Left isolated; the runtime cost is real but
     // the alternative is a package-wide audit of module-state leakage.
-    // 20s covers form-filling tests on slow CI runners even with the
-    // `userEvent.setup({ delay: null })` speedup; keeps a safety margin.
-    testTimeout: 20000,
-    hookTimeout: 20000,
+    // A unit test that takes more than 5 s fails: a slow test is a fault to fix, not a
+    // warning to read past. The slowest tests under it take about 2.5 s on a busy machine,
+    // half the budget. A test that needs longer for a reason of its own says so with a
+    // timeout of its own and a comment why; this budget is not raised for it.
+    testTimeout: 5000,
+    hookTimeout: 5000,
     teardownTimeout: 5000, // cap afterAll/afterEach at 5s so a leaky cleanup cannot hang the worker
     // Flag tests slower than 300ms in verbose output so regressions surface.
     slowTestThreshold: 300,

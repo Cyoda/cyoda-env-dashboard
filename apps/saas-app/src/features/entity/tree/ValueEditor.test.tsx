@@ -9,6 +9,7 @@ import { parseSimpleView, type Model } from '../lib/model';
 import { visibleRows } from '../lib/rows';
 import { fakeLayout } from './testLayout';
 import { Tree } from './Tree';
+import { Unstyled } from '../../../components/__tests__/unstyled';
 
 fakeLayout();
 
@@ -70,7 +71,7 @@ describe('Tree while editing', () => {
   it('gives no input to a field the model has only seen null in, or an object where there is a value; Tab passes them', async () => {
     const user = userEvent.setup();
     // obj holds a value, though the model has only seen an object there.
-    render(<Harness data='{"a":1,"obj":5,"z":2}' model={ODD} showUnset />);
+    render(<Harness data='{"a":1,"obj":5,"z":2}' model={ODD} showUnset />, { wrapper: Unstyled });
     await user.click(await screen.findByRole('textbox', { name: 'Value of $.a' }));
     expect(within(item('$.nul')).getByTestId('value').textContent).toBe('not set');
     expect(within(item('$.nul')).queryByRole('textbox')).toBeNull();
@@ -84,7 +85,7 @@ describe('Tree while editing', () => {
   });
 
   it('gives a field with one type an input, and one with several a choice of the type to save', async () => {
-    render(<Harness data='{"b":true,"n":5,"p":7,"v":1}' />);
+    render(<Harness data='{"b":true,"n":5,"p":7,"v":1}' />, { wrapper: Unstyled });
     expect(await screen.findByRole('textbox', { name: 'Value of $.n' })).toHaveValue('5');
     expect(screen.queryByRole('combobox', { name: 'Type to save $.n as' })).toBeNull();
     expect(screen.getByRole('combobox', { name: 'Type to save $.p as' })).toBeInTheDocument();
@@ -95,7 +96,7 @@ describe('Tree while editing', () => {
   });
 
   it('starts an object empty when OBJECT is chosen', async () => {
-    render(<Harness data='{"v":1}' />);
+    render(<Harness data='{"v":1}' />, { wrapper: Unstyled });
     fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Type to save $.v as' }));
     fireEvent.click(document.querySelector('.ant-select-item-option[title="OBJECT"]')!);
     await waitFor(() => expect(draft()).toBe('{\n  "v": {}\n}'));
@@ -105,7 +106,7 @@ describe('Tree while editing', () => {
 
   it('keeps "abc" in an INTEGER field with its reason, out of the data', async () => {
     const user = userEvent.setup();
-    render(<Harness data='{"n":5}' />);
+    render(<Harness data='{"n":5}' />, { wrapper: Unstyled });
     const input = await screen.findByRole('textbox', { name: 'Value of $.n' });
     await user.clear(input);
     await user.type(input, 'abc');
@@ -119,7 +120,7 @@ describe('Tree while editing', () => {
 
   it('makes an emptied number a problem and an emptied string ""', async () => {
     const user = userEvent.setup();
-    render(<Harness data='{"n":5,"s":"x"}' />);
+    render(<Harness data='{"n":5,"s":"x"}' />, { wrapper: Unstyled });
     await user.clear(await screen.findByRole('textbox', { name: 'Value of $.n' }));
     expect(box('$.n')).toHaveAccessibleDescription('A number is needed here.');
     await user.clear(box('$.s'));
@@ -127,7 +128,7 @@ describe('Tree while editing', () => {
   });
 
   it('offers Set to null on simple values only, and Remove field on no list element', async () => {
-    render(<Harness data='{"legs":[{"m":"a"}],"n":5,"o":{"q":1}}' open={['$.legs', '$.legs[0]']} />);
+    render(<Harness data='{"legs":[{"m":"a"}],"n":5,"o":{"q":1}}' open={['$.legs', '$.legs[0]']} />, { wrapper: Unstyled });
     await screen.findByRole('textbox', { name: 'Value of $.n' });
     const action = (id: string, name: string) => within(item(id)).queryByRole('button', { name, hidden: true });
     expect(action('$.n', 'Set to null')).not.toBeNull();
@@ -146,7 +147,7 @@ describe('Tree while editing', () => {
 
   it('sets a field that was not set', async () => {
     const user = userEvent.setup();
-    render(<Harness data='{"n":5,"o":{}}' showUnset open={['$.o']} />);
+    render(<Harness data='{"n":5,"o":{}}' showUnset open={['$.o']} />, { wrapper: Unstyled });
     const unset = await screen.findByRole('textbox', { name: 'Value of $.o.q' });
     expect(unset).toHaveAttribute('placeholder', 'not set');
     await user.type(unset, '12');
@@ -156,7 +157,7 @@ describe('Tree while editing', () => {
 
   it('shows the old value and Undo on a changed row; undoing all leaves no changes', async () => {
     const user = userEvent.setup();
-    render(<Harness data='{"n":5,"s":"x"}' />);
+    render(<Harness data='{"n":5,"s":"x"}' />, { wrapper: Unstyled });
     await user.clear(await screen.findByRole('textbox', { name: 'Value of $.n' }));
     await user.type(box('$.n'), '6');
     await user.type(box('$.s'), 'y');
@@ -174,7 +175,7 @@ describe('Tree while editing', () => {
 
   it('undoes an invalid value', async () => {
     const user = userEvent.setup();
-    render(<Harness data='{"n":5}' />);
+    render(<Harness data='{"n":5}' />, { wrapper: Unstyled });
     await user.type(await screen.findByRole('textbox', { name: 'Value of $.n' }), 'x');
     expect(box('$.n')).toHaveAttribute('aria-invalid', 'true');
     await user.click(within(item('$.n')).getByRole('button', { name: 'Undo' }));
@@ -184,7 +185,7 @@ describe('Tree while editing', () => {
 
   it('keeps the focus in the input through every edit', async () => {
     const user = userEvent.setup();
-    render(<Harness data='{"n":5}' />);
+    render(<Harness data='{"n":5}' />, { wrapper: Unstyled });
     const input = await screen.findByRole('textbox', { name: 'Value of $.n' });
     await user.click(input);
     for (const key of ['{Backspace}', '7', 'x', '{Backspace}', '{Backspace}', '{Backspace}']) {
@@ -201,7 +202,7 @@ describe('Tree while editing', () => {
   it('moves with Tab to the next input in tree order, also to one not drawn yet', async () => {
     const user = userEvent.setup();
     const many = Array.from({ length: 200 }, (_, i) => `"t${String(i).padStart(3, '0')}":${i}`).join(',');
-    render(<Harness data={`{"n":5,"p":7,"s":"x",${many},"z":1}`} />);
+    render(<Harness data={`{"n":5,"p":7,"s":"x",${many},"z":1}`} />, { wrapper: Unstyled });
     await user.click(await screen.findByRole('textbox', { name: 'Value of $.n' }));
     await user.tab();
     expect(screen.getByRole('combobox', { name: 'Type to save $.p as' })).toHaveFocus();
@@ -219,7 +220,7 @@ describe('Tree while editing', () => {
 
   it('leaves the tree with Tab after the last input', async () => {
     const user = userEvent.setup();
-    render(<Harness data='{"n":5}' />);
+    render(<Harness data='{"n":5}' />, { wrapper: Unstyled });
     await user.click(await screen.findByRole('textbox', { name: 'Value of $.n' }));
     await user.tab();
     expect(screen.getByRole('button', { name: 'after' })).toHaveFocus();

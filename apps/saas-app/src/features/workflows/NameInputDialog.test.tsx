@@ -159,6 +159,7 @@ describe('NameInputDialog', () => {
     expect(screen.getByLabelText(/new name/i)).toHaveValue('');
   });
 
+  // Types key by key into an antd form and waits for its validation, styles included: about 2.5 s on a busy machine.
   it('blocks submit when name is whitespace-only (trim-before-required)', async () => {
     renderWithApp(
       <NameInputDialog
@@ -176,7 +177,7 @@ describe('NameInputDialog', () => {
       expect(screen.getByText(/name is required/i)).toBeInTheDocument();
     });
     expect(onSubmit).not.toHaveBeenCalled();
-  });
+  }, 20_000);
 
   it('allows submitting the allowedValue without a uniqueness error', async () => {
     renderWithApp(
