@@ -6,7 +6,7 @@
  */
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, ConfigProvider, Input, Space, Table, Typography, theme, type InputRef } from 'antd';
+import { Alert, Button, ConfigProvider, Input, Space, Table, Tooltip, Typography, theme, type InputRef } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { ModelPicker } from '../../components/ModelPicker';
@@ -29,10 +29,13 @@ const PAGE_SIZE = 20;
 /** The chip of the search typed in the Advanced drawer. */
 const ADVANCED = 'Advanced search';
 
-const CHIPS: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, listStyle: 'none', margin: 0, padding: 0 };
+const CHIPS: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, listStyle: 'none', margin: 0, padding: 0, minWidth: 0, maxWidth: '100%' };
 /** On a narrow screen the buttons go below, and the box is no wider than the page. */
 const ID_SEARCH: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, maxWidth: '100%' };
-const CHIP: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4 };
+/** A chip is no wider than its row: a long value is cut short, and its tooltip has it whole. */
+const CHIP: React.CSSProperties = { display: 'inline-flex', minWidth: 0, maxWidth: '100%' };
+const CHIP_BODY: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0, maxWidth: '100%' };
+const CHIP_TEXT: React.CSSProperties = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
 /**
  * What the history entry keeps besides the search: the page of the result shown, from 0, and the job that
@@ -44,10 +47,43 @@ function entryOf(state: unknown): { page: number; job?: string } {
   return { page, job: typeof entry.job === 'string' && entry.job !== '' ? entry.job : undefined };
 }
 
+/** The history entry of a search: the search as exact text, the page shown, and the job once done. */
+function entryState(find: FindRequest, page: number, job?: string): { find: string; page: number; job?: string } {
+  return { ...writeFindRequest(find), page, ...(job ? { job } : {}) };
+}
+
 /** Where the focus goes once removed chips are gone: the chip in place of the removed one, or the one before. */
 interface ChipFocus {
   chips: number;
   index: number;
+}
+
+/**
+ * One condition, with the button that removes it. The tooltip shows the whole text on hover and while the
+ * button has the focus; a screen reader reads a typed search with the button, as its description.
+ */
+function Chip({ text, whole, onRemove }: { text: string; whole: string; onRemove(): void }) {
+  const wholeId = useId();
+  const described = whole !== text;
+  return (
+    <li style={CHIP}>
+      <Tooltip title={whole} trigger={['hover', 'focus']}>
+        <span style={CHIP_BODY}>
+          <code style={CHIP_TEXT}>{text}</code>
+          <Button
+            size="small"
+            type="text"
+            data-remove=""
+            icon={<CloseOutlined />}
+            aria-label={`Remove ${text}`}
+            aria-describedby={described ? wholeId : undefined}
+            onClick={onRemove}
+          />
+        </span>
+      </Tooltip>
+      {described && <span id={wholeId} hidden>{whole}</span>}
+    </li>
+  );
 }
 
 const sameModel = (a: ModelRef, b: ModelRef) => a.entityName === b.entityName && a.modelVersion === b.modelVersion;
@@ -205,7 +241,7 @@ export const Instances: React.FC = () => {
    * search starts at its first page.
    */
   const setFind = (next: FindRequest | undefined, page = 0, jobId?: string) => {
-    const state = next ? { ...writeFindRequest(next), page, ...(jobId ? { job: jobId } : {}) } : null;
+    const state = next ? entryState(next, page, jobId) : null;
     navigate({ pathname: location.pathname, search: location.search }, { replace: true, state });
   };
 
@@ -215,7 +251,7 @@ export const Instances: React.FC = () => {
     if (find && doneJob && entry.job !== doneJob) {
       navigate(
         { pathname: location.pathname, search: location.search },
-        { replace: true, state: { ...writeFindRequest(find), page: entry.page, job: doneJob } },
+        { replace: true, state: entryState(find, entry.page, doneJob) },
       );
     }
   }, [find, doneJob, entry, navigate, location.pathname, location.search]);
@@ -364,19 +400,13 @@ export const Instances: React.FC = () => {
         <>
           <ul ref={chipList} aria-label="Conditions" style={CHIPS}>
             {find.conditions.map((c, i) => (
-              <li key={`${i}:${c.text}`} style={CHIP}>
-                {/* A typed search shows what it searches, digit for digit, on hover. */}
-                <code title={c.text === ADVANCED ? JSON.stringify(c.condition) : c.text}>{c.text}</code>
-                <Button
-                  size="small"
-                  type="text"
-                  data-remove=""
-                  icon={<CloseOutlined />}
-                  aria-label={`Remove ${c.text}`}
-                  title="Remove"
-                  onClick={() => removeCondition(i)}
-                />
-              </li>
+              <Chip
+                key={`${i}:${c.text}`}
+                text={c.text}
+                // A typed search shows what it searches, as written: every digit.
+                whole={c.text === ADVANCED ? JSON.stringify(c.condition) : c.text}
+                onRemove={() => removeCondition(i)}
+              />
             ))}
           </ul>
           <div role="status" ref={statusLine} tabIndex={-1}>

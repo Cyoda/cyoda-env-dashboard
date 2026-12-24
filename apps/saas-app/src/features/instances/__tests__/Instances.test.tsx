@@ -219,7 +219,7 @@ const withFind = (request: FindRequest, more: Record<string, unknown> = {}): Ent
   pathname: '/instances', search: ADDRESS, state: structuredClone({ ...writeFindRequest(request), ...more }),
 });
 const lastSearch = () => vi.mocked(useSearchJob).mock.calls.at(-1)!;
-const chips = () => within(screen.getByRole('list', { name: 'Conditions' })).getAllByRole('listitem').map((li) => li.textContent);
+const chips = () => within(screen.getByRole('list', { name: 'Conditions' })).getAllByRole('listitem').map((li) => li.querySelector('code')?.textContent);
 
 function plainList() {
   const list = vi.fn().mockResolvedValue(mkPage([{ entityId: 'p1', entityName: 'shipment', modelVersion: 1, state: 'NEW' }]));
@@ -424,11 +424,43 @@ describe('Instances — the results of a search with conditions', () => {
     expect(list).not.toHaveBeenCalled();
   });
 
-  it('the chip of a typed search shows what it searches, digit for digit', () => {
+  it('the chip of a typed search shows what it searches, digit for digit, on hover and on focus', async () => {
+    const user = userEvent.setup();
     plainList();
     renderAt(withFind({ ...REQUEST, conditions: [{ text: 'Advanced search', condition: amount }] }));
-    expect(within(screen.getByRole('list', { name: 'Conditions' })).getByText('Advanced search')).toHaveAttribute('title', JSON.stringify(amount));
-    expect(JSON.stringify(amount)).toContain(`"value":${BIG}`);
+    const written = JSON.stringify(amount);
+    expect(written).toContain(`"value":${BIG}`);
+    const remove = screen.getByRole('button', { name: 'Remove Advanced search' });
+    // A screen reader reads it with the chip's button.
+    expect(remove).toHaveAccessibleDescription(written);
+    act(() => remove.focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(written);
+  });
+
+  it('a long value is cut short with an ellipsis, and shown whole on hover and on focus', async () => {
+    const user = userEvent.setup();
+    const long = `$.ref = "https://example.org/${'a'.repeat(300)}"`;
+    plainList();
+    renderAt(withFind({ ...REQUEST, conditions: [{ text: long, condition: sea }, REQUEST.conditions[2]] }));
+    const [chip] = within(screen.getByRole('list', { name: 'Conditions' })).getAllByRole('listitem');
+    expect(chip).toHaveStyle({ minWidth: '0', maxWidth: '100%' });
+    expect(within(chip).getByText(long)).toHaveStyle({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
+
+    // By keyboard: the chip's button shows it, and removes the chip.
+    const remove = within(chip).getByRole('button', { name: `Remove ${long}` });
+    act(() => remove.focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(long);
+    await user.keyboard('{Enter}');
+    expect(chips()).toEqual(['state = SENT']);
+  });
+
+  it('a chip shows its whole text on hover', async () => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(withFind(REQUEST));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    await user.hover(screen.getByText('$.legs[*].mode = "SEA"'));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('$.legs[*].mode = "SEA"');
   });
 
   it('Back from an opened result comes to the same page of the same result', async () => {
