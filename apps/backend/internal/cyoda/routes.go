@@ -27,7 +27,11 @@ var routes = []struct {
 	{http.MethodGet, "/entity/{id}/transitions", false},
 	{http.MethodPut, "/entity/JSON/{id}", true},
 	{http.MethodPut, "/entity/JSON/{id}/{transition}", true},
-	{http.MethodPost, "/search/direct/{name}/{version}", false},      // a query with a body
+	{http.MethodPost, "/search/direct/{name}/{version}", false}, // a query with a body
+	{http.MethodPost, "/search/async/{name}/{version}", false},  // a query that runs in the background
+	{http.MethodGet, "/search/async/{id}", false},
+	{http.MethodGet, "/search/async/{id}/status", false},
+	{http.MethodPut, "/search/async/{id}/cancel", false},             // stops a search; it changes no entity
 	{http.MethodPost, "/entity/stats/{name}/{version}/query", false}, // a count with a body
 	{http.MethodGet, "/audit/entity/{id}", false},
 }

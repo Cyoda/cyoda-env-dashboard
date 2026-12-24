@@ -32,6 +32,11 @@ func TestAllowed(t *testing.T) {
 		{"POST", "/model/validate/Order/1", "/model/validate/{name}/{version}", params{"name": "Order", "version": "1"}, false},
 		{"POST", "/model/validate/Purchase%20Order/12", "/model/validate/{name}/{version}", params{"name": "Purchase Order", "version": "12"}, false},
 		{"GET", "/entity/" + anID + "/transitions", "/entity/{id}/transitions", params{"id": anID}, false},
+		{"POST", "/search/async/Order/1", "/search/async/{name}/{version}", params{"name": "Order", "version": "1"}, false},
+		{"POST", "/search/async/Purchase%20Order/12", "/search/async/{name}/{version}", params{"name": "Purchase Order", "version": "12"}, false},
+		{"GET", "/search/async/" + anID, "/search/async/{id}", params{"id": anID}, false},
+		{"GET", "/search/async/" + anID + "/status", "/search/async/{id}/status", params{"id": anID}, false},
+		{"PUT", "/search/async/" + anID + "/cancel", "/search/async/{id}/cancel", params{"id": anID}, false},
 	} {
 		m, ok := Allowed(c.method, c.path)
 		if !ok {
@@ -70,6 +75,14 @@ func TestRefused(t *testing.T) {
 		"POST /entity/stats/Order/0/query", "POST /entity/stats/Order/x/query", "POST /entity/stats//1/query",
 		"POST /entity/stats/Order/1/query/", "POST /entity/stats/Order/1/Query", "POST /entity/stats/a%2Fb/1/query",
 		"POST /entity/stats/../1/query", "POST /entity/Stats/Order/1/query",
+		// Searches in the background: submit one of a model, read and cancel one by its id, nothing else.
+		"GET /search/async/Order/1", "PUT /search/async/Order/1", "POST /search/async/Order/0", "POST /search/async/Order",
+		"POST /search/async/Order/1/", "POST /search/async/a%2Fb/1", "POST /search/Async/Order/1",
+		"POST /search/async/" + anID + "/cancel", "DELETE /search/async/" + anID, "GET /search/async/" + anID + "/cancel",
+		"PUT /search/async/" + anID, "POST /search/async/" + anID, "GET /search/async/not-a-uuid",
+		"GET /search/async/not-a-uuid/status", "PUT /search/async/not-a-uuid/cancel", "GET /search/async/" + anID + "/",
+		"GET /search/async/" + anID + "/Status", "GET /search/async/" + anID + "/status/", "GET /search/async",
+		"GET /search/async/", "POST /search/direct/" + anID + "/cancel",
 		// Ids
 		"GET /entity/" + strings.ReplaceAll(anID, "-", ""), "GET /entity/{" + anID + "}", "GET /entity/urn:uuid:" + anID,
 		"GET /entity/" + anID + "0", "GET /entity/" + anID + "%0a", "GET /entity/g" + anID[1:], "DELETE /entity/" + anID + "/",
