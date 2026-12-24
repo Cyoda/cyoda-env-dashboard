@@ -23,8 +23,11 @@ interface RowViewProps extends Pick<TreeProps, 'onSelect' | 'onToggle' | 'onCopy
   query?: string;
   /** While editing. */
   editor?: TreeEditor;
-  /** Whether the row is ticked to find entities; undefined when it cannot be. */
+  /** Whether the row is ticked to find entities; undefined when it has no box. */
   picked?: boolean;
+  /** Why its box is off. */
+  pickOff?: string;
+  /** Without it the box is off. */
   onPick?(row: Row): void;
 }
 
@@ -48,6 +51,7 @@ export const RowView = memo(function RowView({
   onOpenAlone,
   editor,
   picked,
+  pickOff,
   onPick,
 }: RowViewProps) {
   // An empty object or list opens to nothing: no twisty.
@@ -86,16 +90,28 @@ export const RowView = memo(function RowView({
       aria-selected={selected}
       aria-posinset={row.position}
       aria-setsize={row.siblings}
-      aria-checked={picked}
+      aria-checked={onPick ? picked : undefined}
       className={classes.join(' ')}
       style={{ transform: `translateY(${top}px)` }}
       onClick={() => onSelect(row.id, 'pointer')}
       onFocus={editor ? onFocus : undefined}
     >
-      {picked !== undefined && onPick && (
+      {picked !== undefined && (
         // For the mouse: the tree tells screen readers with aria-checked, and Space ticks.
-        <span className="entity-tree__pick" aria-hidden="true" onMouseDown={keepFocus} onClick={(e) => e.stopPropagation()}>
-          <Checkbox tabIndex={-1} checked={picked} aria-label={`Use ${row.id} to find entities`} onChange={() => onPick(row)} />
+        <span
+          className="entity-tree__pick"
+          aria-hidden="true"
+          title={pickOff}
+          onMouseDown={keepFocus}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Checkbox
+            tabIndex={-1}
+            checked={picked}
+            disabled={onPick === undefined}
+            aria-label={`Use ${row.id} to find entities`}
+            onChange={() => onPick?.(row)}
+          />
         </span>
       )}
       <span

@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useLay
 import { App, Button, theme, Typography, type InputRef } from 'antd';
 import { Link, useBlocker, useNavigate, type Location } from 'react-router-dom';
 import { keepsNumbers } from '../../api/exactJson';
-import type { FindRequest } from '../../api/instances';
+import { writeFindRequest, type FindRequest } from '../../api/instances/findRequest';
 import { readJson } from '../../api/readJson';
 import { beforeLoginRedirect, isLoginRedirectSuppressed } from '../../api/redirect';
 import { reportUnsavedWork, type UnsavedWork } from '../../auth/unsavedWork';
@@ -12,7 +12,7 @@ import { RedoList } from './edit/RedoList';
 import { Review } from './edit/Review';
 import { dropStoredDraft, editsOf, readStoredDraft, storeDraft, toLose, useDraft, type Loss } from './edit/useDraft';
 import { changesOf, compare } from './lib/compare';
-import { pickKey, type Pick } from './lib/conditions';
+import { canPick, pickKey, pickOff, type Pick } from './lib/conditions';
 import { formatJson, kindOf, type Json } from './lib/json';
 import { inDialog, inHiddenTab, inTextField } from './lib/keys';
 import { formatPath, getAt, isInside, parsePath, type Path } from './lib/path';
@@ -600,7 +600,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
         setPicks(ticked.filter((t) => pickKey(t.pick.path) !== key));
         return;
       }
-      if (row.value === undefined) return;
+      if (row.value === undefined || !canPick(row)) return;
       setPicks([...ticked, { pick: { path: row.path, value: row.value, fromVersion: shownNumber ?? 0, list: 'any' }, tx: shownTx }]);
     },
     [ticked, setPicks, shownNumber, shownTx],
@@ -982,8 +982,9 @@ export function EntityPage({ entityId }: EntityPageProps) {
         onOpenAlone={onOpenAlone}
         editor={editing ? draft.tree : undefined}
         focusRequest={focusRequest}
-        picks={editing ? undefined : pickKeys}
+        picks={pickKeys}
         onPick={editing ? undefined : tickRow}
+        pickOff={editing ? FINISH_FIRST : undefined}
       />
     ) : (
       <Suspense fallback={<Typography.Text className="entity-page__wait">Loading…</Typography.Text>}>
@@ -1202,6 +1203,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
             onEdited={(row) => setFocusRequest({ id: row.id })}
             picked={selectedRow !== undefined && pickKeys.has(pickKey(selectedRow.path))}
             onPick={editing ? undefined : tickRow}
+            pickOff={selectedRow === undefined ? undefined : pickOff(selectedRow)}
           />
         )}
       </div>
@@ -1214,9 +1216,9 @@ export function EntityPage({ entityId }: EntityPageProps) {
           shownState={shownState}
           state={pickedState}
           onState={setPickedState}
-          onList={(pick, list) => setPicks(ticked.map((t) => (t.pick === pick ? { ...t, pick: { ...pick, list } } : t)))}
-          onRemove={(pick) => {
-            const next = ticked.filter((t) => t.pick !== pick);
+          onList={(group, list) => setPicks(ticked.map((t) => (group.includes(t.pick) ? { ...t, pick: { ...t.pick, list } } : t)))}
+          onRemove={(group) => {
+            const next = ticked.filter((t) => !group.includes(t.pick));
             setPicks(next);
             // The tray goes: the focus goes to the data.
             if (next.length === 0) setFocusTo('data');
@@ -1225,7 +1227,8 @@ export function EntityPage({ entityId }: EntityPageProps) {
             setPicks(NO_TICKS);
             setFocusTo('data');
           }}
-          onShow={(request: FindRequest) => navigate(instancesLink(request.modelRef), { state: request })}
+          // As text: history keeps state as a structured clone, which would lose the digits of an ExactNumber.
+          onShow={(request: FindRequest) => navigate(instancesLink(request.modelRef), { state: writeFindRequest(request) })}
         />
       )}
       <WorkflowEvents

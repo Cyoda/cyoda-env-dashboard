@@ -2,7 +2,8 @@ import { useId, useMemo, useState, type CSSProperties } from 'react';
 import { Button, theme, Typography } from 'antd';
 import { useDarkTheme, useValueColours } from '../../../components/themeMode';
 import { editsOf, misfitShape, onlyNull, type TreeEditor } from '../edit/useDraft';
-import { canPick } from '../lib/conditions';
+import { pickable } from '../lib/conditions';
+import { OffButton } from '../OffButton';
 import { formatJson, kindOf, showValue, type Json } from '../lib/json';
 import { typesLabel, uniqueKeysOf, type Model } from '../lib/model';
 import { formatPath, getAt, type Path } from '../lib/path';
@@ -40,6 +41,8 @@ export interface SidePanelProps {
   picked?: boolean;
   /** Ticks or unticks the field; without it, finding entities is not offered. */
   onPick?(row: Row): void;
+  /** Why the field cannot be ticked: Find is then off, with the reason. */
+  pickOff?: string;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -159,7 +162,7 @@ function Siblings({ row, at, data, onSelect }: { row: Row; at: number; data: Jso
 export function SidePanel(props: SidePanelProps) {
   const { row, data, model, versions, history, otherVersion, onSelect, onOpenVersion, onCopy, onOpenAlone, shown, onShown, editor, onEdited, note } =
     props;
-  const { picked, onPick } = props;
+  const { picked, onPick, pickOff } = props;
   const { token } = theme.useToken();
   const values = useValueColours();
   const dark = useDarkTheme();
@@ -284,10 +287,15 @@ export function SidePanel(props: SidePanelProps) {
               Open alone
             </Button>
           )}
-          {onPick && canPick(row) && (
-            <Button size="small" aria-pressed={picked === true} onClick={() => onPick(row)}>
-              Find entities with this value
-            </Button>
+          {onPick && pickable(row) && (
+            <OffButton
+              size="small"
+              label="Find entities with this value"
+              on={picked === true}
+              off={pickOff !== undefined}
+              reason={pickOff}
+              onClick={() => onPick(row)}
+            />
           )}
           {edits?.setNull && (
             <Button size="small" onClick={edit(editor!.setNull)}>

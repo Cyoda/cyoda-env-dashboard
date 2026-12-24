@@ -3,7 +3,7 @@ import { Button, Select, theme } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
 import type { FindRequest } from '../../../api/instances';
 import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
-import { conditionOf, findRequestOf, inList, looseLists, pickKey, pickText, stateText, type Pick } from '../lib/conditions';
+import { conditionOf, findRequestOf, inList, looseLists, pickGroups, pickKey, pickText, stateText, type Pick } from '../lib/conditions';
 import { useMatchCount, type MatchCount } from './useMatchCount';
 import './tray.css';
 
@@ -18,8 +18,9 @@ export interface SearchTrayProps {
   /** The state condition, when added. */
   state?: string;
   onState(state: string | undefined): void;
-  onList(pick: Pick, list: Pick['list']): void;
-  onRemove(pick: Pick): void;
+  /** For the picks of one chip: they read the same. */
+  onList(picks: Pick[], list: Pick['list']): void;
+  onRemove(picks: Pick[]): void;
   onClear(): void;
   onShow(request: FindRequest): void;
 }
@@ -46,6 +47,7 @@ export function SearchTray(props: SearchTrayProps) {
   const condition = useMemo(() => conditionOf(picks, state), [picks, state]);
   const count = useMatchCount(modelRef, condition);
   const loose = useMemo(() => looseLists(picks), [picks]);
+  const groups = useMemo(() => pickGroups(picks), [picks]);
 
   // A removed condition hands the focus on to the one now in its place, or to the one before.
   const ref = useRef<HTMLElement>(null);
@@ -75,14 +77,16 @@ export function SearchTray(props: SearchTrayProps) {
   return (
     <section ref={ref} className="entity-tray" style={colours} aria-label="Find entities">
       <ul className="entity-tray__chips" aria-label="Conditions">
-        {picks.map((pick, i) => {
+        {groups.map((group, i) => {
+          const pick = group[0];
           const text = pickText(pick);
+          const from = group.find((p) => elsewhere.has(p));
           return (
             <li key={pickKey(pick.path)} className="entity-tray__chip">
               <code title={text}>{text}</code>
-              {elsewhere.has(pick) && (
+              {from && (
                 <span className="entity-tray__sub">
-                  {pick.fromVersion > 0 ? `from version ${pick.fromVersion}` : 'from another version'}
+                  {from.fromVersion > 0 ? `from version ${from.fromVersion}` : 'from another version'}
                 </span>
               )}
               {inList(pick) && (
@@ -92,7 +96,7 @@ export function SearchTray(props: SearchTrayProps) {
                   value={pick.list}
                   options={WHERE}
                   popupMatchSelectWidth={false}
-                  onChange={(list: Pick['list']) => onList(pick, list)}
+                  onChange={(list: Pick['list']) => onList(group, list)}
                 />
               )}
               <Button
@@ -102,7 +106,7 @@ export function SearchTray(props: SearchTrayProps) {
                 icon={<CloseOutlined />}
                 aria-label={`Remove ${text}`}
                 title="Remove"
-                onClick={() => remove(i, () => onRemove(pick))}
+                onClick={() => remove(i, () => onRemove(group))}
               />
             </li>
           );
@@ -117,7 +121,7 @@ export function SearchTray(props: SearchTrayProps) {
               icon={<CloseOutlined />}
               aria-label={`Remove ${stateText(state)}`}
               title="Remove"
-              onClick={() => remove(picks.length, () => onState(undefined))}
+              onClick={() => remove(groups.length, () => onState(undefined))}
             />
           </li>
         )}

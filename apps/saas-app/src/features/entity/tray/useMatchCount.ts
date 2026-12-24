@@ -20,9 +20,11 @@ export function useMatchCount(modelRef: ModelRef | undefined, condition: QueryCo
   // The condition as it is sent: numbers keep their digits. Equal text, equal question.
   const asked = JSON.stringify(condition);
   const [result, setResult] = useState<{ for: string; count: MatchCount }>();
-  // Sent as it is, not read back from the text.
+  // Sent as it is, not read back from the text. Set before the count's effect runs, as effects run in order.
   const latest = useRef(condition);
-  latest.current = condition;
+  useEffect(() => {
+    latest.current = condition;
+  }, [condition]);
   const entityName = modelRef?.entityName;
   const modelVersion = modelRef?.modelVersion;
 

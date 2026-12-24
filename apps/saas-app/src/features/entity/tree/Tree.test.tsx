@@ -253,6 +253,19 @@ describe('Tree', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it('shows the boxes off with a reason, keeping their column, when ticking is off', async () => {
+    const onPick = vi.fn();
+    render(<Harness data='{"s":"x","o":{}}' picks={new Set(['$.s'])} pickOff="Finish or cancel the edit first." />);
+    expect(document.querySelector('.entity-tree--picking')).not.toBeNull();
+    const box = within(item('$.s')!).getByRole('checkbox', { name: 'Use $.s to find entities', hidden: true });
+    expect(box).toBeDisabled();
+    expect(box).toBeChecked();
+    expect(box.closest('[title]')).toHaveAttribute('title', 'Finish or cancel the edit first.');
+    expect(item('$.s')).not.toHaveAttribute('aria-checked');
+    fireEvent.keyDown(screen.getByRole('tree'), { key: ' ' });
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
   it('offers no ticks without onPick', () => {
     render(<Harness data='{"s":"x"}' />);
     expect(screen.queryByRole('checkbox', { hidden: true })).toBeNull();

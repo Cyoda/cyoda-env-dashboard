@@ -13,6 +13,7 @@ import { ENTITY_DRAFT_KEY, SESSION_QUERY_KEY } from '../../auth/session';
 import { unsavedWork } from '../../auth/unsavedWork';
 import { storeDraft } from './edit/useDraft';
 import type { EntityChange } from '../../api/instances';
+import { readFindRequest } from '../../api/instances/findRequest';
 import { fakeCodeLayout } from '../../components/__tests__/codeLayout';
 import { allowRouterRequests } from '../../components/__tests__/dataRouter';
 import { formatJson, type Json } from './lib/json';
@@ -2206,14 +2207,30 @@ describe('EntityPage finding entities', () => {
     await screen.findByText('somewhere else');
     expect(seen.location!.pathname).toBe('/instances');
     expect(Object.fromEntries(new URLSearchParams(seen.location!.search))).toEqual({ entityName: 'shipment', modelVersion: '1' });
-    const request = seen.location!.state as import('../../api/instances').FindRequest;
+    // The browser keeps history state as a structured clone: on reload and Back/Forward that is what is read.
+    const request = readFindRequest(structuredClone(seen.location!.state))!;
     expect(request.modelRef).toEqual({ entityName: 'shipment', modelVersion: 1 });
     expect(request.conditions.map((c) => c.text)).toEqual(['$.amount = 12345678901234567890', 'state = SENT']);
     expect(JSON.stringify(request.conditions[0].condition)).toContain('"value":12345678901234567890');
     expect(request.columns).toEqual(['$.amount']);
   });
 
-  it('offers no ticks and no tray while editing, and keeps the picks for after', async () => {
+  it('ticks no number where the browser cannot keep its digits, and says why', async () => {
+    browser.keeps = false;
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    expect(box('$.amount')).toBeDisabled();
+    await user.click(within(item('$.amount')!).getByTestId('value'));
+    await user.keyboard(' ');
+    expect(tray()).toBeNull();
+    const find = screen.getByRole('button', { name: 'Find entities with this value' });
+    expect(find).toHaveAccessibleDescription('This browser cannot keep every digit of a number, so numbers cannot be used to find entities.');
+    tick('$.note');
+    expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
+  });
+
+  it('keeps the boxes, off, and no tray while editing, and keeps the picks for after', async () => {
     const user = userEvent.setup();
     renderPage();
     await loaded();
@@ -2222,7 +2239,8 @@ describe('EntityPage finding entities', () => {
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     await screen.findByRole('button', { name: 'Cancel' });
     expect(tray()).toBeNull();
-    expect(screen.queryAllByRole('checkbox', { hidden: true })).toEqual([]);
+    expect(box('$.note')).toBeDisabled();
+    expect(box('$.note')).toBeChecked();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
   });

@@ -67,7 +67,19 @@ describe('SearchTray', () => {
     expect(where).toHaveLength(1);
     fireEvent.mouseDown(where[0]);
     fireEvent.click(screen.getByTitle('at this position'));
-    expect(handlers.onList).toHaveBeenCalledWith(MODE, 'position');
+    expect(handlers.onList).toHaveBeenCalledWith([MODE], 'position');
+  });
+
+  it('shows picks that read the same as one chip, and acts on all of them', () => {
+    const other: Pick = { ...MODE, path: ['legs', 1, 'mode'] };
+    setup({ picks: [MODE, other] });
+    expect(within(tray()).getAllByText('$.legs[*].mode = "SEA"')).toHaveLength(1);
+    expect(screen.queryByText(/different elements/)).toBeNull();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Where in the list' }));
+    fireEvent.click(screen.getByTitle('at this position'));
+    expect(handlers.onList).toHaveBeenCalledWith([MODE, other], 'position');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove $.legs[*].mode = "SEA"' }));
+    expect(handlers.onRemove).toHaveBeenCalledWith([MODE, other]);
   });
 
   it('says that two conditions on one list may be met by different elements', () => {
@@ -157,7 +169,7 @@ describe('SearchTray', () => {
   it('removes a pick, and clears them all', () => {
     setup({ picks: [MODE, BIG] });
     fireEvent.click(screen.getByRole('button', { name: 'Remove $.amount = 12345678901234567890' }));
-    expect(handlers.onRemove).toHaveBeenCalledWith(BIG);
+    expect(handlers.onRemove).toHaveBeenCalledWith([BIG]);
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(handlers.onClear).toHaveBeenCalled();
   });

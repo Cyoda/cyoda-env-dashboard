@@ -4,7 +4,7 @@ import { theme } from 'antd';
 import { useDarkTheme, useValueColours } from '../../../components/themeMode';
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import { editsOf, type TreeEditor } from '../edit/useDraft';
-import { canPick, pickKey } from '../lib/conditions';
+import { canPick, pickable, pickKey, pickOff as rowPickOff } from '../lib/conditions';
 import { ancestorIds, type Row } from '../lib/rows';
 import { isEachElement, nameWidth, ROW_HEIGHT } from './layout';
 import { RowView } from './Row';
@@ -33,6 +33,8 @@ export interface TreeProps {
   picks?: ReadonlySet<string>;
   /** Ticks or unticks a row that `canPick`, by click or Space. Without it nothing can be ticked. */
   onPick?(row: Row): void;
+  /** Why ticking is off for every row, as while editing: the boxes show, off, and keep their column. */
+  pickOff?: string;
 }
 
 const NO_PICKS: ReadonlySet<string> = new Set();
@@ -49,7 +51,7 @@ const STEP = 24;
  * While editing, the inputs in the rows are Tab stops too, in the order of the rows.
  */
 export function Tree(props: TreeProps) {
-  const { rows, typed, selected, otherVersion, onSelect, onToggle, onCopy, onOpenAlone, query, editor, focusRequest, onPick } = props;
+  const { rows, typed, selected, otherVersion, onSelect, onToggle, onCopy, onOpenAlone, query, editor, focusRequest, onPick, pickOff } = props;
   const picks = props.picks ?? NO_PICKS;
   const scrollRef = useRef<HTMLDivElement>(null);
   const domPrefix = useId();
@@ -249,7 +251,7 @@ export function Tree(props: TreeProps) {
 
   return (
     <div
-      className={`entity-tree${typed ? ' entity-tree--typed' : ''}${onPick ? ' entity-tree--picking' : ''}`}
+      className={`entity-tree${typed ? ' entity-tree--typed' : ''}${onPick || pickOff !== undefined ? ' entity-tree--picking' : ''}`}
       style={{ ...style, '--entity-tree-name': `${width}px` } as CSSProperties}
     >
       <div className="entity-tree__head">
@@ -308,7 +310,9 @@ export function Tree(props: TreeProps) {
           <div role="none" className="entity-tree__rows" style={{ height: virtualizer.getTotalSize() }}>
             {virtualizer.getVirtualItems().map((item) => {
               const row = rows[item.index];
-              const pickable = onPick !== undefined && canPick(row);
+              // A box for every row that could be ticked; off, with the reason, where it cannot be now.
+              const box = (onPick !== undefined || pickOff !== undefined) && pickable(row);
+              const off = box ? (pickOff ?? rowPickOff(row)) : undefined;
               return (
                 <RowView
                   key={row.id}
@@ -325,8 +329,9 @@ export function Tree(props: TreeProps) {
                   onCopy={onCopy}
                   onOpenAlone={onOpenAlone}
                   editor={editor}
-                  picked={pickable ? picks.has(pickKey(row.path)) : undefined}
-                  onPick={pickable ? onPick : undefined}
+                  picked={box ? picks.has(pickKey(row.path)) : undefined}
+                  pickOff={off}
+                  onPick={box && off === undefined ? onPick : undefined}
                 />
               );
             })}

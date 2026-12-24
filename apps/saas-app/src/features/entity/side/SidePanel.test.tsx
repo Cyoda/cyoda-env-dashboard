@@ -132,6 +132,20 @@ describe('SidePanel with a field', () => {
     expect(find()).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('keeps Find off for a number where the browser cannot keep its digits', () => {
+    const json = parse('{"n":12345678901234567890}');
+    const onPick = vi.fn();
+    const numbers = parseSimpleView({ model: { $: { '.n': 'BIG_INTEGER' } } });
+    render(
+      <SidePanel row={rowOf(json, '$.n', numbers)} data={json} model={numbers} versions={VERSIONS} history={loader as Loader} {...actions} onPick={onPick} pickOff="No digits here." />,
+    );
+    const find = screen.getByRole('button', { name: 'Find entities with this value' });
+    expect(find).toHaveAttribute('aria-disabled', 'true');
+    expect(find).toHaveAccessibleDescription('No digits here.');
+    fireEvent.click(find);
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
   it('offers no search for an object, nor without onPick', () => {
     const json = parse('{"o":{"q":"x"}}');
     const { rerender } = render(

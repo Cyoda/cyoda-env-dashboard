@@ -1,6 +1,7 @@
-import type { FindRequest } from '../../../api/instances';
+import { keepsNumbers } from '../../../api/exactJson';
+import type { FindRequest } from '../../../api/instances/findRequest';
 import type { ModelRef, QueryCondition } from '../../../api/workflows/workflowDocTypes';
-import { showValue, type Json } from './json';
+import { kindOf, showValue, type Json } from './json';
 import { formatPath, searchPath, type Path } from './path';
 import type { Row } from './rows';
 
@@ -21,12 +22,27 @@ export interface GroupCondition extends QueryCondition {
   conditions: QueryCondition[];
 }
 
-/** A set, simple value of the shown version, at a path cyoda-go can search. `null` too. */
-export function canPick(row: Row): boolean {
+export const NUMBERS_OFF = 'This browser cannot keep every digit of a number, so numbers cannot be used to find entities.';
+
+/** A set, simple value of the shown version, at a path cyoda-go can search, `null` too; maybe off in this browser. */
+export function pickable(row: Row): boolean {
   return row.set && row.shape === 'leaf' && row.change !== 'removed' && searchPath(row.path, 'any') !== undefined;
 }
 
-/** The same path, whatever list positions it has: one pick per field. */
+/** Why a row that is `pickable` cannot be ticked here: a browser that rounds numbers would search the wrong one. */
+export function pickOff(row: Row): string | undefined {
+  return pickable(row) && row.value !== undefined && kindOf(row.value) === 'number' && !keepsNumbers() ? NUMBERS_OFF : undefined;
+}
+
+/** A row that can be ticked to find entities. */
+export function canPick(row: Row): boolean {
+  return pickable(row) && pickOff(row) === undefined;
+}
+
+/**
+ * One pick per place, list positions included: `$.legs[0].mode` and `$.legs[1].mode` are two picks.
+ * Picks that read the same (both in any element, same value) are one condition: see `uniquePicks`.
+ */
 export function pickKey(path: Path): string {
   return formatPath(path);
 }
@@ -55,9 +71,26 @@ function stateOf(state: string): QueryCondition {
   return { type: 'lifecycle', field: 'state', operatorType: 'EQUALS', value: state };
 }
 
-/** Every pick, and the state when given, last. */
+/** The picks with the same text together, in the order of their first one: one chip and one condition each. */
+export function pickGroups(picks: Pick[]): Pick[][] {
+  const groups = new Map<string, Pick[]>();
+  for (const pick of picks) {
+    const text = pickText(pick);
+    const group = groups.get(text);
+    if (group) group.push(pick);
+    else groups.set(text, [pick]);
+  }
+  return [...groups.values()];
+}
+
+/** The first pick of each text: what is counted and searched. */
+function uniquePicks(picks: Pick[]): Pick[] {
+  return pickGroups(picks).map((group) => group[0]);
+}
+
+/** Every pick once, and the state when given, last. */
 export function conditionOf(picks: Pick[], state?: string): GroupCondition {
-  const conditions = picks.map(simpleOf);
+  const conditions = uniquePicks(picks).map(simpleOf);
   if (state !== undefined) conditions.push(stateOf(state));
   return { type: 'group', operator: 'AND', conditions };
 }
@@ -78,7 +111,7 @@ export function stateText(state: string): string {
  */
 export function looseLists(picks: Pick[]): string[] {
   const counts = new Map<string, number>();
-  for (const pick of picks) {
+  for (const pick of uniquePicks(picks)) {
     if (pick.list !== 'any') continue;
     pick.path.forEach((step, i) => {
       if (typeof step !== 'number') return;
@@ -90,9 +123,10 @@ export function looseLists(picks: Pick[]): string[] {
   return [...counts].filter(([, n]) => n > 1).map(([name]) => name);
 }
 
-/** What Show them hands to Instances: a chip per condition, a column per picked field. */
+/** What Show them hands to Instances: a chip per condition, a column per searched field. */
 export function findRequestOf(modelRef: ModelRef, picks: Pick[], state?: string): FindRequest {
-  const conditions = picks.map((pick) => ({ text: pickText(pick), condition: simpleOf(pick) }));
+  const unique = uniquePicks(picks);
+  const conditions = unique.map((pick) => ({ text: pickText(pick), condition: simpleOf(pick) }));
   if (state !== undefined) conditions.push({ text: stateText(state), condition: stateOf(state) });
-  return { modelRef, conditions, columns: picks.map(jsonPathOf) };
+  return { modelRef, conditions, columns: [...new Set(unique.map(jsonPathOf))] };
 }
