@@ -119,9 +119,8 @@ describe('Instances — entity-IDs filter', () => {
     });
   });
 
-  // Types 596 characters key by key, each a render of the Instances page: 2.9 s alone and 5 s in a full run
-  // on a busy machine, without antd's styles too.
   it('with >100 IDs: shows a banner and does NOT call list', async () => {
+    const user = userEvent.setup();
     const list = vi.fn().mockResolvedValue(mkPage([]));
     vi.mocked(getInstancesGateway).mockReturnValue({
       list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
@@ -130,9 +129,11 @@ describe('Instances — entity-IDs filter', () => {
     await waitFor(() => expect(list).toHaveBeenCalledTimes(1));   // initial load
     list.mockClear();
     const ids = Array.from({ length: 101 }, (_, i) => `id-${i}`).join(',');
-    await userEvent.type(screen.getByPlaceholderText(/Search by id/i), ids);
-    await userEvent.click(screen.getByRole('button', { name: /^Search$/i }));
+    // A list of ids is pasted, not typed.
+    await user.click(screen.getByPlaceholderText(/Search by id/i));
+    await user.paste(ids);
+    await user.click(screen.getByRole('button', { name: /^Search$/i }));
     expect(await screen.findByText(/Too many IDs/i)).toBeInTheDocument();
     expect(list).not.toHaveBeenCalled();
-  }, 15_000);
+  });
 });
