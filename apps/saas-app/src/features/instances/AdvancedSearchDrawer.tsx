@@ -1,10 +1,12 @@
 /**
- * AdvancedSearchDrawer — JSON textarea that submits the body verbatim to /search/direct.
+ * AdvancedSearchDrawer — JSON textarea whose search Instances runs in the background. Numbers keep every digit.
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.7
  */
 import React, { useMemo, useState } from 'react';
 import { Alert, Button, Drawer, Input, Space, Typography } from 'antd';
+import { parseExact } from '../../api/exactJson';
+import type { QueryCondition } from '../../api/workflows/workflowDocTypes';
 
 const { Text } = Typography;
 
@@ -19,17 +21,22 @@ const TEMPLATE = JSON.stringify({
 export interface AdvancedSearchDrawerProps {
   open: boolean;
   onClose: () => void;
-  onSearch: (criterion: unknown) => void;
+  onSearch: (criterion: QueryCondition) => void;
 }
 
 export const AdvancedSearchDrawer: React.FC<AdvancedSearchDrawerProps> = ({ open, onClose, onSearch }) => {
   const [text, setText] = useState(TEMPLATE);
   const parsed = useMemo(() => {
+    let value: unknown;
     try {
-      return { ok: true as const, value: JSON.parse(text) };
+      value = parseExact(text);
     } catch (e: any) {
-      return { ok: false as const, error: e.message as string };
+      return { ok: false as const, error: `Invalid JSON: ${e.message as string}` };
     }
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return { ok: false as const, error: 'A search is a JSON object.' };
+    }
+    return { ok: true as const, value: value as QueryCondition };
   }, [text]);
 
   return (
@@ -58,7 +65,7 @@ export const AdvancedSearchDrawer: React.FC<AdvancedSearchDrawerProps> = ({ open
           rows={20}
           style={{ fontFamily: 'monospace', fontSize: 12 }}
         />
-        {!parsed.ok && <Alert type="error" message={`Invalid JSON: ${parsed.error}`} />}
+        {!parsed.ok && <Alert type="error" message={parsed.error} />}
       </Space>
     </Drawer>
   );

@@ -1,5 +1,5 @@
 import { keepsNumbers } from '../../../api/exactJson';
-import type { FindRequest } from '../../../api/instances/findRequest';
+import { allOf, type FindRequest, type GroupCondition } from '../../../api/instances/findRequest';
 import type { ModelRef, QueryCondition } from '../../../api/workflows/workflowDocTypes';
 import { kindOf, showValue, type Json } from './json';
 import { formatPath, searchPath, type Path } from './path';
@@ -16,11 +16,7 @@ export interface Pick {
 }
 
 /** The conditions of the tray, all of which must hold. */
-export interface GroupCondition extends QueryCondition {
-  type: 'group';
-  operator: 'AND';
-  conditions: QueryCondition[];
-}
+export type { GroupCondition };
 
 export const NUMBERS_OFF = 'This browser cannot keep every digit of a number, so numbers cannot be used to find entities.';
 
@@ -92,7 +88,7 @@ function uniquePicks(picks: Pick[]): Pick[] {
 export function conditionOf(picks: Pick[], state?: string): GroupCondition {
   const conditions = uniquePicks(picks).map(simpleOf);
   if (state !== undefined) conditions.push(stateOf(state));
-  return { type: 'group', operator: 'AND', conditions };
+  return allOf(conditions);
 }
 
 /** A pick as the tray shows it: `$.legs[*].mode = "SEA"`. */

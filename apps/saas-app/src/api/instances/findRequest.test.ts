@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ExactNumber } from '../exactJson';
-import { readFindRequest, writeFindRequest, type FindRequest } from './findRequest';
+import { allOf, readFindRequest, writeFindRequest, type FindRequest } from './findRequest';
 
 const BIG = '12345678901234567890';
 const request: FindRequest = {
@@ -40,5 +40,14 @@ describe('the find request in history', () => {
     ]) {
       expect(readFindRequest(state)).toBeUndefined();
     }
+  });
+});
+
+describe('the conditions of a find request together', () => {
+  it('must all hold: one group with AND, in their order', () => {
+    expect(JSON.stringify(allOf(request.conditions.map((c) => c.condition)))).toBe(
+      `{"type":"group","operator":"AND","conditions":[{"type":"simple","jsonPath":"$.amount","operatorType":"EQUALS","value":${BIG}},` +
+        '{"type":"lifecycle","field":"state","operatorType":"EQUALS","value":"SENT"}]}',
+    );
   });
 });

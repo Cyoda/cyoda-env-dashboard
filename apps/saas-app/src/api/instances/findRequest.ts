@@ -19,6 +19,18 @@ export function writeFindRequest(request: FindRequest): { find: string } {
   return { find: JSON.stringify(request) };
 }
 
+/** Conditions that must all hold. */
+export interface GroupCondition extends QueryCondition {
+  type: 'group';
+  operator: 'AND';
+  conditions: QueryCondition[];
+}
+
+/** The conditions as one search: a group in which all must hold, in their order. */
+export function allOf(conditions: QueryCondition[]): GroupCondition {
+  return { type: 'group', operator: 'AND', conditions };
+}
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 

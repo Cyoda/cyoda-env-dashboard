@@ -4,7 +4,7 @@
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.3
  */
 import { axios, extractCyodaEntityData, extractCyodaEntityMeta, type CyodaEntityEnvelope } from '..';
-import { exactResponse } from '../exactJson';
+import { exactResponse, parseExact, type Json } from '../exactJson';
 import { TooManyEntityIdsError } from './errors';
 import type { ModelRef } from '../workflows/workflowDocTypes';
 import type {
@@ -19,15 +19,28 @@ import type {
 
 /**
  * A direct search answers with one entity per line (application/x-ndjson).
- * axios takes the body for JSON, so a single line arrives as an object, and
- * no line or several as text.
+ * The body is read as JSON, so a single line arrives as an object, and no
+ * line or several as text. Numbers keep every digit (see api/exactJson.ts).
  */
 function readEntityLines(body: unknown): CyodaEntityEnvelope[] {
   if (Array.isArray(body)) return body;
   if (typeof body === 'string') {
-    return body.split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line));
+    return body.split('\n').filter((line) => line.trim() !== '').map((line) => parseExact(line) as CyodaEntityEnvelope);
   }
   return body ? [body as CyodaEntityEnvelope] : [];
+}
+
+/** An entity of a list or search, with its data, every digit kept. */
+function summaryOf(env: CyodaEntityEnvelope, modelRef: ModelRef): EntitySummary {
+  return {
+    entityId: String(env.meta?.id ?? ''),
+    entityName: modelRef.entityName,
+    modelVersion: modelRef.modelVersion,
+    state: String(env.meta?.state ?? ''),
+    creationDate: env.meta?.creationDate as string | undefined,
+    lastUpdateTime: env.meta?.lastUpdateTime as string | undefined,
+    data: (env.data ?? null) as Json,
+  };
 }
 
 /** A save that only goes through on the version that was loaded; the caller shows a failure. */
@@ -67,19 +80,11 @@ export class HttpInstancesGateway implements InstancesGateway {
     const params: Record<string, unknown> = {};
     if (opts.pageSize !== undefined) params.pageSize = opts.pageSize;
     if (opts.pageNumber !== undefined) params.pageNumber = opts.pageNumber;
-    const response = await axios.get<CyodaEntityEnvelope[]>(
-      url,
-      Object.keys(params).length > 0 ? { params } : undefined,
-    );
-    const envelopes = response.data ?? [];
-    const items: EntitySummary[] = envelopes.map((env) => ({
-      entityId: String(env.meta?.id ?? ''),
-      entityName: modelRef.entityName,
-      modelVersion: modelRef.modelVersion,
-      state: String(env.meta?.state ?? ''),
-      creationDate: env.meta?.creationDate as string | undefined,
-      lastUpdateTime: env.meta?.lastUpdateTime as string | undefined,
-    }));
+    const response = await axios.get<CyodaEntityEnvelope[]>(url, {
+      ...exactResponse,
+      ...(Object.keys(params).length > 0 ? { params } : {}),
+    } as Parameters<typeof axios.get>[1]);
+    const items = (response.data ?? []).map((env) => summaryOf(env, modelRef));
     return {
       items,
       hasMore: opts.pageSize !== undefined && items.length === opts.pageSize,
@@ -90,19 +95,11 @@ export class HttpInstancesGateway implements InstancesGateway {
     const sparams: Record<string, unknown> = {};
     if (opts.limit !== undefined) sparams.limit = opts.limit;
     if (opts.pointInTime !== undefined) sparams.pointInTime = opts.pointInTime;
-    const response = await axios.post<unknown>(
-      url, criterion,
-      Object.keys(sparams).length > 0 ? { params: sparams } : undefined,
-    );
-    const envelopes = readEntityLines(response.data);
-    const items: EntitySummary[] = envelopes.map((env) => ({
-      entityId: String(env.meta?.id ?? ''),
-      entityName: modelRef.entityName,
-      modelVersion: modelRef.modelVersion,
-      state: String(env.meta?.state ?? ''),
-      creationDate: env.meta?.creationDate as string | undefined,
-      lastUpdateTime: env.meta?.lastUpdateTime as string | undefined,
-    }));
+    const response = await axios.post<unknown>(url, criterion, {
+      ...exactResponse,
+      ...(Object.keys(sparams).length > 0 ? { params: sparams } : {}),
+    } as Parameters<typeof axios.post>[2]);
+    const items = readEntityLines(response.data).map((env) => summaryOf(env, modelRef));
     return {
       items,
       hasMore: opts.limit !== undefined && items.length === opts.limit,

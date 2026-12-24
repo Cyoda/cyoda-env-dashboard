@@ -31,7 +31,7 @@ describe('HttpInstancesGateway.list', () => {
     await gw.list(ref, { pageSize: 20, pageNumber: 0 });
     expect(axios.get).toHaveBeenCalledWith(
       '/entity/Customer/1',
-      expect.objectContaining({ params: expect.objectContaining({ pageSize: 20, pageNumber: 0 }) }),
+      expect.objectContaining({ transformResponse: expect.any(Function), params: expect.objectContaining({ pageSize: 20, pageNumber: 0 }) }),
     );
   });
 
@@ -51,7 +51,7 @@ describe('HttpInstancesGateway.list', () => {
           { type: 'lifecycle', field: 'id', operation: 'EQUALS', value: 'c' },
         ],
       },
-      undefined,
+      keepingNumbers,
     );
     expect(axios.get).not.toHaveBeenCalled();
   });
@@ -101,7 +101,7 @@ describe('HttpInstancesGateway.search', () => {
     expect(axios.post).toHaveBeenCalledWith(
       '/search/direct/Customer/1',
       criterion,
-      undefined,
+      keepingNumbers,
     );
   });
 
@@ -112,7 +112,7 @@ describe('HttpInstancesGateway.search', () => {
     expect(axios.post).toHaveBeenCalledWith(
       '/search/direct/Customer/1',
       {},
-      expect.objectContaining({ params: { limit: 50, pointInTime: '2026-04-17T00:00:00Z' } }),
+      expect.objectContaining({ transformResponse: expect.any(Function), params: { limit: 50, pointInTime: '2026-04-17T00:00:00Z' } }),
     );
   });
 });

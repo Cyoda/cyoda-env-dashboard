@@ -46,4 +46,27 @@ describe('AdvancedSearchDrawer', () => {
     expect(await screen.findByText(/Invalid JSON/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Search$/ })).toBeDisabled();
   });
+
+  it('keeps every digit of a number', async () => {
+    const user = userEvent.setup();
+    const onSearch = vi.fn();
+    renderIt({ open: true, onSearch });
+    const textarea = screen.getByRole('textbox');
+    await user.clear(textarea);
+    await user.click(textarea);
+    await user.paste('{"type":"simple","jsonPath":"$.amount","operatorType":"EQUALS","value":12345678901234567890}');
+    await user.click(screen.getByRole('button', { name: /^Search$/ }));
+    expect(JSON.stringify(onSearch.mock.calls[0][0])).toContain('"value":12345678901234567890');
+  });
+
+  it('takes only an object', async () => {
+    const user = userEvent.setup();
+    renderIt({ open: true });
+    const textarea = screen.getByRole('textbox');
+    await user.clear(textarea);
+    await user.click(textarea);
+    await user.paste('[1]');
+    expect(await screen.findByText('A search is a JSON object.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Search$/ })).toBeDisabled();
+  });
 });
