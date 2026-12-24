@@ -668,6 +668,32 @@ describe('EntityPage side panel', () => {
     expect(field()).toBe('$.note');
   });
 
+  it('shows and copies the field the keys just selected, before anything else runs', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(within(item('$.amount')!).getByTestId('value'));
+    await waitFor(() => expect(within(panel()).getByText('$.amount')).toBeInTheDocument());
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const path = () => panel().querySelector('.entity-side__path')?.textContent;
+    // As in a browser: the key and the click are events of their own, and only the microtasks run
+    // between them, not the work React has put off (act would run that too).
+    const actEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      screen.getByRole('tree').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      for (let i = 0; i < 50; i++) await Promise.resolve();
+      expect(item('$.customer')).toHaveAttribute('aria-selected', 'true');
+      expect(path()).toBe('$.customer');
+      within(panel()).getByRole('button', { name: 'Copy path' }).click();
+      expect(writeText).toHaveBeenLastCalledWith('$.customer');
+    } finally {
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    }
+    await waitFor(() => expect(field()).toBe('$.customer'));
+  });
+
   it('keeps the panel hidden while the page is open', async () => {
     const user = userEvent.setup();
     renderPage();

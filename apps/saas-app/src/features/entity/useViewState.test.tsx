@@ -1,11 +1,12 @@
 import React from 'react';
 import { describe, expect, it } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { flushSync } from 'react-dom';
 import { MemoryRouter, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { useViewState } from './useViewState';
 
 function setup(url: string) {
-  const seen: { location?: Location; back?: () => void } = {};
+  const seen: { location?: Location; back?: () => void; fields: (string | undefined)[] } = { fields: [] };
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <MemoryRouter initialEntries={[url]}>{children}</MemoryRouter>
   );
@@ -14,7 +15,9 @@ function setup(url: string) {
       seen.location = useLocation();
       const navigate = useNavigate();
       seen.back = () => navigate(-1);
-      return useViewState();
+      const result = useViewState();
+      seen.fields.push(result[0].field);
+      return result;
     },
     { wrapper },
   );
@@ -67,5 +70,41 @@ describe('useViewState', () => {
     const before = seen.location!.key;
     act(() => hook.result.current[1]({ version: 'tx1' }));
     expect(seen.location!.key).toBe(before);
+  });
+
+  it('has the field asked for at once, and a late address does not take it back; Back still leads back', async () => {
+    const { hook, seen } = setup('/instances/e1?entityName=order');
+    const actEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+    // As in a browser: each change comes from a key, urgent, and only the microtasks run after it,
+    // not the transition React Router shows the address in.
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+    const ask = (field: string) => flushSync(() => hook.result.current[1]({ field }, 'replace'));
+    const microtasks = async () => {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    };
+    try {
+      ask('$.a');
+      await microtasks();
+      expect(hook.result.current[0].field).toBe('$.a');
+      ask('$.b');
+      await microtasks();
+      expect(hook.result.current[0].field).toBe('$.b');
+      // Back to $.a before its address arrived: the last word is the person's.
+      ask('$.a');
+      await microtasks();
+      expect(hook.result.current[0].field).toBe('$.a');
+      seen.fields.length = 0;
+      await waitFor(() => expect(new URLSearchParams(seen.location!.search).get('field')).toBe('$.a'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    }
+    expect(seen.fields.every((field) => field === '$.a')).toBe(true);
+    expect(new URLSearchParams(seen.location!.search).get('entityName')).toBe('order');
+
+    act(() => hook.result.current[1]({ field: '$.c' }));
+    expect(hook.result.current[0].field).toBe('$.c');
+    act(() => seen.back!());
+    expect(hook.result.current[0].field).toBe('$.a');
   });
 });
