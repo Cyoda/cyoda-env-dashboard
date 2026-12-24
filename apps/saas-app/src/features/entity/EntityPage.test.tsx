@@ -73,10 +73,11 @@ const seen: {
 function Spy() {
   seen.location = useLocation();
   const navigate = useNavigate();
-  seen.back = () => void navigate(-1);
-  seen.forward = () => void navigate(1);
-  seen.go = (url) => void navigate(url, { replace: true });
-  seen.push = (url) => void navigate(url);
+  // In act, as the person's own steps: a warning about an update outside act then means something else.
+  seen.back = () => act(() => void navigate(-1));
+  seen.forward = () => act(() => void navigate(1));
+  seen.go = (url) => act(() => void navigate(url, { replace: true }));
+  seen.push = (url) => act(() => void navigate(url));
   return null;
 }
 const field = () => new URLSearchParams(seen.location!.search).get('field');
@@ -1376,7 +1377,7 @@ describe('EntityPage editing', () => {
     const user = await startEditing();
     await user.clear(box('$.amount'));
     await user.type(box('$.amount'), 'abc');
-    act(() => seen.go!(`${BASE}&view=json`));
+    seen.go!(`${BASE}&view=json`);
     await waitFor(() => expect(new URLSearchParams(seen.location!.search).get('view')).toBeNull());
     expect(box('$.amount')).toHaveValue('abc');
     expect(screen.getByRole('button', { name: 'Fix 1 value first' })).toBeInTheDocument();
@@ -1475,7 +1476,7 @@ describe('EntityPage editing as JSON', () => {
   it('takes valid text over when the address leads back to the tree', async () => {
     await editAsJson();
     setText(textOf().replace('"note": "via JFK"', '"note": "back"'));
-    act(() => seen.go!(BASE));
+    seen.go!(BASE);
     await loaded();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Value of $.note' })).toHaveValue('back');
@@ -1616,13 +1617,13 @@ describe('EntityPage editing as JSON', () => {
     const user = await editAsJson();
     setText('{"amount": ');
     await screen.findByText(/^Line 1:/);
-    act(() => seen.go!(BASE));
+    seen.go!(BASE);
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Discard your changes?');
     await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
     await screen.findByRole('textbox', { name: 'JSON of the entity' });
     expect(textOf()).toBe('{"amount": ');
-    act(() => seen.go!(BASE));
+    seen.go!(BASE);
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
     await loaded();
     expect(screen.getByRole('textbox', { name: 'Value of $.amount' })).toHaveValue('12345678901234567890');
@@ -1779,7 +1780,7 @@ describe('EntityPage review', () => {
     gateway.save.mockImplementation(() => new Promise(() => undefined));
     const { user, dialog } = await reviewNote();
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    act(() => seen.push!('/elsewhere'));
+    seen.push!('/elsewhere');
     await waitFor(() => expect(seen.location!.pathname).toBe('/instances/e1'));
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(screen.queryByText('Discard 1 change?')).toBeNull();
@@ -1954,7 +1955,7 @@ describe('EntityPage leaving', () => {
     await user.click(editButton());
     await user.type(await screen.findByRole('textbox', { name: 'Value of $.note' }), '!');
 
-    act(() => seen.back!());
+    seen.back!();
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Discard 1 change?');
     await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
@@ -1962,7 +1963,7 @@ describe('EntityPage leaving', () => {
     expect(new URLSearchParams(seen.location!.search).get('v')).toBeNull();
     expect(box('$.note')).toHaveValue('via JFK!');
 
-    act(() => seen.back!());
+    seen.back!();
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(new URLSearchParams(seen.location!.search).get('v')).toBe('a'));
     await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));

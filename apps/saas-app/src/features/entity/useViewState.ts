@@ -1,5 +1,8 @@
 import { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
-import { UNSAFE_DataRouterContext, useNavigate } from 'react-router-dom';
+// UNSAFE_DataRouterContext: no public API gives the router's location before React renders it, and the page
+// needs a data router anyway (useBlocker). UNSAFE_ exports are outside semver; the lockfile pins
+// react-router-dom, and the tests of this hook and of EntityPage catch an upgrade that changes it.
+import { UNSAFE_DataRouterContext, useLocation, useNavigate } from 'react-router-dom';
 
 /** What the address says about the viewer. Entity values never go into it. */
 export interface ViewState {
@@ -39,7 +42,12 @@ function useRouter() {
  */
 export function useViewState(): [ViewState, (change: Partial<ViewState>, how?: 'push' | 'replace') => void] {
   const router = useRouter();
-  const search = useSyncExternalStore(router.subscribe, () => router.state.location.search);
+  const current = useSyncExternalStore(router.subscribe, () => router.state.location);
+  // Once the router is on another page, this one shows its own address until it is gone, and changes nothing.
+  // The app's router has no basename, so the two pathnames compare as they are.
+  const rendered = useLocation();
+  const here = rendered.pathname;
+  const search = current.pathname === here ? current.search : rendered.search;
   const navigate = useNavigate();
 
   const state = useMemo<ViewState>(() => {
@@ -55,7 +63,9 @@ export function useViewState(): [ViewState, (change: Partial<ViewState>, how?: '
   const change = useCallback(
     (next: Partial<ViewState>, how: 'push' | 'replace' = 'push') => {
       // From the address as it is now, also after another change in the same event.
-      const params = new URLSearchParams(router.state.location.search);
+      const now = router.state.location;
+      if (now.pathname !== here) return;
+      const params = new URLSearchParams(now.search);
       const out = new URLSearchParams(params);
       for (const [key, name] of Object.entries(PARAMS) as [Named, string][]) {
         if (!(key in next)) continue;
@@ -70,7 +80,7 @@ export function useViewState(): [ViewState, (change: Partial<ViewState>, how?: '
       if (out.toString() === params.toString()) return;
       void navigate({ search: `?${out.toString()}` }, { replace: how === 'replace' });
     },
-    [router, navigate],
+    [router, navigate, here],
   );
 
   return [state, change];

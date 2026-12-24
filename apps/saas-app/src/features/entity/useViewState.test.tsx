@@ -154,4 +154,20 @@ describe('useViewState', () => {
     expect(params().get('field')).toBe('$.b');
     expect(hook.result.current[0].field).toBe('$.b');
   });
+
+  it("ignores the address of another page the router moved to before this one is gone", async () => {
+    const { hook, router } = setup('/instances/A?field=%24.a&entityName=order');
+    await likeABrowser(async ({ urgent, microtasks }) => {
+      urgent(() => void router.navigate('/instances/B?field=%24.z&entityName=other'));
+      await microtasks();
+      // Still the page of A, until it is gone: its own field, and a change writes nothing.
+      expect(hook.result.current[0].field).toBe('$.a');
+      const key = router.state.location.key;
+      urgent(() => hook.result.current[1]({ field: '$.q' }));
+      await microtasks();
+      expect(router.state.location.key).toBe(key);
+      expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/instances/B?field=%24.z&entityName=other');
+    });
+  });
 });
+
