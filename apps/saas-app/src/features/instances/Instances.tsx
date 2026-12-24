@@ -30,6 +30,8 @@ const PAGE_SIZE = 20;
 const ADVANCED = 'Advanced search';
 
 const CHIPS: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, listStyle: 'none', margin: 0, padding: 0 };
+/** On a narrow screen the buttons go below, and the box is no wider than the page. */
+const ID_SEARCH: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, maxWidth: '100%' };
 const CHIP: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 4 };
 
 /**
@@ -256,17 +258,17 @@ export const Instances: React.FC = () => {
       <Space wrap>
         <ModelPicker value={currentValue} onChange={setModel} />
       </Space>
-      <Space>
+      <div style={ID_SEARCH}>
         <Input
           ref={idInput}
           placeholder="Search by id (comma-separated)"
           value={idsRaw}
           onChange={(e) => setIdsRaw(e.target.value)}
-          style={{ width: 360 }}
+          style={{ width: 360, maxWidth: '100%' }}
         />
         <Button onClick={onIdSearch}>Search</Button>
         <Button onClick={() => setDrawerOpen(true)}>Advanced</Button>
-      </Space>
+      </div>
       {idsError && <Alert type="error" message={idsError} />}
       {find && (
         <>
