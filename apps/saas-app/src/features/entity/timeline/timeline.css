@@ -218,14 +218,14 @@
 .entity-timeline__scroll--line .entity-timeline__entry {
   top: 0;
   bottom: 0;
-  padding: 24px 4px 2px;
+  padding: 21px 4px 2px;
   text-align: center;
   line-height: 1.25;
 }
 
-/* The fourth line, below three of the entry's. */
+/* The fourth line, below three of the entry's. It ends at 94 px: above a scroll bar of 17 px. */
 .entity-timeline__scroll--line .entity-timeline__slot {
-  top: calc(24px + 3.75em);
+  top: calc(21px + 3.75em);
   height: 24px;
   justify-content: center;
   padding: 0 4px;
@@ -314,6 +314,11 @@
 
   .entity-timeline__columns {
     display: grid;
+  }
+
+  /* Beside the one line, which is centred in the row. */
+  .entity-timeline__scroll--list .entity-timeline__entry > .entity-timeline__dot {
+    top: 17px;
   }
 }
 

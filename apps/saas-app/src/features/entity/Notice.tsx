@@ -24,6 +24,8 @@ export interface NoticeProps {
   saved?: string;
   /** An edit kept while the person signed in again goes on. */
   restored?: boolean;
+  /** Said to screen readers only, such as "Copied": the toast that shows it is in no live region. */
+  spoken?: string;
   onLatest(): void;
 }
 
@@ -96,6 +98,7 @@ export function Notice(props: NoticeProps) {
       {notes.map((note) => (
         <Alert key={note.key} role="none" type={note.type} message={note.text} action={note.action} />
       ))}
+      {props.spoken && <span className="entity-page__sr">{props.spoken}</span>}
     </div>
   );
 }

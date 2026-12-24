@@ -50,11 +50,15 @@ function readEvents(events: AuditEvent[]): { transitions: string[]; state?: stri
   let scheduled = false;
   for (const event of chronological) {
     if (event.eventType !== 'TRANSITION_MAKE' && event.eventType !== 'SCHEDULED_TRANSITION_FIRE') continue;
+    // A firing is recorded next to the TRANSITION_MAKE of the transition it fired: counted there.
+    if (event.eventType === 'SCHEDULED_TRANSITION_FIRE') {
+      scheduled = true;
+      continue;
+    }
     const name = text(dataOf(event).transition);
     if (name === undefined) continue;
     transitions.push(name);
-    if (event.eventType === 'SCHEDULED_TRANSITION_FIRE') scheduled = true;
-    else made.push({ transition: name, workflow: text(dataOf(event).workflowName), from: event.state });
+    made.push({ transition: name, workflow: text(dataOf(event).workflowName), from: event.state });
   }
   let state: string | undefined;
   const finish = events.find((e) => e.eventType === 'STATE_MACHINE_FINISH' && text(dataOf(e).state) !== undefined);
@@ -115,21 +119,30 @@ export function buildVersions(changes: EntityChange[], events: AuditEvent[]): Ve
 }
 
 /**
- * Marks the saves that named no transition although transitions ran: every one they made is automatic
- * (not `manual`) in the workflow and state it fired from. Without the workflows, or with a transition
- * they do not hold, a version stays as it is.
+ * Marks the saves that named no transition although transitions ran. cyoda-go says what a save used
+ * (`meta.transitionForLatestSave` of the version, by transaction id in `said`): `loopback`, or the
+ * transition, which is then the first one made. Where it is not loaded, or says something else, the
+ * workflows tell: every transition made is automatic (not `manual`) in the workflow and state it fired
+ * from. That can misname a save that named an automatic transition. Without either, or with a
+ * transition the workflows do not hold, a version stays as it is. A creation and a scheduled firing
+ * are no saves.
  */
-export function markLoopbacks(versions: Version[], workflows: WorkflowDoc[] | undefined): Version[] {
-  if (workflows === undefined) return versions;
+export function markLoopbacks(
+  versions: Version[],
+  workflows: WorkflowDoc[] | undefined,
+  said: ReadonlyMap<string, string> = new Map(),
+): Version[] {
   const manual = (m: Made): boolean | undefined => {
     if (m.from === undefined) return undefined;
-    const workflow = workflows.find((w) => w.name === m.workflow);
+    const workflow = workflows?.find((w) => w.name === m.workflow);
     return workflow?.states[m.from]?.transitions?.find((t) => t.name === m.transition)?.manual;
   };
   return versions.map((v) => {
     if (v.kind !== 'saved' || v.scheduled || v.made === undefined || v.made.length === 0) return v;
-    const kinds = v.made.map(manual);
-    return kinds.every((k) => k === false) ? { ...v, loopback: true } : v;
+    const used = v.transactionId === undefined ? undefined : said.get(v.transactionId);
+    if (used === 'loopback') return { ...v, loopback: true };
+    if (used !== undefined && used === v.made[0].transition) return v;
+    return v.made.map(manual).every((k) => k === false) ? { ...v, loopback: true } : v;
   });
 }
 

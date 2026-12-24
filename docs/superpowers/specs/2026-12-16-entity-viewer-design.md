@@ -126,8 +126,13 @@ all" afterwards wins.
   last entry that cannot be opened. It has no transaction.
 - The transition is the one the save named, then those that ran by themselves after it. A save that named
   none reads `loopback`, as cyoda-go calls it. When it ran automatic transitions, it reads `loopback, then`
-  and their names. The entity's workflow tells: none of the transitions is `manual` there. Without the
-  workflow, or with a transition it does not hold, the names stand alone. A creation reads Created.
+  and their names.
+- cyoda-go says what a save used in the version's `meta.transitionForLatestSave`. Where that version is
+  loaded, the latest at least, the reading takes it. Elsewhere it is inferred from the entity's workflow:
+  none of the transitions is `manual` there. The inference misnames a save that named an automatic
+  transition. Without the workflow, or with a transition it does not hold, the names stand alone.
+- A creation reads Created, or the automatic transitions it ran. A scheduled firing reads its transition,
+  then those that followed.
 - Time and person share one line. When someone else made the change on the person's behalf, the tooltip
   names who.
 - The line shows the transaction's first 8 characters, the list the whole id. A button beside it copies the
@@ -268,7 +273,7 @@ that cannot do this can view but not edit, and is told why. **[call]**
 | Versions | `GET /entity/{id}/changes` |
 | State and transition of each version | `GET /audit/entity/{id}`, state machine events |
 | Who made each version, for whom, its transaction | `GET /entity/{id}/changes` (`user`, `executedBy`, `transactionId`) |
-| Whether a save named its transition | `GET /model/{name}/{version}/workflow/export` (`manual`) |
+| Whether a save named its transition | `meta.transitionForLatestSave` of a loaded version, else `GET /model/{name}/{version}/workflow/export` (`manual`) |
 | Types, unique keys | `GET /model/export/SIMPLE_VIEW/{name}/{version}` **new** |
 | Check before saving | `POST /model/validate/{name}/{version}` **new** |
 | Transitions | `GET /entity/{id}/transitions` **new**, `GET /model/{name}/{version}/workflow/export` |

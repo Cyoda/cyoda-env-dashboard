@@ -52,8 +52,8 @@
   gap: 8px;
 }
 
-/* Live regions stay for screen readers, without taking a gap of their own. */
-.entity-page__notices:empty,
+/* Live regions stay for screen readers, without taking a gap of their own; so does a word said only to them. */
+.entity-page__notices:not(:has(> :not(.entity-page__sr))),
 .entity-page__line--idle {
   margin-top: -8px;
 }

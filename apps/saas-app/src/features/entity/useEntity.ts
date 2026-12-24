@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { getInstancesGateway } from '../../api/instances';
 import type { AuditEvent, EntityChange } from '../../api/instances';
@@ -190,9 +190,16 @@ export function useEntity(entityId: string): {
     enabled: resolvedRef !== undefined,
   });
 
+  // What cyoda-go says each loaded version's save used: exact, where the workflows only tell.
+  const saidText = useSyncExternalStore(
+    useCallback((onChange: () => void) => client.getQueryCache().subscribe(onChange), [client]),
+    () => saidTransitions(client, entityId),
+  );
+  const said = useMemo(() => new Map<string, string>(JSON.parse(saidText) as [string, string][]), [saidText]);
+
   const versions = useMemo(
-    () => (changes.data ? markLoopbacks(buildVersions(changes.data, events.data ?? []), workflows.data) : []),
-    [changes.data, events.data, workflows.data],
+    () => (changes.data ? markLoopbacks(buildVersions(changes.data, events.data ?? []), workflows.data, said) : []),
+    [changes.data, events.data, workflows.data, said],
   );
   const deleted = useMemo(() => versions.find((v) => v.kind === 'deleted'), [versions]);
 
@@ -214,6 +221,19 @@ export function useEntity(entityId: string): {
     auditFailed: events.isError,
     retryVersions,
   };
+}
+
+/** The `meta.transitionForLatestSave` of every version loaded, latest included, by transaction id: as JSON, to compare. */
+function saidTransitions(client: QueryClient, entityId: string): string {
+  const pairs = new Map<string, string>();
+  for (const key of ['latest', 'version']) {
+    for (const [, answer] of client.getQueriesData<EntityEnvelopeResponse>({ queryKey: ['entity', entityId, key] })) {
+      const tx = answer?.meta?.transactionId;
+      const used = answer?.meta?.transitionForLatestSave;
+      if (typeof tx === 'string' && typeof used === 'string') pairs.set(tx, used);
+    }
+  }
+  return JSON.stringify([...pairs].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
 export function useVersion(entityId: string, transactionId: string | undefined): UseQueryResult<EntityEnvelopeResponse> {

@@ -698,16 +698,31 @@ export function EntityPage({ entityId }: EntityPageProps) {
     return () => document.removeEventListener('keydown', onKey);
   }, [fieldSelected, deselect]);
 
+  // A copy is said politely in the notices' live region too: the toast is in none. Emptied first, so that
+  // a second copy is said again, and after a while, so that it is not read out later as a notice.
+  const [spoken, setSpoken] = useState('');
+  const speakLater = useRef<number>();
+  const speak = useCallback((text: string) => {
+    setSpoken('');
+    window.clearTimeout(speakLater.current);
+    speakLater.current = window.setTimeout(() => {
+      setSpoken(text);
+      speakLater.current = window.setTimeout(() => setSpoken(''), 5000);
+    }, 50);
+  }, []);
+  useEffect(() => () => window.clearTimeout(speakLater.current), []);
   const copy = useCallback(
     async (text: string) => {
       try {
         await navigator.clipboard.writeText(text);
         void message.success('Copied');
+        speak('Copied');
       } catch {
         void message.error('Could not copy');
+        speak('Could not copy');
       }
     },
-    [message],
+    [message, speak],
   );
 
   // A row chosen by pointer is a new place in the history; moving the active row by key only replaces it.
@@ -1127,6 +1142,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
           }
           deleted={deleted}
           saved={savedText}
+          spoken={spoken}
           restored={restored && editing}
           onLatest={() => {
             setView({ version: undefined });

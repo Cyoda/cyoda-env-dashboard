@@ -197,7 +197,8 @@ test('each version shows its transaction, and copies it by keyboard without open
 
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(tx);
-  await expect(page.getByText('Copied')).toBeVisible();
+  // Said politely: the toast is in no live region.
+  await expect(page.getByRole('status')).toContainText('Copied');
   await expect(copy).toBeFocused();
   await expect(page).not.toHaveURL(/[?&]v=/);
 });
