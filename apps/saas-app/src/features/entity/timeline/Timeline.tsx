@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
-import { Button, Input, Segmented, theme } from 'antd';
+import { Button, Input, Segmented, Tooltip, theme } from 'antd';
+import { CopyOutlined } from '@ant-design/icons';
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import { inDialog, inHiddenTab, inTextField } from '../lib/keys';
 import { versionLabel, type Mark, type Version } from '../lib/versions';
@@ -22,6 +23,8 @@ export interface TimelineProps {
   failed?: 'versions' | 'audit';
   onRetry(): void;
   onOpen(transactionId: string): void;
+  /** Copies a transaction id; the page says it did. */
+  onCopy(text: string): void;
   /** The workflow events of the shown version; without it there is no button. */
   onOpenEvents?(): void;
   /** The person's pick; none: by the width. */
@@ -42,6 +45,10 @@ const MARKS: Mark[] = ['changed', 'same', 'unknown'];
 
 const ENTRY_HEIGHT = 48;
 const DAY_HEIGHT = 30;
+/** The transaction on the line: its first characters; the whole id is in the tooltip. */
+const SHORT_ID = 8;
+/** The columns of the list. */
+const COLUMNS = ['#', 'Transition', 'State', 'When', 'By', 'Transaction'];
 
 interface Entry {
   key: string;
@@ -68,7 +75,10 @@ function nameOf(entry: Entry, mark: Mark | undefined, time: TimeOptions): string
 function titleOf(entry: Entry): string {
   const v = entry.version;
   const by = v.person ? `, ${v.person}` : '';
-  return entry.key === DELETED_KEY ? `Deleted, ${utcText(v.time)}${by}` : `Version ${v.number}, ${utcText(v.time)}${by}`;
+  // A change made on someone's behalf: who made it.
+  const executed = v.executedBy !== undefined && v.executedBy !== v.person ? `, executed by ${v.executedBy}` : '';
+  const what = entry.key === DELETED_KEY ? 'Deleted' : `Version ${v.number}`;
+  return `${what}, ${utcText(v.time)}${by}${executed}`;
 }
 
 /**
@@ -76,9 +86,13 @@ function titleOf(entry: Entry): string {
  * list grouped by day with a filter. One Tab stop: the arrow keys move inside,
  * Enter opens. `[` and `]` open the previous and next version from anywhere
  * on the page, except in a text field or a dialog. Only the entries in view are drawn.
+ *
+ * Each version's transaction has a copy button. The buttons lie over the entries
+ * but outside the listbox, as a control inside an option is a control inside a
+ * control; the one of the entry the arrow keys are on is the next Tab stop.
  */
 export function Timeline(props: TimelineProps) {
-  const { versions, shown, marks, deleted, failed, onRetry, onOpen, onOpenEvents, onLayout } = props;
+  const { versions, shown, marks, deleted, failed, onRetry, onOpen, onCopy, onOpenEvents, onLayout } = props;
   const time = props.time ?? BROWSER_TIME;
   const { token } = theme.useToken();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -137,18 +151,21 @@ export function Timeline(props: TimelineProps) {
   const activeKey = cursor ?? shownKey;
   const options = useMemo(() => items.flatMap((item, i) => (item.kind === 'entry' ? [i] : [])), [items]);
   const active = items.findIndex((item) => item.kind === 'entry' && item.key === activeKey);
+  // The entry whose copy button has the focus.
+  const [copyFocus, setCopyFocus] = useState<string>();
+  const copying = copyFocus === undefined ? -1 : items.findIndex((item) => item.kind === 'entry' && item.key === copyFocus);
 
-  // The active entry is always drawn, so that aria-activedescendant names an element.
+  // The active entry is always drawn, so that aria-activedescendant names an element;
+  // so is the one whose copy button has the focus, which would else be lost.
   const rangeExtractor = useCallback(
     (range: Range) => {
       const drawn = defaultRangeExtractor(range);
-      if (active >= 0 && !drawn.includes(active)) {
-        drawn.push(active);
-        drawn.sort((a, b) => a - b);
+      for (const keep of [active, copying]) {
+        if (keep >= 0 && !drawn.includes(keep)) drawn.push(keep);
       }
-      return drawn;
+      return drawn.sort((a, b) => a - b);
     },
-    [active],
+    [active, copying],
   );
   const virtualizer = useVirtualizer({
     horizontal: !list,
@@ -243,6 +260,10 @@ export function Timeline(props: TimelineProps) {
   // A step that goes nowhere looks off and stays focusable.
   const off: CSSProperties = { color: token.colorTextDisabled, background: token.colorBgContainerDisabled, cursor: 'not-allowed' };
   const domId = (index: number) => `${domPrefix}-version-${index}`;
+  const size: CSSProperties = list ? { height: virtualizer.getTotalSize() } : { width: virtualizer.getTotalSize() };
+  const drawnItems = virtualizer.getVirtualItems();
+  const placeOf = (virtual: { start: number; size: number }): CSSProperties =>
+    list ? { top: virtual.start, height: virtual.size } : { left: virtual.start, width: virtual.size };
   const shownVersion = at < 0 ? undefined : versions[at];
 
   return (
@@ -322,27 +343,28 @@ export function Timeline(props: TimelineProps) {
           onChange={(e) => setFilter(e.target.value)}
         />
       )}
-      <div
-        ref={scrollRef}
-        className={`entity-timeline__scroll entity-timeline__scroll--${layout}`}
-        role="listbox"
-        aria-label="Versions"
-        aria-orientation={list ? 'vertical' : 'horizontal'}
-        // No Tab stop while it has no entry to move to.
-        tabIndex={options.length > 0 ? 0 : undefined}
-        aria-activedescendant={active >= 0 ? domId(active) : undefined}
-        onKeyDown={onKeyDown}
-      >
+      {list && (
+        <div className="entity-timeline__columns entity-timeline__row" aria-hidden="true" data-testid="columns">
+          {COLUMNS.map((column) => (
+            <span key={column}>{column}</span>
+          ))}
+        </div>
+      )}
+      <div ref={scrollRef} className={`entity-timeline__scroll entity-timeline__scroll--${layout}`}>
         <div
-          role="none"
           className="entity-timeline__items"
-          style={list ? { height: virtualizer.getTotalSize() } : { width: virtualizer.getTotalSize() }}
+          style={size}
+          role="listbox"
+          aria-label="Versions"
+          aria-orientation={list ? 'vertical' : 'horizontal'}
+          // No Tab stop while it has no entry to move to.
+          tabIndex={options.length > 0 ? 0 : undefined}
+          aria-activedescendant={active >= 0 ? domId(active) : undefined}
+          onKeyDown={onKeyDown}
         >
-          {virtualizer.getVirtualItems().map((virtual) => {
+          {drawnItems.map((virtual) => {
             const item = items[virtual.index];
-            const place: CSSProperties = list
-              ? { top: virtual.start, height: virtual.size }
-              : { left: virtual.start, width: virtual.size };
+            const place = placeOf(virtual);
             if (item.kind === 'day') {
               return (
                 <div key={item.key} className="entity-timeline__day" style={place} aria-hidden="true" data-testid="day">
@@ -356,6 +378,7 @@ export function Timeline(props: TimelineProps) {
             const v = entry.version;
             const classes = [
               'entity-timeline__entry',
+              list && 'entity-timeline__row',
               virtual.index === 0 && 'entity-timeline__entry--first',
               virtual.index === items.length - 1 && 'entity-timeline__entry--last',
               entry.key === shownKey && 'entity-timeline__entry--shown',
@@ -371,7 +394,7 @@ export function Timeline(props: TimelineProps) {
                 aria-hidden="true"
               />
             );
-            const name = gone ? 'Deleted' : `${v.number} ${versionLabel(v)}`;
+            const label = gone ? 'Deleted' : versionLabel(v);
             return (
               <div
                 key={item.key}
@@ -388,22 +411,59 @@ export function Timeline(props: TimelineProps) {
                 {dot}
                 {list ? (
                   <>
-                    <span className="entity-timeline__head-line">
-                      <span className="entity-timeline__name">{name}</span>
-                      {v.state !== undefined && <span className="entity-timeline__sub"> {v.state}</span>}
-                    </span>
-                    <span className="entity-timeline__sub">
-                      {clockText(v.time, time)}
-                      {v.person !== undefined && ` · ${v.person}`}
-                    </span>
+                    <span className="entity-timeline__sub">{gone ? '' : v.number}</span>
+                    <span className="entity-timeline__name">{label}</span>
+                    <span className="entity-timeline__sub">{v.state}</span>
+                    <span className="entity-timeline__sub">{clockText(v.time, time)}</span>
+                    <span className="entity-timeline__sub">{v.person}</span>
                   </>
                 ) : (
                   <>
-                    <span className="entity-timeline__name">{name}</span>
+                    <span className="entity-timeline__name">{gone ? label : `${v.number} ${label}`}</span>
                     {v.state !== undefined && <span className="entity-timeline__sub">{v.state}</span>}
-                    <span className="entity-timeline__sub">{whenText(v.time, time)}</span>
-                    {v.person !== undefined && <span className="entity-timeline__sub">{v.person}</span>}
+                    <span className="entity-timeline__sub">
+                      {whenText(v.time, time)}
+                      {v.person !== undefined && ` · ${v.person}`}
+                    </span>
                   </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {/* Over the entries, outside the listbox. A deletion has no transaction: its place stays empty. */}
+        <div className="entity-timeline__copies" style={size}>
+          {drawnItems.map((virtual) => {
+            const item = items[virtual.index];
+            if (item.kind !== 'entry' || item.entry.opens === undefined) return null;
+            const id = item.entry.opens;
+            const key = item.entry.key;
+            const button = (
+              <button
+                type="button"
+                className="entity-timeline__copy"
+                aria-label={`Copy transaction id ${id}`}
+                // One Tab stop: the copy of the entry the arrow keys are on.
+                tabIndex={virtual.index === active ? 0 : -1}
+                // A click keeps the focus where it is.
+                onMouseDown={(e) => e.preventDefault()}
+                onFocus={() => setCopyFocus(key)}
+                onBlur={() => setCopyFocus((now) => (now === key ? undefined : now))}
+                onClick={() => onCopy(id)}
+              >
+                <code>{list ? id : id.slice(0, SHORT_ID)}</code>
+                <CopyOutlined aria-hidden="true" />
+              </button>
+            );
+            return (
+              <div key={key} className={`entity-timeline__slot${list ? ' entity-timeline__row' : ''}`} style={placeOf(virtual)}>
+                {list ? (
+                  button
+                ) : (
+                  // The whole id, on hover and on keyboard focus.
+                  <Tooltip title={<code>{id}</code>} trigger={['hover', 'focus']} styles={{ root: { maxWidth: 'none' } }}>
+                    {button}
+                  </Tooltip>
                 )}
               </div>
             );

@@ -56,6 +56,14 @@ function requestConfig(params: Record<string, unknown>, muteErrors?: boolean): P
   return Object.keys(config).length > 0 ? (config as Parameters<typeof axios.get>[1]) : undefined;
 }
 
+/** `executedBy` of a change: `{id, kind}`, absent on a change recorded without attribution. */
+function executedByOf(value: unknown): EntityChange['executedBy'] {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { id, kind } = value as { id?: unknown; kind?: unknown };
+  if (typeof id !== 'string' || id === '') return undefined;
+  return typeof kind === 'string' ? { id, kind } : { id };
+}
+
 export class HttpInstancesGateway implements InstancesGateway {
   async list(modelRef: ModelRef, opts: {
     pageSize?: number; pageNumber?: number; entityIds?: string[];
@@ -123,6 +131,7 @@ export class HttpInstancesGateway implements InstancesGateway {
       user: c.user,
       changeType: c.changeType,
       fieldsChangedCount: typeof c.fieldsChangedCount === 'number' ? c.fieldsChangedCount : undefined,
+      executedBy: executedByOf(c.executedBy),
     }));
   }
   async loadAuditEvents(entityId: string, opts: { cursor?: string; limit?: number; severity?: string; transactionId?: string; eventType?: string; muteErrors?: boolean } = {}): Promise<AuditEventsPage> {

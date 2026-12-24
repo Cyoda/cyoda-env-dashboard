@@ -487,6 +487,16 @@ describe('EntityPage tools', () => {
     expect(await screen.findByText('Copied')).toBeInTheDocument();
   });
 
+  it('copies the transaction of a version from the timeline, says so, and stays on the version shown', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Copy transaction id a' }));
+    expect(await navigator.clipboard.readText()).toBe('a');
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+    expect(new URLSearchParams(seen.location!.search).get('v')).toBeNull();
+  });
+
   it('says when it could not copy', async () => {
     renderPage();
     await loaded();
@@ -845,11 +855,11 @@ describe('EntityPage timeline', () => {
     renderPage();
     await loaded();
     await versionsBox();
-    await waitFor(() => expect(version(/^Version 2,/)).toHaveAccessibleName(/^Version 2, Saved, SENT,/));
+    await waitFor(() => expect(version(/^Version 2,/)).toHaveAccessibleName(/^Version 2, loopback, SENT,/));
     expect(version(/^Version 1,/)).not.toHaveAccessibleName(/NEW/);
     await user.click(version(/^Version 1,/));
     await waitFor(() => expect(version(/^Version 1,/)).toHaveAccessibleName(/^Version 1, Created, NEW,/));
-    expect(version(/^Version 2,/)).toHaveAccessibleName(/^Version 2, Saved, SENT,/);
+    expect(version(/^Version 2,/)).toHaveAccessibleName(/^Version 2, loopback, SENT,/);
   });
 
   it('loads no other version while no field is selected', async () => {

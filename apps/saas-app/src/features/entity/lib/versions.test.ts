@@ -52,6 +52,12 @@ describe('buildVersions', () => {
   it('ends with the deletion, which has no transaction', () => {
     expect(buildVersions([del(), upd('b')], []).at(-1)).toMatchObject({ kind: 'deleted', transactionId: undefined, number: 2 });
   });
+  it('keeps who executed the newest change of a transaction', () => {
+    const obo: EntityChange = { ...upd('b', 'alice'), executedBy: { id: 'obo-client', kind: 'service' } };
+    const [created, saved] = buildVersions([obo, create('a')], []);
+    expect(saved).toMatchObject({ person: 'alice', executedBy: 'obo-client' });
+    expect(created.executedBy).toBeUndefined();
+  });
   it('leaves the state open without events', () => {
     expect(buildVersions([upd('b')], [])[0].state).toBeUndefined();
   });
@@ -59,9 +65,10 @@ describe('buildVersions', () => {
 
 describe('versionLabel', () => {
   const base = { number: 1, time: T, transitions: [] as string[] };
-  it('names transitions, else the kind', () => {
+  it('names transitions, else the kind, else the loopback', () => {
     expect(versionLabel({ ...base, kind: 'saved', transitions: ['Book', 'Auto'] })).toBe('Book, Auto');
-    expect(versionLabel({ ...base, kind: 'saved' })).toBe('Saved');
+    // A save without a transition is cyoda-go's loopback, named as cyoda-go names it.
+    expect(versionLabel({ ...base, kind: 'saved' })).toBe('loopback');
     expect(versionLabel({ ...base, kind: 'created' })).toBe('Created');
     expect(versionLabel({ ...base, kind: 'deleted' })).toBe('Deleted');
   });

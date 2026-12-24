@@ -8,7 +8,10 @@ export interface Version {
   /** None for a deletion. */
   transactionId?: string;
   time: string;
+  /** Who the change is for. */
   person?: string;
+  /** Who made it, when cyoda-go recorded it: another than `person` on a change made on someone's behalf. */
+  executedBy?: string;
   kind: 'created' | 'saved' | 'deleted';
   /** Those that fired, in order. */
   transitions: string[];
@@ -76,7 +79,7 @@ export function buildVersions(changes: EntityChange[], events: AuditEvent[]): Ve
   const oldestFirst = groups.reverse();
   return oldestFirst.map((group, i): Version => {
     const newest = group.changes[0];
-    const base = { number: i + 1, time: newest.timestamp, person: newest.user };
+    const base = { number: i + 1, time: newest.timestamp, person: newest.user, executedBy: newest.executedBy?.id };
     if (group.deleted) return { ...base, kind: 'deleted', transactionId: undefined, transitions: [] };
     const created = group.changes.some((c) => c.changeType === 'CREATE' || c.changeType === 'CREATED');
     const read = group.id === undefined ? { transitions: [], state: undefined } : readEvents(byTransaction.get(group.id) ?? []);
@@ -84,11 +87,15 @@ export function buildVersions(changes: EntityChange[], events: AuditEvent[]): Ve
   });
 }
 
+/**
+ * The transitions the version's save fired, in order; else Created or Deleted; else `loopback`, cyoda-go's
+ * own word for a save that names no transition (as its `meta.transitionForLatestSave` says).
+ */
 export function versionLabel(v: Version): string {
   if (v.transitions.length > 0) return v.transitions.join(', ');
   if (v.kind === 'created') return 'Created';
   if (v.kind === 'deleted') return 'Deleted';
-  return 'Saved';
+  return 'loopback';
 }
 
 /** The workflow of the newest WORKFLOW_FOUND, else of the newest scheduled firing. Events come newest first. */

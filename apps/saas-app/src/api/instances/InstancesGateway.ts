@@ -26,6 +26,8 @@ export interface EntityChange {
   changeType: 'CREATE' | 'UPDATE' | 'DELETE' | 'CREATED' | 'UPDATED';
   /** Number of fields changed in this transaction. From cyoda-go's `fieldsChangedCount`. */
   fieldsChangedCount?: number;
+  /** Who made the change, when cyoda-go recorded it; differs from `user` on a change made on someone's behalf. */
+  executedBy?: { id: string; kind?: string };
 }
 
 export interface AuditEvent {

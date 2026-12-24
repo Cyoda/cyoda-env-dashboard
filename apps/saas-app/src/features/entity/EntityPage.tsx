@@ -1142,6 +1142,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
           failed={entity.versionsFailed ? 'versions' : entity.auditFailed ? 'audit' : undefined}
           onRetry={entity.retryVersions}
           onOpen={onOpenVersion}
+          onCopy={(text) => void copy(text)}
           onOpenEvents={shownTx !== undefined ? () => setEventsOpen(true) : undefined}
           layout={timelineLayout}
           onLayout={setTimelineLayout}

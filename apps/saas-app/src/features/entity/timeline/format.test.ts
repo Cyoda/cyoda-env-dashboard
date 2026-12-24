@@ -41,9 +41,9 @@ describe('matchesFilter', () => {
     for (const text of ['ace', 'send', 'nse']) expect(matchesFilter(v, text, BERLIN), text).toBe(true);
   });
 
-  it('matches Created, Saved and Deleted', () => {
+  it('matches Created, loopback and Deleted', () => {
     expect(matchesFilter(version({ kind: 'created', transitions: [] }), 'created', BERLIN)).toBe(true);
-    expect(matchesFilter(version({ transitions: [] }), 'saved', BERLIN)).toBe(true);
+    expect(matchesFilter(version({ transitions: [] }), 'loopback', BERLIN)).toBe(true);
     expect(matchesFilter(version({ kind: 'deleted', transitions: [], transactionId: undefined }), 'deleted', BERLIN)).toBe(true);
   });
 });

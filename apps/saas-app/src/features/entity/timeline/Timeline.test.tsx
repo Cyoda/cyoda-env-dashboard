@@ -1,11 +1,14 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render as rawRender, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Unstyled } from '../../../components/__tests__/unstyled';
 import type { Mark, Version } from '../lib/versions';
 import { fakeLayout } from '../tree/testLayout';
 import type { TimeOptions } from './format';
 import { Timeline, type TimelineProps } from './Timeline';
+
+const render = (ui: React.ReactElement) => rawRender(ui, { wrapper: Unstyled });
 
 // Every element is 900 px wide and 600 px tall here: 8 versions fit on the line.
 fakeLayout();
@@ -36,6 +39,7 @@ const UTC: TimeOptions = { timeZone: 'UTC' };
 const onOpen = vi.fn();
 const onRetry = vi.fn();
 const onOpenEvents = vi.fn();
+const onCopy = vi.fn();
 
 /** The page holds the person's pick of Line or List. */
 function Harness(props: Partial<TimelineProps>) {
@@ -46,6 +50,7 @@ function Harness(props: Partial<TimelineProps>) {
       shown="t3"
       onRetry={onRetry}
       onOpen={onOpen}
+      onCopy={onCopy}
       layout={layout}
       onLayout={setLayout}
       time={UTC}
@@ -376,5 +381,85 @@ describe('Timeline failures', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalled();
     expect(options()).toHaveLength(3);
+  });
+});
+
+describe('Timeline transactions', () => {
+  const tx = (n: number) => `${n}e283388-ffc1-11f1-a7ca-d61d8f73fba7`;
+  const FULL = THREE.map((v) => ({ ...v, transactionId: tx(v.number) }));
+  const copies = () => screen.getAllByRole('button', { name: /^Copy transaction id / });
+  const copyOf = (n: number) => screen.getByRole('button', { name: `Copy transaction id ${tx(n)}` });
+
+  it('shows the first 8 characters of each transaction, with a copy button outside the options; a deletion has none', () => {
+    render(<Harness versions={FULL} shown={tx(3)} deleted={DELETED} />);
+    expect(copies()).toHaveLength(3);
+    expect(copyOf(2)).toHaveTextContent(/^2e283388$/);
+    // A button inside an option is a control inside a control.
+    for (const o of options()) expect(within(o).queryAllByRole('button')).toHaveLength(0);
+    expect(box().contains(copyOf(2))).toBe(false);
+  });
+
+  it('writes time and person on one line, and the loopback of a plain save', () => {
+    render(<Harness versions={[...THREE, version(4, { time: at(15, 12), person: 'bob' })]} shown="t4" />);
+    expect(option(/^Version 2,/)).toHaveTextContent('14 Dec 11:00 · p2');
+    expect(option(/^Version 4,/)).toHaveTextContent('4 loopback');
+    expect(option(/^Version 4,/)).toHaveAccessibleName(/^Version 4, loopback, NEW,/);
+  });
+
+  it('names in the tooltip who executed a change made on someone else\'s behalf', () => {
+    const versions = [version(1, { executedBy: 'p1' }), version(2, { person: 'ada', executedBy: 'obo-client' })];
+    render(<Harness versions={versions} shown="t2" />);
+    expect(option(/^Version 2,/)).toHaveAttribute('title', expect.stringMatching(/, ada, executed by obo-client$/));
+    expect(option(/^Version 1,/)).toHaveAttribute('title', expect.stringMatching(/, p1$/));
+  });
+
+  it('copies the full id on a click, without opening the version or moving the focus', async () => {
+    const user = userEvent.setup();
+    render(<Harness versions={FULL} shown={tx(3)} />);
+    box().focus();
+    await user.click(copyOf(1));
+    expect(onCopy).toHaveBeenCalledWith(tx(1));
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(box()).toHaveFocus();
+  });
+
+  it('is one Tab stop after the versions: the copy of the version the arrows are on, which shows the full id and copies with Enter', async () => {
+    const user = userEvent.setup();
+    render(<Harness versions={FULL} shown={tx(2)} />);
+    box().focus();
+    await user.keyboard('{ArrowRight}');
+    await user.tab();
+    expect(copyOf(3)).toHaveFocus();
+    expect(copies().filter((c) => c.tabIndex === 0)).toEqual([copyOf(3)]);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(tx(3));
+    await user.keyboard('{Enter}');
+    expect(onCopy).toHaveBeenCalledWith(tx(3));
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(copyOf(3)).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(box()).toHaveFocus();
+  });
+
+  it('lists in columns #, Transition, State, When, By and Transaction, the full id with its copy button', async () => {
+    render(<Harness versions={FULL} shown={tx(3)} />);
+    await pick('List');
+    expect(screen.getByTestId('columns').textContent).toBe('#TransitionStateWhenByTransaction');
+    expect(copyOf(2)).toHaveTextContent(new RegExp(`^${tx(2)}$`));
+    expect(option(/^Version 2,/)).toHaveTextContent(/^2SENDSENT11:00p2$/);
+  });
+
+  it('keeps the focused copy button while the list scrolls far away', async () => {
+    const user = userEvent.setup();
+    const versions = many(200).map((v) => ({ ...v, transactionId: tx(v.number) }));
+    const { rerender } = render(<Harness versions={versions} shown={tx(200)} />);
+    box().focus();
+    await user.tab();
+    expect(copyOf(200)).toHaveFocus();
+    // `[` opened the version before: the arrows are on it now, the focus is still on this copy.
+    rerender(<Harness versions={versions} shown={tx(199)} />);
+    const scroller = box().parentElement!;
+    scroller.scrollTop = 150 * 48;
+    fireEvent.scroll(scroller);
+    expect(copyOf(200)).toHaveFocus();
   });
 });

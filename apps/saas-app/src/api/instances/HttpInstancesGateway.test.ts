@@ -189,6 +189,21 @@ describe('HttpInstancesGateway.loadChanges', () => {
     expect(changes[1].fieldsChangedCount).toBeUndefined();
   });
 
+  it('passes who executed a change, when cyoda-go recorded it', async () => {
+    vi.mocked(axios.get).mockResolvedValueOnce({
+      data: [
+        { transactionId: 'tx3', timeOfChange: 'T', user: 'alice', changeType: 'UPDATE', executedBy: { id: 'obo-client', kind: 'service' } },
+        { transactionId: 'tx2', timeOfChange: 'T', user: 'bob', changeType: 'UPDATE', executedBy: { kind: 'service' } },
+        { transactionId: 'tx1', timeOfChange: 'T', user: 'bob', changeType: 'CREATE' },
+      ],
+    });
+    const changes = await new HttpInstancesGateway().loadChanges('eid');
+    expect(changes[0].executedBy).toEqual({ id: 'obo-client', kind: 'service' });
+    // Without an id it says nothing.
+    expect(changes[1].executedBy).toBeUndefined();
+    expect(changes[2].executedBy).toBeUndefined();
+  });
+
   it('passes pointInTime as query param', async () => {
     (axios.get as any).mockResolvedValueOnce({ data: [] });
     const gw = new HttpInstancesGateway();
