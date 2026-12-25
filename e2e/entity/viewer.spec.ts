@@ -176,6 +176,33 @@ test('shows the timeline as a line while the versions fit, as a list by day when
   await expect(versions(page)).toHaveAttribute('aria-orientation', 'horizontal');
 });
 
+test('each version shows its transaction, and copies it by keyboard without opening the version', async ({ page, cyoda, model }) => {
+  const id = await storeEntity(cyoda, model, DATA);
+  await cyoda.updateEntity(id, withNote('second'));
+  await openEntity(page, id);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  // A plain save is cyoda-go's loopback.
+  await expect(versions(page).getByRole('option', { name: /^Version 2,/ })).toHaveAccessibleName(/^Version 2, loopback, /);
+
+  // The arrows choose the version; Tab goes on to its transaction, which shows the whole id.
+  await versions(page).focus();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Tab');
+  const copy = page.getByRole('button', { name: /^Copy transaction id / }).first();
+  await expect(copy).toBeFocused();
+  const tx = (await copy.getAttribute('aria-label'))!.replace('Copy transaction id ', '');
+  expect(tx).toMatch(/^[0-9a-f-]{36}$/);
+  await expect(copy).toHaveText(tx.slice(0, 8));
+  await expect(page.getByRole('tooltip')).toHaveText(tx);
+
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(tx);
+  // Said politely: the toast is in no live region.
+  await expect(page.getByRole('status')).toContainText('Copied');
+  await expect(copy).toBeFocused();
+  await expect(page).not.toHaveURL(/[?&]v=/);
+});
+
 test('compares two versions and names the other one, never "was"', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
   await cyoda.updateEntity(id, DATA.replace('"via JFK"', '"second"').replace('{"from":"JFK","to":"SFO"}', '{"from":"JFK","to":"SFO"},{"from":"SFO","to":"HNL"}'));

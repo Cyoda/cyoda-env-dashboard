@@ -484,7 +484,36 @@ describe('EntityPage tools', () => {
     await user.click(screen.getByRole('button', { name: 'Copy JSON' }));
     expect(await navigator.clipboard.readText()).toBe(formatJson(parseExact(LATEST) as Json));
     expect(await navigator.clipboard.readText()).toContain('12345678901234567890');
-    expect(await screen.findByText('Copied')).toBeInTheDocument();
+    expect(await screen.findAllByText('Copied')).not.toHaveLength(0);
+  });
+
+  it('says every copy politely, in the page\'s status region', async () => {
+    renderPage();
+    await loaded();
+    const status = () => screen.getAllByRole('status')[0];
+    const clipboard = (works: boolean) => {
+      const writeText = works ? vi.fn().mockResolvedValue(undefined) : vi.fn().mockRejectedValue(new Error('denied'));
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    };
+    clipboard(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy JSON' }));
+    await waitFor(() => expect(status()).toHaveTextContent('Copied'));
+    clipboard(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy transaction id a' }));
+    await waitFor(() => expect(status()).toHaveTextContent('Could not copy'));
+    clipboard(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy id' }));
+    await waitFor(() => expect(status()).toHaveTextContent('Copied'));
+  });
+
+  it('copies the transaction of a version from the timeline, says so, and stays on the version shown', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Copy transaction id a' }));
+    expect(await navigator.clipboard.readText()).toBe('a');
+    expect(await screen.findAllByText('Copied')).not.toHaveLength(0);
+    expect(new URLSearchParams(seen.location!.search).get('v')).toBeNull();
   });
 
   it('says when it could not copy', async () => {
@@ -839,17 +868,55 @@ describe('EntityPage timeline', () => {
     expect(await screen.findByText('The version in this link was not found. This is the latest one.')).toBeInTheDocument();
   });
 
+  it('reads loopback first for a save that ran only automatic transitions, by the entity\'s workflow', async () => {
+    const make = (transition: string, from: string, to: string) => ({
+      auditEventType: 'StateMachine', severity: 'INFO', utcTime: T2, transactionId: 'b', eventType: 'TRANSITION_MAKE',
+      state: from, data: { transition, newState: to, workflowName: 'wf' },
+    });
+    gateway.loadAuditEvents.mockResolvedValue({ items: [make('Check', 'NEW', 'SENT')], hasNext: false });
+    workflows.read.mockResolvedValue([
+      { version: '1.0', name: 'wf', initialState: 'NEW', states: { NEW: { transitions: [{ name: 'Check', next: 'SENT', manual: false }] } } },
+    ]);
+    renderPage();
+    await loaded();
+    await versionsBox();
+    await waitFor(() => expect(version(/^Version 2,/)).toHaveAccessibleName(/^Version 2, loopback, then Check, SENT,/));
+  });
+
+  it('reads the save of a loaded version as cyoda-go names it, over the workflow', async () => {
+    gateway.loadAuditEvents.mockResolvedValue({
+      items: [{
+        auditEventType: 'StateMachine', severity: 'INFO', utcTime: T2, transactionId: 'b', eventType: 'TRANSITION_MAKE',
+        state: 'NEW', data: { transition: 'Send', newState: 'SENT', workflowName: 'wf' },
+      }],
+      hasNext: false,
+    });
+    // The workflow would call Send manual: the save named it. cyoda-go says it did not.
+    workflows.read.mockResolvedValue([
+      { version: '1.0', name: 'wf', initialState: 'NEW', states: { NEW: { transitions: [{ name: 'Send', next: 'SENT', manual: true }] } } },
+    ]);
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === 'a') return envelope('a', OLDER, 'NEW');
+      const latest = envelope('b', LATEST);
+      return { ...latest, meta: { ...latest.meta, transitionForLatestSave: 'loopback' } };
+    });
+    renderPage();
+    await loaded();
+    await versionsBox();
+    await waitFor(() => expect(version(/^Version 2,/)).toHaveAccessibleName(/^Version 2, loopback, then Send, SENT,/));
+  });
+
   it('gives the shown and the latest version their state from the entity when the audit failed', async () => {
     const user = userEvent.setup();
     gateway.loadAuditEvents.mockRejectedValue(new Error('down'));
     renderPage();
     await loaded();
     await versionsBox();
-    await waitFor(() => expect(version(/^Version 2,/)).toHaveAccessibleName(/^Version 2, Saved, SENT,/));
+    await waitFor(() => expect(version(/^Version 2,/)).toHaveAccessibleName(/^Version 2, loopback, SENT,/));
     expect(version(/^Version 1,/)).not.toHaveAccessibleName(/NEW/);
     await user.click(version(/^Version 1,/));
     await waitFor(() => expect(version(/^Version 1,/)).toHaveAccessibleName(/^Version 1, Created, NEW,/));
-    expect(version(/^Version 2,/)).toHaveAccessibleName(/^Version 2, Saved, SENT,/);
+    expect(version(/^Version 2,/)).toHaveAccessibleName(/^Version 2, loopback, SENT,/);
   });
 
   it('loads no other version while no field is selected', async () => {

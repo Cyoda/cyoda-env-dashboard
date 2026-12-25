@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { ExactNumber } from '../../../api/exactJson';
 import type { AuditEvent, EntityChange } from '../../../api/instances';
 import type { Json } from './json';
-import { buildVersions, historyOf, markOf, versionLabel, workflowOf } from './versions';
+import type { WorkflowDoc } from '../../../api/workflows/workflowDocTypes';
+import { buildVersions, historyOf, markLoopbacks, markOf, versionLabel, workflowOf } from './versions';
 
 const T = '2026-01-01T10:00:00.000000Z';
 const upd = (tx: string, user = 'u'): EntityChange => ({ transactionId: tx, timestamp: T, user, changeType: 'UPDATE' });
@@ -37,10 +38,22 @@ describe('buildVersions', () => {
     const [, book] = buildVersions([upd('b'), create('a')], events);
     expect(book).toMatchObject({ transitions: ['Book', 'Auto'], state: 'DONE' });
   });
-  it('reads a scheduled firing: its transition and the outer state', () => {
-    const events = [ev('b', 'SCHEDULED_TRANSITION_FIRE', { transition: 'Expire' }, 'EXPIRED')];
+  // cyoda-go records the firing next to the ordinary TRANSITION_MAKE, after it.
+  it('reads a scheduled firing: its transition once and the outer state', () => {
+    const events = [
+      ev('b', 'SCHEDULED_TRANSITION_FIRE', { transition: 'Expire' }, 'EXPIRED'),
+      ev('b', 'TRANSITION_MAKE', { transition: 'Expire', newState: 'EXPIRED' }, 'OPEN'),
+    ];
     const [expire] = buildVersions([upd('b')], events);
-    expect(expire).toMatchObject({ transitions: ['Expire'], state: 'EXPIRED' });
+    expect(expire).toMatchObject({ transitions: ['Expire'], state: 'EXPIRED', scheduled: true });
+  });
+  it('counts a scheduled firing once, with what it ran into after it', () => {
+    const events = [
+      ev('b', 'SCHEDULED_TRANSITION_FIRE', { transition: 'Expire' }, 'ARCHIVED'),
+      ev('b', 'TRANSITION_MAKE', { transition: 'Archive', newState: 'ARCHIVED' }, 'EXPIRED'),
+      ev('b', 'TRANSITION_MAKE', { transition: 'Expire', newState: 'EXPIRED' }, 'OPEN'),
+    ];
+    expect(buildVersions([upd('b')], events)[0].transitions).toEqual(['Expire', 'Archive']);
   });
   it('falls back to the new state of the last transition', () => {
     const events = [
@@ -52,6 +65,12 @@ describe('buildVersions', () => {
   it('ends with the deletion, which has no transaction', () => {
     expect(buildVersions([del(), upd('b')], []).at(-1)).toMatchObject({ kind: 'deleted', transactionId: undefined, number: 2 });
   });
+  it('keeps who executed the newest change of a transaction', () => {
+    const obo: EntityChange = { ...upd('b', 'alice'), executedBy: { id: 'obo-client', kind: 'service' } };
+    const [created, saved] = buildVersions([obo, create('a')], []);
+    expect(saved).toMatchObject({ person: 'alice', executedBy: 'obo-client' });
+    expect(created.executedBy).toBeUndefined();
+  });
   it('leaves the state open without events', () => {
     expect(buildVersions([upd('b')], [])[0].state).toBeUndefined();
   });
@@ -59,11 +78,80 @@ describe('buildVersions', () => {
 
 describe('versionLabel', () => {
   const base = { number: 1, time: T, transitions: [] as string[] };
-  it('names transitions, else the kind', () => {
+  it('names transitions, else the kind, else the loopback', () => {
     expect(versionLabel({ ...base, kind: 'saved', transitions: ['Book', 'Auto'] })).toBe('Book, Auto');
-    expect(versionLabel({ ...base, kind: 'saved' })).toBe('Saved');
+    // A save without a transition is cyoda-go's loopback, named as cyoda-go names it.
+    expect(versionLabel({ ...base, kind: 'saved' })).toBe('loopback');
     expect(versionLabel({ ...base, kind: 'created' })).toBe('Created');
     expect(versionLabel({ ...base, kind: 'deleted' })).toBe('Deleted');
+  });
+});
+
+describe('markLoopbacks', () => {
+  // `Book` is named by a save; `Auto` and `Next` run by themselves.
+  const WF: WorkflowDoc[] = [{
+    version: '1.0', name: 'ship', initialState: 'NEW', states: {
+      NEW: { transitions: [{ name: 'Book', next: 'BOOKED', manual: true }, { name: 'Auto', next: 'CHECKED', manual: false }] },
+      BOOKED: { transitions: [{ name: 'Auto', next: 'DONE', manual: false }] },
+      CHECKED: { transitions: [{ name: 'Next', next: 'DONE', manual: false }] },
+    },
+  }];
+  const make = (tx: string, transition: string, from: string, workflowName = 'ship') =>
+    ev(tx, 'TRANSITION_MAKE', { transition, newState: 'X', workflowName }, from);
+  const label = (events: AuditEvent[]) => versionLabel(markLoopbacks(buildVersions([upd('b')], events), WF)[0]);
+
+  it('reads loopback first when every transition the save ran is automatic', () => {
+    expect(label([make('b', 'Next', 'CHECKED'), make('b', 'Auto', 'NEW')])).toBe('loopback, then Auto, Next');
+  });
+  it('reads as before when the first transition is manual: the save named it', () => {
+    expect(label([make('b', 'Auto', 'BOOKED'), make('b', 'Book', 'NEW')])).toBe('Book, Auto');
+  });
+  it('reads as before without the workflow, or when it does not hold the transition', () => {
+    const events = [make('b', 'Auto', 'NEW')];
+    expect(versionLabel(markLoopbacks(buildVersions([upd('b')], events), undefined)[0])).toBe('Auto');
+    expect(label([make('b', 'Gone', 'NEW')])).toBe('Gone');
+    expect(label([make('b', 'Auto', 'NEW', 'other')])).toBe('Auto');
+    expect(label([make('b', 'Auto', 'NOWHERE')])).toBe('Auto');
+  });
+  it('leaves a scheduled firing and a creation alone: neither is a save', () => {
+    const fired = [
+      ev('b', 'SCHEDULED_TRANSITION_FIRE', { transition: 'Auto', workflowName: 'ship', sourceState: 'NEW' }, 'CHECKED'),
+      make('b', 'Auto', 'NEW'),
+    ];
+    expect(label(fired)).toBe('Auto');
+    const created = buildVersions([create('a')], [make('a', 'Auto', 'NEW')]);
+    expect(versionLabel(markLoopbacks(created, WF)[0])).toBe('Auto');
+  });
+});
+
+describe('markLoopbacks with what cyoda-go says the save used', () => {
+  const WF: WorkflowDoc[] = [{
+    version: '1.0', name: 'ship', initialState: 'NEW', states: {
+      NEW: { transitions: [{ name: 'Book', next: 'BOOKED', manual: true }, { name: 'Check', next: 'CHECKED', manual: false }] },
+    },
+  }];
+  const make = (transition: string) => ev('b', 'TRANSITION_MAKE', { transition, newState: 'X', workflowName: 'ship' }, 'NEW');
+  const label = (transition: string, said: string, workflows: WorkflowDoc[] | undefined = WF) =>
+    versionLabel(markLoopbacks(buildVersions([upd('b')], [make(transition)]), workflows, new Map([['b', said]]))[0]);
+
+  it('takes it over the workflow, which can only guess', () => {
+    // A manual transition can run by itself only after a loopback that cyoda-go names.
+    expect(label('Book', 'loopback')).toBe('loopback, then Book');
+    // A save can name an automatic transition.
+    expect(label('Check', 'Check')).toBe('Check');
+  });
+  it('needs no workflow', () => {
+    expect(label('Check', 'loopback', [])).toBe('loopback, then Check');
+  });
+  it('falls back to the workflow on a value that is not a transition the version made', () => {
+    expect(label('Check', 'workflow')).toBe('loopback, then Check');
+    expect(label('Book', 'UPDATE')).toBe('Book');
+  });
+  it('leaves a scheduled firing and a creation alone', () => {
+    const fired = [ev('b', 'SCHEDULED_TRANSITION_FIRE', { transition: 'Check' }, 'CHECKED'), make('Check')];
+    const said = new Map([['b', 'loopback']]);
+    expect(versionLabel(markLoopbacks(buildVersions([upd('b')], fired), WF, said)[0])).toBe('Check');
+    expect(versionLabel(markLoopbacks(buildVersions([create('b')], [make('Check')]), WF, said)[0])).toBe('Check');
   });
 });
 

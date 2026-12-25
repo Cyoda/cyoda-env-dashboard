@@ -12,6 +12,12 @@ const gateway = {
 };
 vi.mock('../../api/instances', () => ({ getInstancesGateway: () => gateway }));
 
+// The workflows tell a loopback from a named transition; none here.
+vi.mock('../../api/workflows/HttpWorkflowGateway', async (orig) => ({
+  ...(await orig<typeof import('../../api/workflows/HttpWorkflowGateway')>()),
+  readStoredWorkflows: async () => [],
+}));
+
 const sandbox = { loadSimpleView: vi.fn() };
 vi.mock('../../api/models', () => ({ loadSimpleView: (...a: unknown[]) => sandbox.loadSimpleView(...a) }));
 
