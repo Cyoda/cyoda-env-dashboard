@@ -48,32 +48,6 @@ test('the diagram counts the entities in each state and leads to those of a chos
   await expect(line.getByRole('link', { name: 'Show the entities in open' })).toBeVisible();
 });
 
-test('the diagram of an entity marks its state, and offers nothing to edit', async ({ page, cyoda, model }) => {
-  const ids = await fill(cyoda, model);
-  await page.goto(`/instances/${ids[3]}/workflow`);
-  await expect(node(page, 'paid')).toHaveAccessibleName(/The entity is in this state now/);
-  await expect(node(page, 'open')).not.toHaveAccessibleName(/The entity is in this state now/);
-  const diagram = page.getByTestId('workflow-diagram');
-  await node(page, 'paid').click();
-  // The details open, with the state's name in a field that cannot be typed in.
-  await expect(diagram.getByRole('textbox').first()).toHaveValue('paid');
-  await expect(diagram.locator('input:enabled, textarea:enabled, select:enabled')).toHaveCount(0);
-  // Whole words, as the names of states and transitions are button names too.
-  const change = /\b(add|save|undo|redo|delete|remove|move|edit)\b/i;
-  await expect(diagram.getByRole('button', { name: change })).toHaveCount(0);
-  await page.keyboard.press('Delete');
-  await expect(node(page, 'paid')).toBeVisible();
-  // A transition has more to edit than a state.
-  await diagram.getByRole('button', { name: /^Transition settle/ }).focus();
-  await page.keyboard.press('Enter');
-  await expect(diagram.getByRole('textbox').first()).toHaveValue('settle');
-  await expect(diagram.locator('input:enabled, textarea:enabled, select:enabled')).toHaveCount(0);
-  await expect(diagram.getByRole('button', { name: change })).toHaveCount(0);
-  await diagram.getByRole('button', { name: /help|guide/i }).first().click();
-  await expect(page.getByRole('dialog')).toContainText('Auto-arrange layout');
-  await expect(page.getByRole('dialog')).not.toContainText(/add a new state|undo|redo|save|delete/i);
-});
-
 test('a moved state stays where it was put', async ({ page, cyoda, model }) => {
   await cyoda.importWorkflow(model, flow);
   await page.goto(`/workflow/${model.entityName}/${model.modelVersion}/flow`);

@@ -90,12 +90,12 @@ export class Cyoda {
     return response.text();
   }
 
-  /** Every audit event of an entity's transaction, of both kinds, page after page. */
-  async auditEvents(id: string, transactionId: string): Promise<Array<{ auditEventType: string }>> {
+  /** The state machine events of an entity, newest first, page after page. */
+  async auditEvents(id: string): Promise<Array<{ eventType: string; transactionId: string }>> {
     const events = [];
     let cursor: string | undefined;
     do {
-      const params: Record<string, string> = { transactionId, limit: '1000', ...(cursor ? { cursor } : {}) };
+      const params: Record<string, string> = { eventType: 'StateMachine', limit: '1000', ...(cursor ? { cursor } : {}) };
       const page = await (await accepted(this.api.get(`audit/entity/${id}`, { params }))).json();
       events.push(...page.items);
       cursor = page.pagination?.hasNext ? page.pagination.nextCursor : undefined;
@@ -133,6 +133,11 @@ export class Cyoda {
     const body = typeof data === 'string' ? data : JSON.stringify(data);
     const headers = { 'Content-Type': 'application/json' };
     await accepted(this.api.put(`entity/JSON/${id}`, { data: body, headers }));
+  }
+
+  /** Saves `data` with a manual transition. */
+  async fireTransition(id: string, transition: string, data: object): Promise<void> {
+    await accepted(this.api.put(`entity/JSON/${id}/${transition}`, { data }));
   }
 
   async deleteEntity(id: string): Promise<void> {
