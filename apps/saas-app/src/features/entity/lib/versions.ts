@@ -8,6 +8,8 @@ export interface Version {
   number: number;
   /** None for a deletion. */
   transactionId?: string;
+  /** The transaction of a deletion: its events are there, but no version to load. */
+  deletedIn?: string;
   time: string;
   /** Who the change is for. */
   person?: string;
@@ -104,7 +106,7 @@ export function buildVersions(changes: EntityChange[], events: AuditEvent[]): Ve
   return oldestFirst.map((group, i): Version => {
     const newest = group.changes[0];
     const base = { number: i + 1, time: newest.timestamp, person: newest.user, executedBy: newest.executedBy?.id };
-    if (group.deleted) return { ...base, kind: 'deleted', transactionId: undefined, transitions: [] };
+    if (group.deleted) return { ...base, kind: 'deleted', transactionId: undefined, deletedIn: newest.transactionId || undefined, transitions: [] };
     const created = group.changes.some((c) => c.changeType === 'CREATE' || c.changeType === 'CREATED');
     const read = group.id === undefined ? undefined : readEvents(byTransaction.get(group.id) ?? []);
     return {

@@ -3,7 +3,7 @@
  * that is not known, or data without a field that is needed, falls back to the event's own `details`.
  */
 import type { AuditEvent } from '../../../api/instances';
-import { dataOf, text } from './versions';
+import { dataOf, text, type Version } from './versions';
 
 export interface StepText {
   what: string;
@@ -92,4 +92,91 @@ export function stateAfter(event: AuditEvent): string | undefined {
   if (event.eventType === 'TRANSITION_MAKE') return filled(data.newState);
   if (event.eventType === 'STATE_MACHINE_FINISH') return filled(data.state) ?? filled(event.state);
   return filled(event.state);
+}
+
+export interface Run {
+  /** The transaction whose events these are; empty for a version that names none. */
+  transactionId: string;
+  /** Oldest first: cyoda-go's order, reversed. Empty when it has none. */
+  steps: AuditEvent[];
+  /** The versions it made, oldest first. None: the entity stayed as it was. */
+  versions: Version[];
+}
+
+/** When it was, to compare; a time that cannot be read is after all others. */
+const whenOf = (time: string | undefined): number => {
+  const ms = time === undefined ? NaN : Date.parse(time);
+  return Number.isNaN(ms) ? Infinity : ms;
+};
+
+/**
+ * The runs of the state machine, oldest first. `events` come newest first, as useEntity has them. The versions
+ * keep their own order; events that made no version go to their place by time, after a version of the same time.
+ */
+export function runsOf(versions: Version[], events: AuditEvent[]): Run[] {
+  const byTransaction = new Map<string, Run>();
+  const runs: Run[] = [];
+  for (const version of versions) {
+    const id = version.transactionId ?? version.deletedIn ?? '';
+    const known = id === '' ? undefined : byTransaction.get(id);
+    if (known) {
+      known.versions.push(version);
+      continue;
+    }
+    const run: Run = { transactionId: id, steps: [], versions: [version] };
+    runs.push(run);
+    if (id !== '') byTransaction.set(id, run);
+  }
+  const unmatched: Run[] = [];
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    let run = byTransaction.get(event.transactionId);
+    if (!run) {
+      run = { transactionId: event.transactionId, steps: [], versions: [] };
+      byTransaction.set(event.transactionId, run);
+      unmatched.push(run);
+    }
+    run.steps.push(event);
+  }
+  // Each goes before the first version that is later. The sort is stable: at the same time, cyoda-go's order.
+  const waiting = unmatched
+    .map((run) => ({ run, at: whenOf(run.steps[0].utcTime) }))
+    .sort((a, b) => (a.at === b.at ? 0 : a.at - b.at));
+  const out: Run[] = [];
+  let next = 0;
+  for (const run of runs) {
+    const at = whenOf(run.versions[0].time);
+    while (next < waiting.length && waiting[next].at < at) out.push(waiting[next++].run);
+    out.push(run);
+  }
+  for (; next < waiting.length; next++) out.push(waiting[next].run);
+  return out;
+}
+
+/** The runs without a version after `run` and before the next one with a version. */
+export function laterRuns(runs: Run[], run: Run): Run[] {
+  const from = runs.indexOf(run) + 1;
+  if (from === 0) return [];
+  const next = runs.findIndex((r, i) => i >= from && r.versions.length > 0);
+  return runs.slice(from, next < 0 ? undefined : next);
+}
+
+export type RunPath = { kind: 'path'; states: string[] } | { kind: 'none' } | { kind: 'uncertain' };
+
+/**
+ * The states a run went through, by its transitions. cyoda-go does not promise the order of events of the same
+ * instant, so there is a path only when each transition starts where the one before led to.
+ */
+export function pathOf(steps: AuditEvent[]): RunPath {
+  const states: string[] = [];
+  for (const step of steps) {
+    if (step.eventType !== 'TRANSITION_MAKE') continue;
+    const from = filled(step.state);
+    const to = filled(dataOf(step).newState);
+    if (from === undefined || to === undefined) return { kind: 'uncertain' };
+    if (states.length === 0) states.push(from);
+    else if (states[states.length - 1] !== from) return { kind: 'uncertain' };
+    states.push(to);
+  }
+  return states.length === 0 ? { kind: 'none' } : { kind: 'path', states };
 }

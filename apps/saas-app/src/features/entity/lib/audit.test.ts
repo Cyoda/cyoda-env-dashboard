@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ExactNumber } from '../../../api/exactJson';
 import type { AuditEvent } from '../../../api/instances';
-import { stateAfter, stepText } from './audit';
+import { laterRuns, pathOf, runsOf, stateAfter, stepText } from './audit';
+import type { Version } from './versions';
 
 const T = '2026-01-01T10:00:00.000000Z';
 const ev = (eventType: string | undefined, data: unknown, more: Partial<AuditEvent> = {}): AuditEvent => ({
@@ -63,4 +64,78 @@ describe('stateAfter', () => {
     [ev('WORKFLOW_FOUND', {}), undefined],
     [ev('WORKFLOW_FOUND', {}, { state: '' }), undefined],
   ])('%#', (event, state) => expect(stateAfter(event)).toBe(state));
+});
+
+const at = (second: number) => `2026-01-01T10:00:0${second}.000000Z`;
+const version = (number: number, transactionId: string | undefined, second: number, more: Partial<Version> = {}): Version => ({
+  number, transactionId, time: at(second), kind: 'saved', transitions: [], ...more,
+});
+/** An event named by its details. */
+const step = (transactionId: string, details: string, second: number) =>
+  ev('X', {}, { transactionId, details, utcTime: at(second) });
+
+describe('runsOf', () => {
+  const a = version(1, 'a', 1);
+  const b = version(2, 'b', 5);
+  const ids = (versions: Version[], events: AuditEvent[]) => runsOf(versions, events).map((r) => r.transactionId);
+
+  it('makes one run of each version, its steps oldest first', () => {
+    const runs = runsOf([a, b], [step('b', 'b2', 5), step('b', 'b1', 5), step('a', 'a2', 1), step('a', 'a1', 1)]);
+    expect(runs.map((r) => [r.transactionId, r.steps.map((s) => s.details), r.versions])).toEqual([
+      ['a', ['a1', 'a2'], [a]],
+      ['b', ['b1', 'b2'], [b]],
+    ]);
+  });
+  it('keeps the order of the versions, whatever their times say', () => {
+    expect(ids([version(1, 'a', 5), version(2, 'b', 5), version(3, 'c', 1)], [])).toEqual(['a', 'b', 'c']);
+  });
+  it('gives a version without events a run without steps', () => {
+    expect(runsOf([a], [])).toEqual([{ transactionId: 'a', steps: [], versions: [a] }]);
+  });
+  it('puts events that made no version in their place by time', () => {
+    const [, x] = runsOf([a, b], [step('x', 'x2', 3), step('x', 'x1', 3)]);
+    expect(x).toMatchObject({ transactionId: 'x', versions: [] });
+    expect(x.steps.map((s) => s.details)).toEqual(['x1', 'x2']);
+    expect(ids([a, b], [step('x', '', 3)])).toEqual(['a', 'x', 'b']);
+    expect(ids([a, b], [step('x', '', 1)])).toEqual(['a', 'x', 'b']);
+    expect(ids([a, b], [step('x', '', 9)])).toEqual(['a', 'b', 'x']);
+    expect(ids([a, b], [step('x', '', 0)])).toEqual(['x', 'a', 'b']);
+    expect(ids([a, b], [step('y', '', 4), step('x', '', 3)])).toEqual(['a', 'x', 'y', 'b']);
+  });
+  it('puts them last when their time cannot be read', () => {
+    expect(ids([a, b], [{ ...step('x', '', 1), utcTime: 'then' }, step('y', '', 9)])).toEqual(['a', 'b', 'y', 'x']);
+  });
+  it('gives the events of a deletion to its version', () => {
+    const gone = version(2, undefined, 5, { kind: 'deleted', deletedIn: 'd' });
+    expect(runsOf([a, gone], [step('d', 'd1', 5)])).toEqual([
+      { transactionId: 'a', steps: [], versions: [a] },
+      { transactionId: 'd', steps: [step('d', 'd1', 5)], versions: [gone] },
+    ]);
+  });
+  it('takes a transaction of any name', () => {
+    expect(ids([version(1, '__proto__', 1)], [step('constructor', '', 2)])).toEqual(['__proto__', 'constructor']);
+  });
+});
+
+describe('laterRuns', () => {
+  it('has the runs without a version up to the next version', () => {
+    const runs = runsOf([version(1, 'a', 1), version(2, 'b', 5)], [step('y', '', 4), step('x', '', 3)]);
+    expect(laterRuns(runs, runs[0]).map((r) => r.transactionId)).toEqual(['x', 'y']);
+    expect(laterRuns(runs, runs[3])).toEqual([]);
+  });
+});
+
+describe('pathOf', () => {
+  const make = (from: string | undefined, to: string | undefined) => ev('TRANSITION_MAKE', { transition: 't', newState: to }, { state: from });
+  it('follows the transitions made', () => {
+    expect(pathOf([ev('WORKFLOW_FOUND', {}), make('NEW', 'VALIDATED')])).toEqual({ kind: 'path', states: ['NEW', 'VALIDATED'] });
+    expect(pathOf([make('APPROVED', 'SHIPPED'), make('SHIPPED', 'IN_TRANSIT')])).toEqual({ kind: 'path', states: ['APPROVED', 'SHIPPED', 'IN_TRANSIT'] });
+    expect(pathOf([make('A', 'A')])).toEqual({ kind: 'path', states: ['A', 'A'] });
+  });
+  it('has none without a transition', () => expect(pathOf([ev('WORKFLOW_FOUND', {}, { state: 'A' })])).toEqual({ kind: 'none' }));
+  it('is uncertain when the transitions make no chain', () => {
+    expect(pathOf([make('A', 'B'), make('C', 'D')])).toEqual({ kind: 'uncertain' });
+    expect(pathOf([make('A', undefined)])).toEqual({ kind: 'uncertain' });
+    expect(pathOf([make(undefined, 'B')])).toEqual({ kind: 'uncertain' });
+  });
 });
