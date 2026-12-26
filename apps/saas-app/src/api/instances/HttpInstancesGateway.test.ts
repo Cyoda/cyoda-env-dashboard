@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { axios } from '..';
 import { HttpInstancesGateway } from './HttpInstancesGateway';
 import { TooManyEntityIdsError } from './errors';
-import { ExactNumber } from '../exactJson';
+import { ExactNumber, exactResponse } from '../exactJson';
 
 vi.mock('..', async () => {
   const actual = await vi.importActual<any>('..');
@@ -224,7 +224,7 @@ describe('HttpInstancesGateway.loadAuditEvents', () => {
     });
     const gw = new HttpInstancesGateway();
     const result = await gw.loadAuditEvents('eid');
-    expect(axios.get).toHaveBeenCalledWith('/audit/entity/eid', undefined);
+    expect(axios.get).toHaveBeenCalledWith('/audit/entity/eid', exactResponse);
     expect(result).toEqual({ items: [], hasNext: false, nextCursor: undefined });
   });
 
@@ -298,7 +298,7 @@ describe('HttpInstancesGateway.loadAuditEvents', () => {
     (axios.get as any).mockResolvedValueOnce({ data: { items: [], pagination: {} } });
     const gw = new HttpInstancesGateway();
     await gw.loadAuditEvents('a/b');
-    expect(axios.get).toHaveBeenCalledWith('/audit/entity/a%2Fb', undefined);
+    expect(axios.get).toHaveBeenCalledWith('/audit/entity/a%2Fb', exactResponse);
   });
 });
 
@@ -358,7 +358,7 @@ describe('HttpInstancesGateway muteErrors', () => {
     await gw.loadChanges('e', { muteErrors: true });
     expect(axios.get).toHaveBeenLastCalledWith('/entity/e/changes', { muteErrors: true });
     await gw.loadAuditEvents('e', { eventType: 'StateMachine', muteErrors: true });
-    expect(axios.get).toHaveBeenLastCalledWith('/audit/entity/e', { params: { eventType: 'StateMachine' }, muteErrors: true });
+    expect(axios.get).toHaveBeenLastCalledWith('/audit/entity/e', { ...exactResponse, params: { eventType: 'StateMachine' }, muteErrors: true });
     await gw.loadChanges('e');
     expect(axios.get).toHaveBeenLastCalledWith('/entity/e/changes', undefined);
     await gw.load('e');

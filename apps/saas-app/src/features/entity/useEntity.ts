@@ -99,20 +99,31 @@ function modelRefOf(meta: EntityEnvelopeResponse['meta']): ModelRef | undefined 
   return undefined;
 }
 
-async function loadAudit(entityId: string): Promise<AuditEvent[]> {
+/** The state machine events of an entity, or of one of its transactions, newest first; `cut` when there are more. */
+export async function loadAudit(
+  entityId: string,
+  { transactionId, pages = Infinity }: { transactionId?: string; pages?: number } = {},
+): Promise<Audit> {
   const gateway = getInstancesGateway();
-  const all: AuditEvent[] = [];
+  const items: AuditEvent[] = [];
   let cursor: string | undefined;
-  for (let page = 0; page < AUDIT_PAGES; page++) {
+  for (let page = 0; page < pages; page++) {
     const answer = await gateway.loadAuditEvents(entityId, {
-      eventType: 'StateMachine', limit: AUDIT_PAGE, cursor, muteErrors: true,
+      eventType: 'StateMachine', limit: AUDIT_PAGE, cursor, muteErrors: true, ...(transactionId !== undefined && { transactionId }),
     });
-    all.push(...answer.items);
-    if (!answer.hasNext || !answer.nextCursor) break;
+    for (const item of answer.items) items.push(item);
+    if (!answer.hasNext || !answer.nextCursor) return { items, cut: false };
     cursor = answer.nextCursor;
   }
-  return all;
+  return { items, cut: true };
 }
+
+interface Audit {
+  items: AuditEvent[];
+  cut: boolean;
+}
+const itemsOf = (audit: Audit) => audit.items;
+const cutOf = (audit: Audit) => audit.cut;
 
 /**
  * One entity: its latest version, its versions and events, and its own model,
@@ -122,6 +133,8 @@ export function useEntity(entityId: string): {
   latest: UseQueryResult<EntityEnvelopeResponse>;
   /** The workflow events of the entity, newest first. */
   events: UseQueryResult<AuditEvent[]>;
+  /** There are more events than it loads: the oldest are missing. */
+  eventsCut: boolean;
   deleted?: Version;
   ref?: ModelRef;
   model: UseQueryResult<Model>;
@@ -159,11 +172,13 @@ export function useEntity(entityId: string): {
     },
   });
 
-  const events = useQuery({
+  const audit = {
     queryKey: ['entity', entityId, 'events'],
-    queryFn: () => loadAudit(entityId),
+    queryFn: () => loadAudit(entityId, { pages: AUDIT_PAGES }),
     staleTime: 0,
-  });
+  };
+  const events = useQuery({ ...audit, select: itemsOf });
+  const eventsCut = useQuery({ ...audit, select: cutOf }).data ?? false;
 
   // The changes name a newer version than the one shown: read it once more.
   const askedFor = useRef<string | undefined>(undefined);
@@ -213,6 +228,7 @@ export function useEntity(entityId: string): {
   return {
     latest,
     events,
+    eventsCut,
     deleted,
     ref: resolvedRef,
     model,

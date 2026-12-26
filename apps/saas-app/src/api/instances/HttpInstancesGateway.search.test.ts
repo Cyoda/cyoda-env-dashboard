@@ -61,6 +61,13 @@ describe('HttpInstancesGateway.search reads the answer of cyoda-go', () => {
     expect(JSON.stringify(items[0].data)).toBe(exactData);
   });
 
+  it('the audit keeps every digit of the data of an event', async () => {
+    const data = '{"id":12345678901234567890,"price":1.0}';
+    answer(200, 'application/json', `{"items":[{"eventType":"X","data":${data}}],"pagination":{"hasNext":false}}`);
+    const { items } = await new HttpInstancesGateway().loadAuditEvents('e1');
+    expect(JSON.stringify(items[0].data)).toBe(data);
+  });
+
   it('keeps the message of an error', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {}); // the instance logs every error
     // The real one starts React work that can run after the test environment is gone.
