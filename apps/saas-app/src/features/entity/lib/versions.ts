@@ -33,12 +33,13 @@ export interface Made {
   from?: string;
 }
 
-function dataOf(event: AuditEvent): Record<string, unknown> {
+/** The data of an event; empty when it is not an object. */
+export function dataOf(event: AuditEvent): Record<string, unknown> {
   const data = event.data;
   return typeof data === 'object' && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
 }
 
-function text(value: unknown): string | undefined {
+export function text(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
