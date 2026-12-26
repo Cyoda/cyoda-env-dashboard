@@ -2385,21 +2385,6 @@ div[style*="background-color:#000"] {
   }
 }
 
-// ============================================
-// CYTOSCAPE CANVAS - FORCE LIGHT BACKGROUND
-
-// Divider styling for light theme
-// ============================================
-.graph-container,
-.graph-container *,
-.graph-container canvas,
-.graph-container > div,
-.graph-container > div > div,
-.graphical-state-machine canvas {
-  background-color: #f9fafb !important;
-  background: #f9fafb !important;
-}
-
 // Fix for pagination dropdown appearing behind table rows
 .ant-select-dropdown {
   z-index: 1050 !important;

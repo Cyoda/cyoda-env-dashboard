@@ -1,0 +1,7 @@
+/* The editor fills its parent, which therefore needs a height. */
+.workflow-diagram {
+  height: max(480px, calc(100dvh - var(--app-header-height, 64px) - 260px));
+  border: 1px solid var(--refine-border-primary);
+  border-radius: 8px;
+  overflow: hidden;
+}

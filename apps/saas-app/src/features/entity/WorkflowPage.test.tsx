@@ -5,11 +5,12 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ModelRef } from '../../api/workflows/workflowDocTypes';
+import type { WorkflowDiagramProps } from '../graph/WorkflowDiagram';
 import { WorkflowPage } from './WorkflowPage';
 
-const captured: { props?: { transitions: { startStateName: string }[]; currentState: string; workflowId: string } } = {};
-vi.mock('../graph/GraphicalStateMachine', () => ({
-  GraphicalStateMachine: (props: NonNullable<typeof captured.props>) => {
+const captured: { props?: WorkflowDiagramProps } = {};
+vi.mock('../graph/WorkflowDiagram', () => ({
+  default: (props: WorkflowDiagramProps) => {
     captured.props = props;
     return <div data-testid="graph-stub" />;
   },
@@ -93,9 +94,8 @@ describe('WorkflowPage', () => {
     renderIt();
     await waitFor(() => expect(screen.getByTestId('graph-stub')).toBeInTheDocument());
     expect(workflows.loadWorkflow).toHaveBeenCalledWith({ entityName: 'Order', modelVersion: 2 }, 'named');
-    expect(captured.props!.workflowId).toBe('Order/2/named');
-    expect(captured.props!.transitions).toHaveLength(1);
-    expect(captured.props!.transitions[0].startStateName).toBe('draft');
+    expect(captured.props!.modelRef).toEqual({ entityName: 'Order', modelVersion: 2 });
+    expect(captured.props!.doc).toEqual(doc('named'));
     expect(captured.props!.currentState).toBe('draft');
     expect(screen.getByRole('heading', { name: 'Workflow named' })).toBeInTheDocument();
     expect(screen.queryByText(/do not name its workflow/)).toBeNull();
@@ -150,7 +150,7 @@ describe('WorkflowPage', () => {
       expect(screen.queryByText(/do not name its workflow/)).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(screen.getByTestId('graph-stub')).toBeInTheDocument());
-      expect(captured.props!.workflowId).toBe('Order/2/named');
+      expect(captured.props!.doc.name).toBe('named');
       expect(screen.queryByText(EVENTS_FAILED)).toBeNull();
     });
 
@@ -158,7 +158,7 @@ describe('WorkflowPage', () => {
       gateway.loadAuditEvents.mockRejectedValue(new Error('down'));
       renderIt();
       await waitFor(() => expect(screen.getByTestId('graph-stub')).toBeInTheDocument());
-      expect(captured.props!.workflowId).toBe('Order/2/first');
+      expect(captured.props!.doc.name).toBe('first');
       expect(
         screen.getByText('The events could not be loaded; this is the first active workflow of the model, which may not be the one it runs in.'),
       ).toBeInTheDocument();

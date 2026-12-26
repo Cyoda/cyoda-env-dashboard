@@ -5,6 +5,9 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import userEvent from '@testing-library/user-event';
+import type { WorkflowDiagramProps } from '../graph/WorkflowDiagram';
+import { countByState } from '../../api/entityStats';
+import { readFindRequest } from '../../api/instances/findRequest';
 import { WorkflowReadOnly } from './WorkflowReadOnly';
 import { getWorkflowGateway } from '../../api/workflows';
 import { parseKeepingNumbers } from '../../api/exactJson';
@@ -14,14 +17,22 @@ vi.mock('../../api/workflows', async () => {
   const actual = await vi.importActual<any>('../../api/workflows');
   return { ...actual, getWorkflowGateway: vi.fn() };
 });
-vi.mock('../graph/GraphicalStateMachine', () => ({
-  GraphicalStateMachine: ({ transitions }: { transitions: Array<{ name: string }> }) => (
-    <div data-testid="graph">{transitions.map((t) => t.name).join(',')}</div>
+vi.mock('../../api/entityStats', () => ({ countByState: vi.fn() }));
+vi.mock('../graph/WorkflowDiagram', () => ({
+  default: ({ doc, counts, onStateChosen }: WorkflowDiagramProps) => (
+    <div data-testid="graph">
+      {Object.keys(doc.states).map((state) => (
+        <button key={state} onClick={() => onStateChosen?.(state)}>{`${state} ${counts?.[state] ?? '-'}`}</button>
+      ))}
+      <button onClick={() => onStateChosen?.(undefined)}>a transition</button>
+    </div>
   ),
 }));
 
+let arrivedWith: unknown;
 const Location: React.FC = () => {
-  const { pathname, search } = useLocation();
+  const { pathname, search, state } = useLocation();
+  arrivedWith = state;
   return <div data-testid="location">{pathname + search}</div>;
 };
 
@@ -33,6 +44,7 @@ function renderAt(url: string) {
         <MemoryRouter initialEntries={[url]}>
           <Routes>
             <Route path="/workflows" element={<Location />} />
+            <Route path="/instances" element={<Location />} />
             <Route path="/workflow/:entityName/:modelVersion/new" element={<WorkflowReadOnly />} />
             <Route path="/workflow/:entityName/:modelVersion/:workflowName" element={<WorkflowReadOnly />} />
           </Routes>
@@ -84,6 +96,7 @@ describe('WorkflowReadOnly: a workflow is shown, not edited', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     gw = makeGateway();
+    vi.mocked(countByState).mockReturnValue(new Promise(() => {}));
     vi.mocked(getWorkflowGateway).mockReturnValue(gw as unknown as ReturnType<typeof getWorkflowGateway>);
   });
   // jsdom has neither, so they are put in for a test and taken out again after it.
@@ -96,9 +109,45 @@ describe('WorkflowReadOnly: a workflow is shown, not edited', () => {
 
   it('shows the graph of the workflow it opens', async () => {
     renderAt('/workflow/Orders/1/wf');
-    expect(await screen.findByTestId('graph')).toHaveTextContent('approve,expire');
+    expect(await screen.findByTestId('graph')).toHaveTextContent('done -open -');
     expect(gw.loadWorkflow).toHaveBeenCalledWith({ entityName: 'Orders', modelVersion: 1 }, 'wf');
     expect(screen.getByRole('heading', { name: 'wf' })).toBeInTheDocument();
+  });
+
+  it('shows how many entities are in each state, and leads to those of the chosen one', async () => {
+    vi.mocked(countByState).mockResolvedValue({ open: 640 });
+    renderAt('/workflow/Orders/1/wf');
+    expect(await screen.findByText(/all entities of Orders\.1 in each state, whichever workflow/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'open 640' }));
+    expect(countByState).toHaveBeenCalledWith({ entityName: 'Orders', modelVersion: 1 }, undefined);
+    expect(screen.getByRole('status')).toHaveTextContent('open 640 entities.');
+    await userEvent.click(screen.getByRole('link', { name: 'Show the entities in open' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/instances?entityName=Orders&modelVersion=1');
+    expect(readFindRequest(arrivedWith)?.conditions).toEqual([
+      { text: 'state = open', condition: { type: 'lifecycle', field: 'state', operatorType: 'EQUALS', value: 'open' } },
+    ]);
+  });
+
+  it('offers no entities of a state that has none, nor after a transition is chosen', async () => {
+    vi.mocked(countByState).mockResolvedValue({ open: 1 });
+    renderAt('/workflow/Orders/1/wf');
+    await screen.findByRole('button', { name: 'open 1' });
+    await userEvent.click(screen.getByRole('button', { name: /^done/ }));
+    expect(screen.getByRole('status')).toHaveTextContent('done 0 entities.');
+    expect(screen.queryByRole('link', { name: /Show the entities/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'open 1' }));
+    expect(screen.getByRole('link', { name: 'Show the entities in open' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'a transition' }));
+    expect(screen.queryByRole('link', { name: /Show the entities/ })).toBeNull();
+  });
+
+  it('still shows the diagram when the entities cannot be counted, and tries again', async () => {
+    vi.mocked(countByState).mockRejectedValueOnce(new Error('down')).mockResolvedValue({ open: 2 });
+    renderAt('/workflow/Orders/1/wf');
+    expect(await screen.findByText(/could not be counted/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'open -' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'open 2' })).toBeInTheDocument();
   });
 
   it('shows the JSON as cyoda-go exported it, with the attachEntity false it leaves out written out', async () => {

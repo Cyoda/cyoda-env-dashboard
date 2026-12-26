@@ -14,11 +14,11 @@ The routes are in `apps/saas-app/src/routes/index.tsx`; the menu is in
 | --- | --- | --- |
 | `/login` | `apps/saas-app/src/pages/Login.tsx` | One button that starts the sign-in at the environment's provider, and the reason when a sign-in was refused |
 | `/workflows` | `Workflows` | A model's workflows, with import, activate, deactivate, copy and rename, each checked first ([workflows.md](./workflows.md)) |
-| `/workflow/:entityName/:modelVersion/:workflowName` | `WorkflowReadOnly` | One workflow, read-only, as a graph or as JSON, with Export |
+| `/workflow/:entityName/:modelVersion/:workflowName` | `WorkflowReadOnly` | One workflow, read-only, as a diagram or as JSON, with Export. The diagram is the Cyoda workflow editor with the workflow locked: states can be moved and laid out again, and the browser keeps their places. Each state shows how many entities of the model are in it, whichever workflow they are in; a chosen state leads to its entities in Instances |
 | `/workflow/:entityName/:modelVersion/new` | `WorkflowReadOnly` | The address of the former new-workflow page: shows a workflow named `new` if the model has one, and otherwise leads to the model's list of workflows |
 | `/instances` | `Instances` | The entities of a model; search by id, and searches by condition: typed in Advanced, or sent from the entity viewer's search tray. A search by condition runs in the background and shows its time; its conditions are chips that can be removed, its searched fields are columns, and its result comes page by page with no limit on the matches. Leaving the page cancels it; an expired result says so and can be run again. Conditions stay in the browser tab, never in the address. A click on a row opens its entity; the id is a link. The columns sort as cyoda-go sorts: Entity Id, State, Created, Updated and searched fields outside a list; the plain list, sorted, is a search of every entity. Created and Updated are in the browser's time zone, with UTC in the tooltip |
 | `/instances/:instanceId` | `EntityPage` | One entity, the entity viewer ([design](./superpowers/specs/2026-12-16-entity-viewer-design.md)). The id names the entity and the entity names its model, so the address carries no model; other parameters of an older address are left alone. The data as a tree with the model's types, or as JSON; search, copy, unset fields, the timeline of the versions, earlier versions, the past values of a field, Compare, and the workflow events of a version. Ticked values become conditions in a search tray at the bottom, which counts the matching entities and shows them in Instances. Its data can be edited in the tree or as JSON and saved after a review, which says whether the data fits the model; its manual transitions can be fired. A deleted entity opens at its last version |
-| `/instances/:instanceId/workflow` | `WorkflowPage` | The workflow of one entity as a graph, with its present state |
+| `/instances/:instanceId/workflow` | `WorkflowPage` | The workflow of one entity as a diagram, with its present state marked |
 | anything else | | Redirects to `/workflows` |
 
 The menu has Workflow, Instances, Logout, the version of the app and the
@@ -37,7 +37,7 @@ call on to cyoda-go only if it is on its allow-list,
 | `GET /model/export/SIMPLE_VIEW/{name}/{version}` | The types and unique keys of a model, for the entity viewer; only this format |
 | `POST /model/validate/{name}/{version}` | Whether edited data fits the model, before it is saved; it changes nothing |
 | `POST /model/{name}/{version}/workflow/import` | Every workflow action |
-| `POST /entity/stats/{name}/{version}/query` | The check before a workflow action, and the number of matching entities in the entity viewer's search tray |
+| `POST /entity/stats/{name}/{version}/query` | The check before a workflow action, the number of entities in each state of a workflow's diagram, and the number of matching entities in the entity viewer's search tray |
 | `GET /entity/{name}/{version}` | The list of entities |
 | `POST /search/direct/{name}/{version}` | The search by id |
 | `POST /search/async/{name}/{version}` | Starting a search by condition in the background, in Instances, sorted with `?sort=` |
