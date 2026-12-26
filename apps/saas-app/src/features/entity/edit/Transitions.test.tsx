@@ -37,7 +37,7 @@ const WORKFLOWS: WorkflowDoc[] = [
         { name: 'Odd', next: 'A', manual: true },
       ],
     },
-    IN_TRANSIT: { transitions: [{ name: 'Arrive', next: 'ARRIVED', manual: true }, { name: 'Cancel', next: 'CANCELLED', manual: true }] },
+    IN_TRANSIT: { transitions: [{ name: 'Arrive', next: 'ARRIVED', manual: true }, { name: 'Cancel', next: 'CANCELLED', manual: true }, { name: 'Lose', next: 'LOST', manual: false }] },
   }),
   flow('wf2', { BOOKED: { transitions: [{ name: 'Odd', next: 'B', manual: true }] } }),
 ];
@@ -120,9 +120,21 @@ describe('Transitions', () => {
     for (const item of within(menu).getAllByRole('menuitem')) expect(item.textContent).not.toMatch(/ to /);
   });
 
+  it('says that automated transitions may follow, when the target state has one', async () => {
+    const { dialog } = await ask('Depart');
+    expect(dialog).toHaveTextContent(
+      'Depart leads from BOOKED to IN_TRANSIT. Automated transitions may then take the entity further. The data stays as it is, unless the workflow changes it.',
+    );
+  });
+
+  it('names no state when the target is not known', async () => {
+    const { dialog } = await ask('Odd');
+    expect(dialog).toHaveTextContent('The workflow decides the next state. The data stays as it is, unless the workflow changes it.');
+  });
+
   it('asks first, naming both states; Keep sends nothing', async () => {
     const { user, dialog } = await ask('Cancel');
-    expect(dialog).toHaveTextContent('The state goes from BOOKED to CANCELLED. The data stays as it is, unless the workflow changes it.');
+    expect(dialog).toHaveTextContent('Cancel leads from BOOKED to CANCELLED. The data stays as it is, unless the workflow changes it.');
     expect(fire(dialog, 'Cancel')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Keep as BOOKED' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -211,7 +223,7 @@ describe('Transitions', () => {
       gateway.load.mockResolvedValue({ data: theirs, meta: { transactionId: 'tx-9', state: 'IN_TRANSIT' } });
       gateway.loadTransitionNames.mockResolvedValue(['Arrive', 'Cancel']);
       await user.click(within(dialog).getByRole('button', { name: 'Review against version 9' }));
-      await waitFor(() => expect(dialog).toHaveTextContent('The state goes from IN_TRANSIT to CANCELLED.'));
+      await waitFor(() => expect(dialog).toHaveTextContent('Cancel leads from IN_TRANSIT to CANCELLED.'));
       expect(within(dialog).getByRole('button', { name: 'Keep as IN_TRANSIT' })).toBeInTheDocument();
       gateway.save.mockResolvedValue({ transactionId: 'tx-10' });
       await user.click(fire(dialog, 'Cancel'));

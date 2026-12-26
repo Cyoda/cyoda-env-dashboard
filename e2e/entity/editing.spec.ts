@@ -235,7 +235,7 @@ test('with two workflows that share a transition name, offers those of the workf
   await page.getByRole('button', { name: 'Transitions' }).click();
   await page.getByRole('menuitem', { name: 'hold', exact: true }).click();
   const hold = page.getByRole('dialog', { name: 'Fire hold?' });
-  await expect(hold).toContainText('The state goes from open to held.');
+  await expect(hold).toContainText('hold leads from open to held.');
   await hold.getByRole('button', { name: 'Fire hold' }).click();
   await expect(hold).toBeHidden();
   await expect(page.locator('.entity-page__header')).toContainText('held');

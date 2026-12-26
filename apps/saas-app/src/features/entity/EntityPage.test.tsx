@@ -2206,7 +2206,7 @@ describe('EntityPage workflow', () => {
     await user.click(transitions());
     await user.click(await screen.findByRole('menuitem', { name: 'Cancel' }));
     const dialog = await screen.findByRole('dialog', { name: 'Fire Cancel?' });
-    expect(dialog).toHaveTextContent('The state goes from SENT to CANCELLED.');
+    expect(dialog).toHaveTextContent('Cancel leads from SENT to CANCELLED.');
     gateway.loadChanges.mockResolvedValue([change('c', 'UPDATE', T3), change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
     gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
       if (o?.transactionId === 'a') return envelope('a', OLDER, 'NEW');

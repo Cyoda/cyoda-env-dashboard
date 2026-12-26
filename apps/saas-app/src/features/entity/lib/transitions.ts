@@ -7,6 +7,14 @@ export interface Offer {
   to?: string;
 }
 
+/** The transitions that leave a state on their own or by name, in each active workflow: not disabled, not scheduled. */
+function leaving(state: string, workflows: WorkflowDoc[]): TransitionDefinition[] {
+  return workflows
+    .filter((w) => w.active !== false)
+    .flatMap(({ states = {} }) => (hasOwn(states, state) ? (states[state].transitions ?? []) : []))
+    .filter((t) => t.disabled !== true && t.schedule === undefined);
+}
+
 /**
  * The transitions to offer, from the names cyoda-go gives for the entity
  * (`GET /entity/{id}/transitions`) and the model's workflows. cyoda-go picks
@@ -17,20 +25,16 @@ export interface Offer {
  * scheduled transition is not one a save can name, so it does not count.
  */
 export function offersOf(names: string[], state: string, workflows: WorkflowDoc[]): Offer[] {
-  const active = workflows.filter((w) => w.active !== false);
+  const here = leaving(state, workflows);
   const offers: Offer[] = [];
   for (const name of names) {
-    const found: TransitionDefinition[] = [];
-    for (const workflow of active) {
-      const states = workflow.states ?? {};
-      const transitions = hasOwn(states, state) ? (states[state].transitions ?? []) : [];
-      for (const t of transitions) {
-        if (t.name === name && t.disabled !== true && t.schedule === undefined) found.push(t);
-      }
-    }
+    const found = here.filter((t) => t.name === name);
     if (found.length > 0 && found.every((t) => t.manual === false)) continue;
     const targets = new Set(found.map((t) => t.next));
     offers.push(targets.size === 1 ? { name, to: found[0].next } : { name });
   }
   return offers;
 }
+
+/** Whether an automated transition may take the entity out of this state at once, in any active workflow. */
+export const goesOn = (state: string, workflows: WorkflowDoc[]): boolean => leaving(state, workflows).some((t) => !t.manual);

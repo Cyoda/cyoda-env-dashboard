@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button, Dropdown, Modal, type MenuProps } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ModelRef, WorkflowDoc } from '../../../api/workflows/workflowDocTypes';
-import { offersOf } from '../lib/transitions';
+import { goesOn, offersOf } from '../lib/transitions';
 import { OffButton } from '../OffButton';
 import { transitionNamesQuery, workflowsQuery } from '../useEntity';
 import { OutcomeView } from './OutcomeView';
@@ -138,7 +138,8 @@ function Question({ entityId, modelRef, name, loaded, workflows, onClose, onFire
     >
       <div className="entity-review">
         <p>
-          {to !== undefined && state ? `The state goes from ${state} to ${to}.` : 'The workflow decides the next state.'} The data
+          {to !== undefined && state ? `${name} leads from ${state} to ${to}.` : 'The workflow decides the next state.'}
+          {to !== undefined && goesOn(to, workflows ?? []) && ' Automated transitions may then take the entity further.'} The data
           stays as it is, unless the workflow changes it.
         </p>
         <OutcomeView

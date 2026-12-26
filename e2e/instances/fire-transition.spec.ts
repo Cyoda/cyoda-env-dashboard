@@ -8,7 +8,7 @@ test('fires a manual transition after a question that names both states', async 
   await page.getByRole('button', { name: 'Transitions' }).click();
   await page.getByRole('menuitem', { name: 'Ship', exact: true }).click();
   const ask = page.getByRole('dialog', { name: 'Fire Ship?' });
-  await expect(ask).toContainText('The state goes from Open to Shipped.');
+  await expect(ask).toContainText('Ship leads from Open to Shipped.');
   await ask.getByRole('button', { name: 'Fire Ship' }).click();
   await expect(ask).toBeHidden();
 
