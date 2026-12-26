@@ -30,6 +30,8 @@ describe('stepText', () => {
     [ev('SCHEDULED_TRANSITION_ARM', { transition: 'later', scheduledTime: 1798324896540 }), 'later scheduled', 'For time(1798324896540)'],
     [ev('SCHEDULED_TRANSITION_ARM', { transition: 'later', scheduledTime: new ExactNumber('1.0') }), 'later scheduled', 'For time(1)'],
     [ev('SCHEDULED_TRANSITION_ARM', { transition: 'later', scheduledTime: 'soon' }), 'later scheduled', undefined],
+    // Beyond what a Date can hold.
+    [ev('SCHEDULED_TRANSITION_ARM', { transition: 'later', scheduledTime: 9e15 }), 'later scheduled', undefined],
     [ev('SCHEDULED_TRANSITION_ARM', { transition: 'later' }), 'later scheduled', undefined],
     [ev('SCHEDULED_TRANSITION_FIRE', { transition: 'later', sourceState: 'A' }), 'later fired by its schedule', 'From A'],
     [ev('SCHEDULED_TRANSITION_EXPIRE', { transition: 'later' }, { details: 'too late' }), 'later expired', 'too late'],

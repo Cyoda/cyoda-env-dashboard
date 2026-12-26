@@ -10,6 +10,8 @@ export interface StepText {
   why?: string;
 }
 
+/** The latest time a Date can hold. */
+const MAX_TIME = 8.64e15;
 const CHANGED = 'The entity had changed since it was read.';
 
 /** Text that says something. */
@@ -64,7 +66,7 @@ function wordsOf(event: AuditEvent, time: (ms: number) => string): StepText | un
     case 'SCHEDULED_TRANSITION_ARM': {
       // May be an ExactNumber.
       const at = data.scheduledTime === undefined || data.scheduledTime === null ? NaN : Number(String(data.scheduledTime));
-      return about('scheduled', Number.isFinite(at) ? `For ${time(at)}` : undefined);
+      return about('scheduled', Math.abs(at) <= MAX_TIME ? `For ${time(at)}` : undefined);
     }
     case 'SCHEDULED_TRANSITION_FIRE': {
       const from = filled(data.sourceState);

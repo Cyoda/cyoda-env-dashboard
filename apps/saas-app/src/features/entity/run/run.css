@@ -1,0 +1,180 @@
+/* The Workflow view of an entity. Colours come from the antd theme through the variables EntityPage sets. */
+
+.entity-audit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  border: 1px solid var(--entity-page-line);
+  border-radius: var(--entity-page-radius);
+  font-size: 13px;
+}
+
+.entity-audit h2,
+.entity-audit h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.entity-audit h2 {
+  font-size: 16px;
+}
+
+.entity-audit__bar,
+.entity-audit__heading,
+.entity-audit__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.entity-audit__severity {
+  min-width: 128px;
+}
+
+/* The steps scroll, between the bar and the sentence at the bottom. */
+.entity-audit__list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+  min-height: 0;
+  /* Room for the focus outline. */
+  margin: 0 -4px;
+  padding: 4px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.entity-audit__list > .ant-btn {
+  align-self: flex-start;
+}
+
+.entity-audit__heading,
+.entity-audit__sub,
+.entity-audit__why,
+.entity-audit__note,
+.entity-audit__foot {
+  color: var(--entity-page-sub);
+}
+
+.entity-audit__heading h3 {
+  color: var(--entity-page-text);
+}
+
+.entity-audit__version.ant-btn {
+  height: auto;
+  padding: 0;
+  font-weight: 600;
+}
+
+.entity-audit__transaction {
+  display: inline-flex;
+  align-items: center;
+}
+
+.entity-audit__note,
+.entity-audit__foot {
+  margin: 0;
+}
+
+.entity-audit__run .entity-audit__note {
+  margin-top: 4px;
+}
+
+.entity-audit__steps {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A line through the dots: a ring for a step, filled for a transition that was made. */
+.entity-audit__step {
+  position: relative;
+  padding-left: 20px;
+}
+
+.entity-audit__step::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  border-left: 1px solid var(--entity-page-line);
+  content: '';
+}
+
+.entity-audit__step::after {
+  position: absolute;
+  top: 9px;
+  left: 1px;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--entity-page-edge);
+  border-radius: 50%;
+  background: var(--entity-page-bg);
+  content: '';
+}
+
+.entity-audit__step--made::after {
+  border-color: var(--entity-page-accent);
+  background: var(--entity-page-accent);
+}
+
+.entity-audit__toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--entity-page-radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.entity-audit__toggle:hover,
+.entity-audit__toggle[aria-expanded='true'] {
+  background: var(--entity-page-hover);
+}
+
+.entity-audit__toggle:focus-visible,
+.entity-audit h2:focus-visible,
+.entity-audit h3:focus-visible {
+  outline: 2px solid var(--entity-page-accent);
+  outline-offset: 1px;
+}
+
+.entity-audit__step--made .entity-audit__what {
+  font-weight: 600;
+}
+
+.entity-audit__why {
+  flex-basis: 100%;
+}
+
+.entity-audit__details {
+  padding: 4px 6px 8px;
+}
+
+.entity-audit__data {
+  margin: 6px 0 0;
+  padding: 8px;
+  border: 1px solid var(--entity-page-line);
+  border-radius: var(--entity-page-radius);
+  font-family: var(--entity-page-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
