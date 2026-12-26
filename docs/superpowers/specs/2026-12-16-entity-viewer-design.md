@@ -57,11 +57,14 @@ All **[Paul]**:
 
 - The viewer takes over `/instances/:instanceId`, with the present query parameters. The tabs Details,
   Audit and Data Lineage go away. **[call]**
-- **Workflow** becomes a button at the top, leading to what the Workflow tab shows today. **[call]**
+- **Workflow** becomes a button at the top, leading to what the Workflow tab shows today. **[call]** Replaced on
+  2026-12-26 by the switch Data / Workflow on the page itself: see section 11 of the
+  [model-first design](./2026-12-26-model-first-design.md#11-the-workflow-view).
 - What the Audit tab offered stays: versions and who made them are the timeline; the state machine audit
   opens from **Workflow events** next to the shown version, in the present dialog, with a switch from this
   version to the whole entity. cyoda-go discards the events of most failed attempts, so the dialog must not
-  promise a list of failures. **[call]**
+  promise a list of failures. **[call]** Replaced on 2026-12-26: the audit is in the Workflow view, next to the
+  diagram, and the dialog is gone.
 - **Compare** replaces the side-by-side editor of Data Lineage. **[call]**
 - The code goes to its own folder under `apps/saas-app/src/features/`. Features do not import each other;
   what Instances and the viewer share moves to `api/` or `components/`.
@@ -71,7 +74,7 @@ All **[Paul]**:
 From top to bottom: header, notice (only when needed), timeline, then the main area with the data on the
 left and the side panel on the right, and at the bottom the search tray once a field is ticked.
 
-**Header.** Model and version, entity id with copy, the state of the shown version. On the right Workflow,
+**Header.** Model and version, entity id with copy, the state of the shown version. On the right
 Transitions, Edit. While editing: Cancel and Review changes.
 
 **Notice.** On an earlier version: which one, and a way back to the latest. On a deleted entity: that it was
@@ -121,6 +124,9 @@ and so are matches outside a part that is open alone. Search opens what it needs
 all" afterwards wins.
 
 ### 6.5 Timeline
+
+Its button **Workflow events** was replaced on 2026-12-26 by the audit in the Workflow view, which follows the version
+chosen here: see section 11 of the [model-first design](./2026-12-26-model-first-design.md#11-the-workflow-view).
 
 - One entry per version: number, transition, state, time and person, and its transaction. A deletion is a
   last entry that cannot be opened. It has no transaction.
