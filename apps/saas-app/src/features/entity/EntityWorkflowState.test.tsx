@@ -11,7 +11,7 @@ import { allowRouterRequests } from '../../components/__tests__/dataRouter';
 import { Unstyled } from '../../components/__tests__/unstyled';
 import { fakeLayout } from './tree/testLayout';
 
-vi.mock('../graph/GraphicalStateMachine', () => ({ GraphicalStateMachine: () => <div data-testid="graph-stub" /> }));
+vi.mock('../graph/WorkflowDiagram', () => ({ default: () => <div data-testid="graph-stub" /> }));
 const gateway = { load: vi.fn(), loadChanges: vi.fn(), loadAuditEvents: vi.fn(), save: vi.fn(), loadTransitionNames: vi.fn() };
 vi.mock('../../api/instances', () => ({ getInstancesGateway: () => gateway }));
 vi.mock('../../api/models', () => ({

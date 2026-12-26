@@ -25,7 +25,8 @@ test('open a workflow from the list: its graph, and its JSON as cyoda-go exporte
   await page.getByRole('row', { name: /^orders / }).getByRole('button', { name: 'Open' }).click();
   await expect(page).toHaveURL(`/workflow/${model.entityName}/${model.modelVersion}/orders`);
   await expect(page.getByRole('heading', { name: 'orders' })).toBeVisible();
-  await expect(page.locator('.map-container canvas').first()).toBeVisible();
+  await expect(page.getByTestId('rf-state-open')).toBeVisible();
+  await expect(page.getByTestId('rf-state-done')).toBeVisible();
 
   await page.getByText('JSON', { exact: true }).click();
   expect(compact((await page.getByTestId('workflow-json').textContent())!)).toBe(asShown(stored));

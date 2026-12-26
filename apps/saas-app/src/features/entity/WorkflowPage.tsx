@@ -1,15 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React from 'react';
 import { Button, Space, Tag, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import { keptEntryState } from './lib/entryState';
-import { GraphicalStateMachine } from '../graph/GraphicalStateMachine';
-import { getWorkflowGateway, type ModelRef } from '../../api/workflows';
-import type { WorkflowDoc } from '../../api/workflows/workflowDocTypes';
+import { WorkflowDiagram } from '../graph/LazyWorkflowDiagram';
+import { getWorkflowGateway } from '../../api/workflows';
 import { queryKeys } from '../../api/queries';
-import { workflowDocToGraphShape } from '../graph/workflowDocToGraphShape';
-import { loadPositions, savePositions } from '../graph/positionsStorage';
-import type { PositionsMap } from '../graph/types';
 import { workflowOf } from './lib/versions';
 import { useEntity } from './useEntity';
 import { useResolvedWorkflowName } from './useResolvedWorkflowName';
@@ -27,28 +23,8 @@ export interface WorkflowPageProps {
   entityId: string;
 }
 
-function Graph({ modelRef, name, doc, state }: { modelRef: ModelRef; name: string; doc: WorkflowDoc; state: string }) {
-  const shape = useMemo(() => workflowDocToGraphShape(doc), [doc]);
-  const [positions, setPositions] = useState<PositionsMap | null>(() => loadPositions(modelRef, name));
-  return (
-    <GraphicalStateMachine
-      workflowId={`${modelRef.entityName}/${modelRef.modelVersion}/${name}`}
-      transitions={shape.transitions}
-      processes={shape.processes}
-      criteria={shape.criteria}
-      positionsMap={positions}
-      onUpdatePositionsMap={(next) => {
-        setPositions(next);
-        savePositions(modelRef, name, next);
-      }}
-      currentState={state}
-      minHeight="500px"
-    />
-  );
-}
-
 /**
- * The workflow of an entity as a graph, with its present state. The workflow
+ * The workflow of an entity as a diagram, with its present state marked. The workflow
  * is the one its events name, else one of its own model. The transitions are
  * fired from the viewer, not here.
  */
@@ -133,7 +109,7 @@ export function WorkflowPage({ entityId }: WorkflowPageProps) {
           ) : (
             <Text type="secondary">{GUESSED}</Text>
           ))}
-        <Graph key={`${ref.entityName}/${ref.modelVersion}/${name}`} modelRef={ref} name={name} doc={doc.data} state={state} />
+        <WorkflowDiagram modelRef={ref} doc={doc.data} currentState={state} />
       </>
     );
   }

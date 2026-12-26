@@ -26,7 +26,7 @@ test('Workflow leads to the graph of the entity\'s workflow, and back', async ({
   await page.getByRole('link', { name: 'Workflow', exact: true }).click();
   await expect(page).toHaveURL(`/instances/${order.id}/workflow`);
   await expect(page.getByRole('heading', { name: 'Workflow demo-order' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Reset positions' })).toBeVisible();
+  await expect(page.locator('[data-testid^="rf-state-"][aria-label*="The entity is in this state now"]')).toHaveCount(1);
   await page.getByRole('link', { name: 'Back to the entity' }).click();
   await expect(page).toHaveURL(`/instances/${order.id}`);
 });

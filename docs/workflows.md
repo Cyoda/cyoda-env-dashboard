@@ -23,7 +23,7 @@ inactive, and initial state.
 
 | Action | What it does |
 | --- | --- |
-| Open | Shows the workflow read-only, as a graph or as JSON, with an Export button that saves the JSON as a file |
+| Open | Shows the workflow read-only, as a diagram or as JSON, with an Export button that saves the JSON as a file |
 | Import workflow | Imports a workflow file into the chosen model. A workflow of the same name is replaced in its place; a new name is added at the end |
 | Activate, Deactivate | Switches one workflow on or off, in its place |
 | Duplicate | Copies a workflow under a new name. The copy is stored inactive, at the end of the list |
