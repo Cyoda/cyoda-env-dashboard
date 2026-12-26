@@ -314,6 +314,8 @@ promised to be the order they were recorded in**. In every run looked at, it was
   transactions.
 - "All versions" uses the events the page has loaded for the timeline, at most 10,000. If there are more, it says that
   older events are not shown.
+- When the entity's older events are not loaded, or none are, a version may belong to a run that nothing shows it belongs to
+  (11.3). "This version" then says "This version may be part of a longer run, whose other events are not loaded."
 - No events: "cyoda-go has no events for this version." The diagram still shows the state.
 - The events cannot be loaded: a message with Try again in the audit; the diagram works on its own, and the other
   way round.

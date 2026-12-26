@@ -26,6 +26,8 @@ export interface AuditPanelProps {
   runs: Run[];
   /** For this version: the runs without a version that followed it. */
   later: Run[];
+  /** For this version: its run may have more versions and events, which are not loaded. */
+  partial?: boolean;
   /** The step that is open. */
   chosen?: StepRef;
   onChoose(step: StepRef | undefined): void;
@@ -97,35 +99,43 @@ function Step({ event, open, runTime, onToggle, onCopy }: StepProps) {
  * and asks; which steps there are and which one is open is the caller's.
  */
 export function AuditPanel(props: AuditPanelProps) {
-  const { scope, severity, runs, later, chosen, onChoose, onOpenVersion, onCopy, loading, failed, cut } = props;
+  const { scope, severity, runs, later, partial, chosen, onChoose, onOpenVersion, onCopy, loading, failed, cut } = props;
   const titleId = useId();
   const all = scope === 'all';
 
-  // How many of the newest runs are drawn. One that has the open step, or is to get the focus, is always among them.
-  const [count, setCount] = useState(RUNS);
+  // Which runs are drawn, from `first` to before `last`; the newest ones unless said. One that has the open step, or
+  // is to get the focus, is always among them.
+  const [span, setSpan] = useState<{ first: number; last: number }>();
   const headings = useRef(new Map<string, HTMLHeadingElement>());
   const [focusOn, setFocusOn] = useState<string>();
-  const start = useMemo(() => {
-    let first = Math.max(0, runs.length - count);
+  const { first, last } = useMemo(() => {
+    let now = span ?? { first: Math.max(0, runs.length - RUNS), last: Infinity };
     for (const id of [chosen?.transactionId, focusOn]) {
       const at = id === undefined ? -1 : runs.findIndex((run) => run.transactionId === id);
-      if (at >= 0) first = Math.min(first, at);
+      // To the newest means also those still to come.
+      if (at >= 0 && (at < now.first || at >= now.last)) now = { first: at, last: at + RUNS < runs.length ? at + RUNS : Infinity };
     }
-    return first;
-  }, [runs, count, chosen, focusOn]);
+    return now;
+  }, [runs, span, chosen, focusOn]);
   useEffect(() => {
     const heading = focusOn === undefined || !all ? undefined : headings.current.get(focusOn);
     if (!heading) return;
     heading.focus();
     // It stays drawn once the focus moves on.
-    setCount((now) => Math.max(now, runs.length - start));
+    setSpan({ first, last });
     setFocusOn(undefined);
-  }, [focusOn, all, runs, start]);
-  const older = Math.min(RUNS, start);
+  }, [focusOn, all, runs, first, last]);
+  const older = Math.min(RUNS, first);
+  const newer = Math.max(0, Math.min(RUNS, runs.length - last));
+  // The last time, the button goes: the focus goes to the first of what it showed.
   const showOlder = () => {
-    setCount(runs.length - start + RUNS);
-    // The last time, the button goes: the focus goes to the first of what it showed.
-    if (start <= RUNS) setFocusOn(runs[0].transactionId);
+    setSpan({ first: first - older, last });
+    if (first === older) setFocusOn(runs[0].transactionId);
+  };
+  const showNewer = () => {
+    const done = last + newer >= runs.length;
+    setSpan({ first, last: done ? Infinity : last + newer });
+    if (done) setFocusOn(runs[last].transactionId);
   };
 
   const versionsKnown = runs.some((run) => run.versions.length > 0);
@@ -160,10 +170,11 @@ export function AuditPanel(props: AuditPanelProps) {
     const [version] = versions;
     return version.kind === 'deleted' ? `Version ${version.number}, deleted` : versionLink(version, `Version ${version.number}`);
   };
+  /** Not a save and a deletion in the same transaction. */
+  const savedMore = (run: Run) => new Set(run.versions.map(transactionOf)).size > 1;
   /** The transactions of a run: of each version it saved, or its own. */
   const transactionsOf = (run: Run) => {
-    const several = run.versions.length > 1;
-    const made = several ? run.versions : [undefined];
+    const made = savedMore(run) ? run.versions : [undefined];
     return made.map((version) => ({
       id: (version && transactionOf(version)) ?? run.transactionId,
       copy: version ? `Copy transaction id of version ${version.number}` : 'Copy transaction id',
@@ -179,7 +190,7 @@ export function AuditPanel(props: AuditPanelProps) {
     const steps = run.steps.map((event, place) => ({ event, place })).filter(({ event }) => severity === 'ALL' || event.severity === severity);
     let none: string | undefined;
     if (run.steps.length === 0) {
-      none = all && cut && index < oldestLoaded ? 'The events of this version are not loaded.' : 'cyoda-go has no events for this version.';
+      if (!partial) none = all && cut && index < oldestLoaded ? 'The events of this version are not loaded.' : 'cyoda-go has no events for this version.';
     } else if (steps.length === 0) none = 'No events of this severity.';
     return (
       <section key={id === '' ? `run-${index}` : id} className="entity-audit__run">
@@ -212,11 +223,14 @@ export function AuditPanel(props: AuditPanelProps) {
               ),
           )}
         </div>
-        {run.versions.length > 1 && (
+        {savedMore(run) && (
           <p className="entity-audit__note">{`This run saved the entity more than once: versions ${listed(run.versions.map((v) => v.number))}.`}</p>
         )}
         {pathOf(run.steps).kind === 'uncertain' && (
           <p className="entity-audit__note">cyoda-go does not give the order of these steps for certain.</p>
+        )}
+        {partial && (
+          <p className="entity-audit__note">This version may be part of a longer run, whose other events are not loaded.</p>
         )}
         {none !== undefined && <p className="entity-audit__note">{none}</p>}
         {steps.length > 0 && (
@@ -260,7 +274,12 @@ export function AuditPanel(props: AuditPanelProps) {
             {`Show ${older} older`}
           </Button>
         )}
-        {(all ? runs.slice(start) : runs).map((run, i) => drawRun(run, all ? start + i : i))}
+        {(all ? runs.slice(first, last) : runs).map((run, i) => drawRun(run, all ? first + i : i))}
+        {all && newer > 0 && (
+          <Button size="small" onClick={showNewer}>
+            {`Show ${newer} newer`}
+          </Button>
+        )}
         {!all && laterEvents > 0 && (
           <Button
             size="small"
@@ -287,7 +306,10 @@ export function AuditPanel(props: AuditPanelProps) {
           size="small"
           aria-label="Events of"
           value={scope}
-          onChange={(value) => props.onScope(value as Scope)}
+          onChange={(value) => {
+            setSpan(undefined);
+            props.onScope(value as Scope);
+          }}
           options={[
             { label: 'This version', value: 'version' },
             { label: 'All versions', value: 'all' },

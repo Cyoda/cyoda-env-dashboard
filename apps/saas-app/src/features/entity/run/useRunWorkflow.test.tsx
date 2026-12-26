@@ -84,6 +84,19 @@ describe('useRunWorkflow', () => {
     await waitFor(() => expect(result.current).toEqual({ kind: 'ready', doc: doc('run') }));
   });
 
+  it('keeps the workflow it has when loading it again fails', async () => {
+    const result = start({ runEvents: loaded('run') });
+    await waitFor(() => expect(result.current).toMatchObject({ kind: 'ready' }));
+    gateway.loadWorkflow.mockRejectedValue(new Error('down'));
+    await act(async () => {
+      await client.refetchQueries();
+      // React Query tells its observers in a later task.
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(gateway.loadWorkflow).toHaveBeenCalledTimes(2);
+    expect(result.current).toEqual({ kind: 'ready', doc: doc('run') });
+  });
+
   it('says when the workflows of the model cannot be loaded, and asks again', async () => {
     gateway.listWorkflows.mockRejectedValueOnce(new Error('down'));
     const result = start({});

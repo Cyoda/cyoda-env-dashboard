@@ -23,7 +23,8 @@ function newerFirst(a: AuditEvent, b: AuditEvent): number {
  */
 export function useRunEvents(entityId: string, transactionIds: string[]): UseQueryResult<AuditEvent[]> {
   return useQuery({
-    queryKey: ['entity', entityId, 'events', ...transactionIds],
+    // Never the key of the whole entity's events, also without a transaction.
+    queryKey: ['entity', entityId, 'events', 'run', transactionIds],
     queryFn: async () => {
       const parts = await Promise.all(transactionIds.map((transactionId) => loadAudit(entityId, { transactionId })));
       // One transaction keeps cyoda-go's own order.

@@ -61,8 +61,8 @@ export function useRunWorkflow({ ref, refKnown, runEvents, events }: {
     return fallback.isError ? { kind: 'failed', what: 'workflows', retry: fallback.retry } : { kind: 'none' };
   }
   if (doc.error instanceof WorkflowNotFoundError) return { kind: 'gone', name };
-  if (doc.isError) return { kind: 'failed', what: 'workflow', name, retry: () => void doc.refetch() };
-  if (!doc.data) return { kind: 'loading' };
+  // One that is loaded stays, also when loading it again fails.
+  if (!doc.data) return doc.isError ? { kind: 'failed', what: 'workflow', name, retry: () => void doc.refetch() } : { kind: 'loading' };
   if (named !== undefined) return { kind: 'ready', doc: doc.data };
   return { kind: 'ready', doc: doc.data, notice: eventsFailed ? 'guessed without events' : 'guessed' };
 }

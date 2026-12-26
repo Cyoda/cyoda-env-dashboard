@@ -216,6 +216,48 @@ describe('WorkflowView', () => {
     expect(marked()).toEqual([]);
   });
 
+  describe('a version of a longer run, when the events that say so are not loaded', () => {
+    const PART = 'This version may be part of a longer run, whose other events are not loaded.';
+    const recorded = split.cases['nothing after, startNewTxOnDispatch false'] as unknown as { changes: EntityChange[]; events: AuditEvent[] };
+    const versions = buildVersions(recorded.changes, []);
+    const [first, second, third] = versions.map((v) => v.transactionId!);
+    beforeEach(() => {
+      gateway.loadAuditEvents.mockImplementation(async (_id: string, o: { transactionId: string }) => ({ items: recorded.events.filter((e) => e.transactionId === o.transactionId), hasNext: false }));
+    });
+
+    it.each([
+      ['cut', { events: query({ isSuccess: true, data: recorded.events.slice(0, 3) }), cut: true }],
+      ['failed', { events: query({ isError: true }) }],
+    ])('%s: says so, for each part of the run', async (_, given) => {
+      const { again } = show({ versions, ...given, shown: third, state: 'B' });
+      expect(await screen.findByText(PART)).toBeInTheDocument();
+      expect(screen.queryByText('cyoda-go has no events for this version.')).toBeNull();
+      again({ versions, ...given, shown: second, state: 'A' });
+      await step(/go: A → B/);
+      expect(screen.getByText(PART)).toBeInTheDocument();
+      // The filter hides its steps: both are said.
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Severity' }));
+      fireEvent.click(screen.getByTitle('ERROR'));
+      expect(screen.getByText('No events of this severity.')).toBeInTheDocument();
+      expect(screen.getByText(PART)).toBeInTheDocument();
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Severity' }));
+      fireEvent.click(screen.getAllByTitle('All severities').at(-1)!);
+      again({ versions, ...given, shown: first, state: 'A' });
+      await step(/Stopped in A/);
+      expect(screen.queryByText(PART)).toBeNull();
+    });
+  });
+
+  it('shows the events of a transaction that saved and deleted the entity once', async () => {
+    const versions: Version[] = [...VERSIONS, { number: 3, deletedIn: 'b', time: T(5), kind: 'deleted', transitions: [] }];
+    show({ versions });
+    expect(await screen.findAllByRole('button', { name: /ship: OPEN → SHIPPED/ })).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Versions 2 and 3' })).toBeInTheDocument();
+    expect(screen.queryByText(/saved the entity more than once/)).toBeNull();
+    expect(screen.queryByText(/does not give the order/)).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Copy transaction id/ })).toHaveLength(1);
+  });
+
   // The version may belong to a run whose events are in other transactions, which only the entity's events tell.
   it('does not say that a version has no events while those of the entity load', async () => {
     gateway.loadAuditEvents.mockResolvedValue({ items: [], hasNext: false });

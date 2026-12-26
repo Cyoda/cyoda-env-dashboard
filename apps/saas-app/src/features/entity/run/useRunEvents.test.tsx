@@ -37,6 +37,12 @@ describe('useRunEvents', () => {
     expect(gateway.loadAuditEvents).not.toHaveBeenCalled();
   });
 
+  it('does not take the events of the whole entity for those of a run without a transaction', () => {
+    client.setQueryData(['entity', 'e1', 'events'], { items: [event('1')], cut: false });
+    const { result } = renderHook(() => useRunEvents('e1', []), { wrapper });
+    expect(result.current.data).toBeUndefined();
+  });
+
   it('puts the events of a run in several transactions in the order of their times', async () => {
     const at = (eventId: string, utcTime: string) => ({ eventId, utcTime: `2026-12-26T23:10:${utcTime}Z` });
     const answers: Record<string, unknown[]> = {

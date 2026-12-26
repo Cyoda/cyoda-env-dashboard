@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { AuditEvent } from '../../../api/instances';
 import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
-import { laterRuns, pathOf, runsOf, stateAfter, transactionOf, type Run, type RunPath } from '../lib/audit';
+import { laterRuns, mayBePart, pathOf, runsOf, stateAfter, transactionOf, type Run, type RunPath } from '../lib/audit';
 import { dataOf, text, type Version } from '../lib/versions';
 import { AuditPanel, type Scope, type Severity, type StepRef } from './AuditPanel';
 import { RunDiagram } from './RunDiagram';
@@ -65,7 +65,7 @@ export function WorkflowView(props: WorkflowViewProps) {
   const runs = useMemo(() => runsOf(versions, events.data ?? []), [versions, events.data]);
   const known = shown === undefined ? undefined : runs.find((run) => run.versions.some((v) => v.transactionId === shown));
   const transaction = known?.transactionId ?? shown;
-  const parts = known ? known.versions.map(transactionOf) : [shown];
+  const parts = known ? [...new Set(known.versions.map(transactionOf))] : [shown];
   const runEvents = useRunEvents(entityId, parts.filter((id): id is string => id !== undefined));
   const run = useMemo(
     (): Run => ({ transactionId: transaction ?? '', steps: [...(runEvents.data ?? [])].reverse(), versions: known?.versions ?? [] }),
@@ -87,6 +87,8 @@ export function WorkflowView(props: WorkflowViewProps) {
   const path = useMemo(() => (all ? NO_PATH : pathOf(run.steps)), [all, run]);
   const named = useMemo(() => namesIn(run.steps), [run]);
 
+  const partial = (cut || (events.isError && events.data === undefined)) && mayBePart(runs, known, run.steps);
+
   const source = all ? events : runEvents;
   return (
     <div className="entity-run">
@@ -106,6 +108,7 @@ export function WorkflowView(props: WorkflowViewProps) {
         }}
         runs={drawn}
         later={later}
+        partial={!all && partial}
         chosen={chosen}
         onChoose={setChosen}
         onOpenVersion={props.onOpenVersion}

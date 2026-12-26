@@ -212,6 +212,17 @@ export function pathOf(steps: AuditEvent[]): RunPath {
   return states.length === 0 ? { kind: 'none' } : { kind: 'path', states };
 }
 
+/**
+ * Whether a run may have more versions than `run` has, when older events than those in `runs` are not loaded.
+ * `steps` are all events of the run's own transactions; `run` is undefined when the versions are not known.
+ */
+export function mayBePart(runs: Run[], run: Run | undefined, steps: AuditEvent[]): boolean {
+  // From the first start that is loaded, the runs are whole.
+  if (run && runs.slice(0, runs.indexOf(run)).some((r) => r.steps.some(starts))) return false;
+  if (steps.filter(commits).length > (run?.versions.length ?? 1) - 1) return true;
+  return !steps.some(starts) && (run === undefined || run.versions[0]?.kind === 'saved');
+}
+
 /** `2`, `2 and 4`, `2, 4 and 6` */
 export const listed = (numbers: number[]): string =>
   numbers.length < 2 ? numbers.join() : `${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}`;

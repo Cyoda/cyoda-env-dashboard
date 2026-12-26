@@ -214,6 +214,14 @@ describe('AuditPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: /later event/ }));
       rerender(<AuditPanel {...props({ scope: 'all', runs: [...runs.slice(0, 9), x, ...runs.slice(9)] })} />);
       expect(screen.getByRole('heading', { name: 'No new version' })).toHaveFocus();
+      // Not every run since then: the newer ones are offered.
+      expect(headings()).toHaveLength(50);
+      fireEvent.click(screen.getByRole('button', { name: 'Show 50 newer' }));
+      expect(headings()).toHaveLength(100);
+      fireEvent.click(screen.getByRole('button', { name: 'Show 12 newer' }));
+      expect(headings().at(-1)).toBe('Version 120');
+      expect(screen.queryByRole('button', { name: /newer/ })).toBeNull();
+      expect(screen.getByRole('heading', { name: 'Version 109' })).toHaveFocus();
     });
   });
 
