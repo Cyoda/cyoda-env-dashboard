@@ -270,20 +270,28 @@ records events under a transaction of its own, so there is no version for them. 
 - Events of a transaction whose version is a deletion belong to that version, not here.
 
 **One run, several versions.** A processor with the mode `COMMIT_BEFORE_DISPATCH` saves the entity in the middle of
-a run and finishes in another transaction. cyoda-go keeps the run's events under one transaction id, so
-a later version of the run has none of its own.
+a run and finishes in another transaction. Recorded on 2026-12-26 from cyoda-go 0.9.1 with a compute node, for five
+workflows, each with `startNewTxOnDispatch` false and true, which made no difference
+(`apps/saas-app/src/features/entity/lib/splitRun.fixture.json`):
 
-- A version without events takes the run of the nearest earlier version that has events, if that run has a
-  `STATE_PROCESS_RESULT` with this mode, or a `PAUSE_FOR_PROCESSING` naming a processor that has this mode in the
-  workflow. Otherwise it has no events, and says so.
-- Every version of the run shows the whole run, with the note "This run saved the entity more than once: versions 3 and
-  4." With "All versions" the run shows once, under a heading with all its versions.
+- Each such processor that succeeds adds one version. One that fails adds none.
+- The first transaction holds the start, the processor's result, the transition it belongs to, and the finish of the
+  whole run. A later transaction holds the transitions made after its processor, or no events at all. It never has a
+  start of its own.
+- `meta.state` of the first version is the state **before** the processor's transition, although its events already name
+  the last state of the run.
+
+An earlier text of this section, from `cyoda help`, had all events under one transaction id. So:
+
+- A version belongs to the run before it when that run has more successful results of this mode
+  (`STATE_PROCESS_RESULT`) than versions after its first, and the version's own events have neither a start nor a scheduled
+  firing. Otherwise it is a run of its own; without events, it says so. A `PAUSE_FOR_PROCESSING` without a result is a run
+  that has not gone on, so no version follows from it.
+- Every version of the run shows the whole run, the events of all its transactions by time, with the note "This run saved
+  the entity more than once: versions 3 and 4." With "All versions" the run shows once, under a heading with all its versions.
 - The path is the whole run's. The mark is each version's own state, so version 3 is marked where it was, even though the
   path goes on.
 - The timeline's labels stay as they are.
-
-This was read in `cyoda help`, not seen on a running cyoda-go, as it needs a compute node. The plan has to record
-one real example before building it. If the events are divided differently, this part follows what is recorded.
 
 ### 11.4 What the order can say
 
@@ -302,8 +310,8 @@ promised to be the order they were recorded in**. In every run looked at, it was
 ### 11.5 Loading, and what is missing
 
 - "This version" asks for that transaction's events (`eventType=StateMachine`, `transactionId`), page by page until there
-  are no more. A long history therefore cannot hide them. For a run that several versions share, it asks for the transaction
-  that has the events.
+  are no more. A long history therefore cannot hide them. For a run that several versions share, it asks for each of its
+  transactions.
 - "All versions" uses the events the page has loaded for the timeline, at most 10,000. If there are more, it says that
   older events are not shown.
 - No events: "cyoda-go has no events for this version." The diagram still shows the state.

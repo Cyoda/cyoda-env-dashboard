@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ExactNumber } from '../../../api/exactJson';
-import type { AuditEvent } from '../../../api/instances';
+import type { AuditEvent, EntityChange } from '../../../api/instances';
+import split from './splitRun.fixture.json';
 import { laterRuns, pathOf, runsOf, stateAfter, stepText } from './audit';
-import type { Version } from './versions';
+import { buildVersions, type Version } from './versions';
 
 const T = '2026-01-01T10:00:00.000000Z';
 const ev = (eventType: string | undefined, data: unknown, more: Partial<AuditEvent> = {}): AuditEvent => ({
@@ -139,5 +140,46 @@ describe('pathOf', () => {
     expect(pathOf([make('A', 'B'), make('C', 'D')])).toEqual({ kind: 'uncertain' });
     expect(pathOf([make('A', undefined)])).toEqual({ kind: 'uncertain' });
     expect(pathOf([make(undefined, 'B')])).toEqual({ kind: 'uncertain' });
+  });
+});
+
+describe('a run that saved the entity more than once, as recorded', () => {
+  const cases = split.cases as unknown as Record<string, { changes: EntityChange[]; events: AuditEvent[] }>;
+  const runsIn = (name: string) => runsOf(buildVersions(cases[name].changes, cases[name].events), cases[name].events);
+  const numbers = (runs: ReturnType<typeof runsOf>) => runs.map((r) => r.versions.map((v) => v.number));
+
+  describe.each(['false', 'true'])('startNewTxOnDispatch %s', (flag) => {
+    it.each([
+      ['nothing after', [[1], [2, 3], [4]], ['A', 'B']],
+      ['automated after', [[1], [2, 3], [4]], ['A', 'B', 'C']],
+      ['two transitions', [[1], [2, 3, 4], [5]], ['A', 'B', 'C', 'D']],
+      ['two processors', [[1], [2, 3, 4], [5]], ['A', 'B', 'C']],
+    ])('%s', (name, versions, states) => {
+      const runs = runsIn(`${name}, startNewTxOnDispatch ${flag}`);
+      expect(numbers(runs)).toEqual(versions);
+      expect(pathOf(runs[1].steps)).toEqual({ kind: 'path', states });
+      expect(runs[1].transactionId).toBe(runs[1].versions[0].transactionId);
+      const count = cases[`${name}, startNewTxOnDispatch ${flag}`].events.length;
+      expect(runs.reduce((sum, r) => sum + r.steps.length, 0)).toBe(count);
+    });
+    it('a processor that failed made no version', () => {
+      expect(numbers(runsIn(`fails, startNewTxOnDispatch ${flag}`))).toEqual([[1], [2], [3]]);
+    });
+  });
+
+  const result = (tx: string, executionMode: string, success = true) => ev('STATE_PROCESS_RESULT', { executionMode, processorName: 'p', success }, { transactionId: tx });
+  const three = [version(1, 'a', 1), version(2, 'b', 2), version(3, 'c', 3)];
+  it('leaves a version without events alone after a run without such a processor', () => {
+    expect(numbers(runsOf(three.slice(0, 2), [result('a', 'SYNC')]))).toEqual([[1], [2]]);
+  });
+  it('leaves it alone when another run is between', () => {
+    expect(numbers(runsOf(three, [ev('STATE_MACHINE_START', {}, { transactionId: 'b' }), result('a', 'COMMIT_BEFORE_DISPATCH')]))).toEqual([[1], [2], [3]]);
+    expect(numbers(runsOf(three, [ev('SCHEDULED_TRANSITION_FIRE', {}, { transactionId: 'b' }), result('a', 'COMMIT_BEFORE_DISPATCH')]))).toEqual([[1], [2], [3]]);
+  });
+  it('takes no more versions than the processors committed', () => {
+    expect(numbers(runsOf(three, [result('a', 'COMMIT_BEFORE_DISPATCH')]))).toEqual([[1, 2], [3]]);
+  });
+  it('takes no deletion', () => {
+    expect(numbers(runsOf([three[0], version(2, undefined, 2, { kind: 'deleted', deletedIn: 'd' })], [result('a', 'COMMIT_BEFORE_DISPATCH')]))).toEqual([[1], [2]]);
   });
 });

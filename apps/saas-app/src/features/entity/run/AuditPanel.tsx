@@ -1,10 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button, Segmented, Select, Tag, Typography } from 'antd';
 import { CopyOutlined } from '@ant-design/icons';
 import type { AuditEvent } from '../../../api/instances';
 import { secondText, utcText } from '../../../components/time';
-import { pathOf, stepText, type Run } from '../lib/audit';
+import { listed, pathOf, stepText, transactionOf, type Run } from '../lib/audit';
 import { formatJson, type Json } from '../lib/json';
+import type { Version } from '../lib/versions';
 import './run.css';
 
 export type Severity = AuditEvent['severity'];
@@ -131,18 +132,42 @@ export function AuditPanel(props: AuditPanelProps) {
   const oldestLoaded = runs.findIndex((run) => run.steps.length > 0);
   const laterEvents = later.reduce((sum, run) => sum + run.steps.length, 0);
 
-  const headingOf = (run: Run) => {
-    const version = run.versions[0];
-    if (!version) return versionsKnown ? 'No new version' : all ? 'Version not known' : 'This version';
-    if (version.kind === 'deleted') return `Version ${version.number}, deleted`;
-    const name = `Version ${version.number}`;
+  /** `text`, which leads to the version among all versions. */
+  const versionLink = (version: Version, text: string) => {
     const opens = version.transactionId;
-    if (!all || opens === undefined) return name;
+    if (!all || opens === undefined) return text;
     return (
-      <Button type="link" className="entity-audit__version" onClick={() => onOpenVersion(opens)}>
-        {name}
+      <Button type="link" className="entity-audit__version" aria-label={`Version ${version.number}`} onClick={() => onOpenVersion(opens)}>
+        {text}
       </Button>
     );
+  };
+  const headingOf = ({ versions }: Run) => {
+    if (versions.length === 0) return versionsKnown ? 'No new version' : all ? 'Version not known' : 'This version';
+    if (versions.length > 1) {
+      return (
+        <>
+          {'Versions '}
+          {versions.map((version, i) => (
+            <Fragment key={version.number}>
+              {i > 0 && (i === versions.length - 1 ? ' and ' : ', ')}
+              {versionLink(version, String(version.number))}
+            </Fragment>
+          ))}
+        </>
+      );
+    }
+    const [version] = versions;
+    return version.kind === 'deleted' ? `Version ${version.number}, deleted` : versionLink(version, `Version ${version.number}`);
+  };
+  /** The transactions of a run: of each version it saved, or its own. */
+  const transactionsOf = (run: Run) => {
+    const several = run.versions.length > 1;
+    const made = several ? run.versions : [undefined];
+    return made.map((version) => ({
+      id: (version && transactionOf(version)) ?? run.transactionId,
+      copy: version ? `Copy transaction id of version ${version.number}` : 'Copy transaction id',
+    }));
   };
 
   const drawRun = (run: Run, index: number) => {
@@ -170,20 +195,26 @@ export function AuditPanel(props: AuditPanelProps) {
           </h3>
           {time !== '' && <span title={utcText(time)}>{runTime}</span>}
           {person !== undefined && <span>{person}</span>}
-          {id !== '' && (
-            <span className="entity-audit__transaction">
-              <code title={id}>{id.slice(0, SHORT_ID)}</code>
-              <Button
-                type="text"
-                size="small"
-                icon={<CopyOutlined aria-hidden="true" />}
-                aria-label="Copy transaction id"
-                title="Copy transaction id"
-                onClick={() => onCopy(id)}
-              />
-            </span>
+          {transactionsOf(run).map(
+            (transaction) =>
+              transaction.id !== '' && (
+                <span key={transaction.id} className="entity-audit__transaction">
+                  <code title={transaction.id}>{transaction.id.slice(0, SHORT_ID)}</code>
+                  <Button
+                    type="text"
+                    size="small"
+                    icon={<CopyOutlined aria-hidden="true" />}
+                    aria-label={transaction.copy}
+                    title={transaction.copy}
+                    onClick={() => onCopy(transaction.id)}
+                  />
+                </span>
+              ),
           )}
         </div>
+        {run.versions.length > 1 && (
+          <p className="entity-audit__note">{`This run saved the entity more than once: versions ${listed(run.versions.map((v) => v.number))}.`}</p>
+        )}
         {pathOf(run.steps).kind === 'uncertain' && (
           <p className="entity-audit__note">cyoda-go does not give the order of these steps for certain.</p>
         )}

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { AuditEvent } from '../../../api/instances';
 import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
-import { laterRuns, pathOf, runsOf, stateAfter, type Run, type RunPath } from '../lib/audit';
+import { laterRuns, pathOf, runsOf, stateAfter, transactionOf, type Run, type RunPath } from '../lib/audit';
 import { dataOf, text, type Version } from '../lib/versions';
 import { AuditPanel, type Scope, type Severity, type StepRef } from './AuditPanel';
 import { RunDiagram } from './RunDiagram';
@@ -65,7 +65,8 @@ export function WorkflowView(props: WorkflowViewProps) {
   const runs = useMemo(() => runsOf(versions, events.data ?? []), [versions, events.data]);
   const known = shown === undefined ? undefined : runs.find((run) => run.versions.some((v) => v.transactionId === shown));
   const transaction = known?.transactionId ?? shown;
-  const runEvents = useRunEvents(entityId, transaction);
+  const parts = known ? known.versions.map(transactionOf) : [shown];
+  const runEvents = useRunEvents(entityId, parts.filter((id): id is string => id !== undefined));
   const run = useMemo(
     (): Run => ({ transactionId: transaction ?? '', steps: [...(runEvents.data ?? [])].reverse(), versions: known?.versions ?? [] }),
     [transaction, runEvents.data, known],
@@ -77,7 +78,8 @@ export function WorkflowView(props: WorkflowViewProps) {
   const drawn = useMemo(() => (all ? runs : [run]), [all, runs, run]);
   const step = chosen && drawn.find((r) => r.transactionId === chosen.transactionId)?.steps[chosen.index];
   const chosenState = step && stateAfter(step);
-  const versionState = state ?? known?.versions.find((v) => v.transactionId === shown)?.state;
+  // The events say where a run ended: where the version was, only when it is the only one.
+  const versionState = state ?? (known?.versions.length === 1 ? known.versions[0].state : undefined);
   const mark = useMemo((): Mark | undefined => {
     if (chosenState !== undefined) return { state: chosenState, why: 'step' };
     return versionState === undefined ? undefined : { state: versionState, why: deleted ? 'deleted' : 'version' };
@@ -108,7 +110,7 @@ export function WorkflowView(props: WorkflowViewProps) {
         onChoose={setChosen}
         onOpenVersion={props.onOpenVersion}
         onCopy={props.onCopy}
-        loading={waiting(source)}
+        loading={waiting(source) || (run.steps.length === 0 && waiting(events))}
         failed={source.isError && source.data === undefined}
         onRetry={() => void source.refetch()}
         cut={cut}

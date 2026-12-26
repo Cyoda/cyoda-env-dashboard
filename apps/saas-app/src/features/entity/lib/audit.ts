@@ -97,7 +97,7 @@ export function stateAfter(event: AuditEvent): string | undefined {
 }
 
 export interface Run {
-  /** The transaction whose events these are; empty for a version that names none. */
+  /** The transaction it started in; empty for a version that names none. Its later versions have their own. */
   transactionId: string;
   /** Oldest first: cyoda-go's order, reversed. Empty when it has none. */
   steps: AuditEvent[];
@@ -111,20 +111,49 @@ const whenOf = (time: string | undefined): number => {
   return Number.isNaN(ms) ? Infinity : ms;
 };
 
+/** The transaction of a version, or of the deletion. */
+export const transactionOf = (version: Version): string | undefined => version.transactionId ?? version.deletedIn;
+
+/** A processor that saves the entity before it is called: when it succeeds, the run goes on in another transaction. */
+const commits = (event: AuditEvent): boolean =>
+  event.eventType === 'STATE_PROCESS_RESULT' && dataOf(event).executionMode === 'COMMIT_BEFORE_DISPATCH' && dataOf(event).success === true;
+const starts = (event: AuditEvent): boolean =>
+  event.eventType === 'STATE_MACHINE_START' || event.eventType === 'SCHEDULED_TRANSITION_FIRE';
+
 /**
  * The runs of the state machine, oldest first. `events` come newest first, as useEntity has them. The versions
  * keep their own order; events that made no version go to their place by time, after a version of the same time.
+ *
+ * A run whose processors saved the entity on the way has several versions, one more for each such processor that
+ * succeeded. The later ones hold the transitions made after it, or no events; none has a start of its own, and
+ * the finish is with the first. Recorded from cyoda-go 0.9.1: splitRun.fixture.json.
  */
 export function runsOf(versions: Version[], events: AuditEvent[]): Run[] {
+  const committed = new Map<string, number>();
+  const started = new Set<string>();
+  for (const event of events) {
+    if (commits(event)) committed.set(event.transactionId, (committed.get(event.transactionId) ?? 0) + 1);
+    if (starts(event)) started.add(event.transactionId);
+  }
   const byTransaction = new Map<string, Run>();
   const runs: Run[] = [];
+  // How many versions the last run has still to come.
+  let toCome = 0;
   for (const version of versions) {
-    const id = version.transactionId ?? version.deletedIn ?? '';
+    const id = transactionOf(version) ?? '';
     const known = id === '' ? undefined : byTransaction.get(id);
     if (known) {
       known.versions.push(version);
       continue;
     }
+    const last = runs[runs.length - 1];
+    if (toCome > 0 && id !== '' && version.kind === 'saved' && !started.has(id)) {
+      last.versions.push(version);
+      byTransaction.set(id, last);
+      toCome += (committed.get(id) ?? 0) - 1;
+      continue;
+    }
+    toCome = committed.get(id) ?? 0;
     const run: Run = { transactionId: id, steps: [], versions: [version] };
     runs.push(run);
     if (id !== '') byTransaction.set(id, run);
@@ -182,3 +211,7 @@ export function pathOf(steps: AuditEvent[]): RunPath {
   }
   return states.length === 0 ? { kind: 'none' } : { kind: 'path', states };
 }
+
+/** `2`, `2 and 4`, `2, 4 and 6` */
+export const listed = (numbers: number[]): string =>
+  numbers.length < 2 ? numbers.join() : `${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}`;

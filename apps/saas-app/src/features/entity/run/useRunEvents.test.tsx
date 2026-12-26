@@ -22,7 +22,7 @@ describe('useRunEvents', () => {
     gateway.loadAuditEvents
       .mockResolvedValueOnce({ items: [event('3'), event('2')], hasNext: true, nextCursor: 'c' })
       .mockResolvedValueOnce({ items: [event('1')], hasNext: false });
-    const { result } = renderHook(() => useRunEvents('e1', 'a'), { wrapper });
+    const { result } = renderHook(() => useRunEvents('e1', ['a']), { wrapper });
     await waitFor(() => expect(result.current.data).toEqual([event('3'), event('2'), event('1')]));
     const asked = { eventType: 'StateMachine', transactionId: 'a', limit: 1000, muteErrors: true };
     expect(gateway.loadAuditEvents.mock.calls).toEqual([
@@ -32,9 +32,21 @@ describe('useRunEvents', () => {
   });
 
   it('asks nothing without a transaction', () => {
-    const { result } = renderHook(() => useRunEvents('e1', undefined), { wrapper });
+    const { result } = renderHook(() => useRunEvents('e1', []), { wrapper });
     expect(result.current.fetchStatus).toBe('idle');
     expect(gateway.loadAuditEvents).not.toHaveBeenCalled();
+  });
+
+  it('puts the events of a run in several transactions in the order of their times', async () => {
+    const at = (eventId: string, utcTime: string) => ({ eventId, utcTime: `2026-12-26T23:10:${utcTime}Z` });
+    const answers: Record<string, unknown[]> = {
+      // As cyoda-go writes them, without the zeros at the end; the finish of the run is in the first transaction.
+      a: [at('finish', '26.092644'), at('go', '24.97')],
+      b: [at('last', '26.092639'), at('next', '26.09'), at('pause', '24.97')],
+    };
+    gateway.loadAuditEvents.mockImplementation(async (_id: string, o: { transactionId: string }) => ({ items: answers[o.transactionId], hasNext: false }));
+    const { result } = renderHook(() => useRunEvents('e1', ['a', 'b']), { wrapper });
+    await waitFor(() => expect(result.current.data?.map((e) => e.eventId)).toEqual(['finish', 'last', 'next', 'pause', 'go']));
   });
 
   it('never has the events of the transaction before', async () => {
@@ -42,7 +54,7 @@ describe('useRunEvents', () => {
     gateway.loadAuditEvents
       .mockResolvedValueOnce({ items: [event('a')], hasNext: false })
       .mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
-    const { result, rerender } = renderHook(({ tx }) => useRunEvents('e1', tx), { wrapper, initialProps: { tx: 'a' } });
+    const { result, rerender } = renderHook(({ tx }) => useRunEvents('e1', [tx]), { wrapper, initialProps: { tx: 'a' } });
     await waitFor(() => expect(result.current.data).toEqual([event('a')]));
     rerender({ tx: 'b' });
     expect(result.current.data).toBeUndefined();

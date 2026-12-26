@@ -87,6 +87,30 @@ describe('AuditPanel', () => {
     });
   });
 
+  describe('a run that saved the entity more than once', () => {
+    const twice = run('t3', [version(3, 't3'), version(4, 't4')], [make('go', 'A', 'B')]);
+    const NOTE = 'This run saved the entity more than once: versions 3 and 4.';
+
+    it('is there once, and each of its versions can be chosen', () => {
+      const { onOpenVersion, onCopy } = show({ scope: 'all', runs: [twice] });
+      expect(headings()).toEqual(['Versions 3 and 4']);
+      expect(screen.getByText(NOTE)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Version 4' }));
+      expect(onOpenVersion).toHaveBeenCalledWith('t4');
+      fireEvent.click(screen.getByRole('button', { name: 'Version 3' }));
+      expect(onOpenVersion).toHaveBeenCalledWith('t3');
+      fireEvent.click(screen.getByRole('button', { name: 'Copy transaction id of version 4' }));
+      expect(onCopy).toHaveBeenCalledWith('t4');
+    });
+
+    it('says so for one of them, without links', () => {
+      show({ runs: [twice] });
+      expect(headings()).toEqual(['Versions 3 and 4']);
+      expect(screen.getByText(NOTE)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Version 3' })).toBeNull();
+    });
+  });
+
   describe('a step', () => {
     it('opens and closes', () => {
       const { onChoose, rerender } = show();

@@ -4,9 +4,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, type UseQueryResult } from '@tanstack/react-query';
 import { Unstyled } from '../../../components/__tests__/unstyled';
-import type { AuditEvent } from '../../../api/instances';
+import type { AuditEvent, EntityChange } from '../../../api/instances';
 import type { WorkflowDiagramProps } from '../../graph/WorkflowDiagram';
-import type { Version } from '../lib/versions';
+import split from '../lib/splitRun.fixture.json';
+import { buildVersions, type Version } from '../lib/versions';
 
 const captured: { props?: WorkflowDiagramProps } = {};
 vi.mock('../../graph/WorkflowDiagram', () => ({
@@ -193,6 +194,36 @@ describe('WorkflowView', () => {
     gateway.loadAuditEvents.mockResolvedValue({ items: [ev('b', 'TRANSITION_NOT_FOUND', { transition: 'typo' }, 'OPEN'), ...B], hasNext: false });
     show();
     expect(await screen.findByText('This is the workflow as it is now. It no longer has: ship, SHIPPED, notify.')).toBeInTheDocument();
+  });
+
+  it('shows the whole run for each version it saved, and marks where that version was', async () => {
+    const recorded = split.cases['automated after, startNewTxOnDispatch false'] as unknown as { changes: EntityChange[]; events: AuditEvent[]; states: Record<string, string> };
+    gateway.loadAuditEvents.mockImplementation(async (_id: string, o: { transactionId: string }) => ({ items: recorded.events.filter((e) => e.transactionId === o.transactionId), hasNext: false }));
+    workflows.loadWorkflow.mockResolvedValue({ ...doc, name: 'handling', states: { A: { transitions: [{ name: 'go', next: 'B', manual: true }] }, B: { transitions: [{ name: 'next', next: 'C', manual: false }] }, C: {} } });
+    const versions = buildVersions(recorded.changes, recorded.events);
+    const [, second, third] = versions.map((v) => v.transactionId!);
+    const given = { versions, events: query({ isSuccess: true, data: recorded.events }) };
+    const { again } = show({ ...given, shown: second, state: recorded.states[second] });
+    expect(await step(/next: B → C/)).toBeInTheDocument();
+    expect(await step(/go: A → B/)).toBeInTheDocument();
+    await waitFor(() => expect(labels()).toEqual({ A: 'start', B: '1', C: '2' }));
+    expect(marked()).toEqual([['A', LEFT]]);
+    again({ ...given, shown: third, state: recorded.states[third] });
+    expect(await step(/go: A → B/)).toBeInTheDocument();
+    expect(marked()).toEqual([['C', LEFT]]);
+    // What the events of the first transaction say last is where the run ended, not where version 2 was.
+    again({ ...given, shown: second, state: undefined });
+    expect(marked()).toEqual([]);
+  });
+
+  // The version may belong to a run whose events are in other transactions, which only the entity's events tell.
+  it('does not say that a version has no events while those of the entity load', async () => {
+    gateway.loadAuditEvents.mockResolvedValue({ items: [], hasNext: false });
+    const { again } = show({ events: query({ isPending: true, fetchStatus: 'fetching' }) });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByText('cyoda-go has no events for this version.')).toBeNull();
+    again({ events: query({ isSuccess: true, data: [] }) });
+    expect(await screen.findByText('cyoda-go has no events for this version.')).toBeInTheDocument();
   });
 
   it('asks for the transaction of the version even before the versions are there', async () => {

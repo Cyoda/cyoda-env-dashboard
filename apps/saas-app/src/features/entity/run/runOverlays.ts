@@ -1,5 +1,5 @@
 import type { StateOverlay } from '@cyoda/workflow-react';
-import type { RunPath } from '../lib/audit';
+import { listed, type RunPath } from '../lib/audit';
 
 export type Mark = { state: string; why: 'version' | 'step' | 'deleted' };
 
@@ -10,10 +10,6 @@ const MARKED: Record<Mark['why'], string> = {
 };
 /** As many as a state has room for. */
 const LABELS = 3;
-
-/** `2`, `2 and 4`, `2, 4 and 6` */
-const listed = (numbers: number[]) =>
-  numbers.length < 2 ? numbers.join() : `${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}`;
 
 /** The label of a state at these places of the path; 0 is where it started. */
 function labelOf(places: number[]): StateOverlay {
