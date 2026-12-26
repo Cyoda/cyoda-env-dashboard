@@ -124,6 +124,12 @@ interface Audit {
 }
 const itemsOf = (audit: Audit) => audit.items;
 const cutOf = (audit: Audit) => audit.cut;
+const eventsKey = (entityId: string) => ['entity', entityId, 'events'] as const;
+
+/** The events of the entity the page has loaded, newest first; none when it has not. */
+export function loadedEvents(client: QueryClient, entityId: string): AuditEvent[] {
+  return client.getQueryData<Audit>(eventsKey(entityId))?.items ?? [];
+}
 
 /**
  * One entity: its latest version, its versions and events, and its own model,
@@ -173,7 +179,7 @@ export function useEntity(entityId: string): {
   });
 
   const audit = {
-    queryKey: ['entity', entityId, 'events'],
+    queryKey: eventsKey(entityId),
     queryFn: () => loadAudit(entityId, { pages: AUDIT_PAGES }),
     staleTime: 0,
   };

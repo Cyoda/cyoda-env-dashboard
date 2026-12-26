@@ -1,5 +1,5 @@
 import React from 'react';
-import { Routes, Route, Navigate, useParams } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { AppLayout } from '../components/AppLayout';
 
 type Screens = typeof import('../features');
@@ -23,13 +23,14 @@ const Entity = screen(({ EntityPage }) =>
   },
 );
 
-// The workflow of one entity, with its present state.
-const EntityWorkflow = screen(({ WorkflowPage }) =>
-  function EntityWorkflowScreen() {
-    const { instanceId } = useParams<{ instanceId: string }>();
-    return instanceId ? <WorkflowPage key={instanceId} entityId={instanceId} /> : null;
-  },
-);
+// The address the workflow of one entity had: it is a view of the entity's page now.
+function EntityWorkflow() {
+  const { instanceId = '' } = useParams<{ instanceId: string }>();
+  const { search, state } = useLocation();
+  const params = new URLSearchParams(search);
+  params.set('show', 'workflow');
+  return <Navigate to={{ pathname: `/instances/${encodeURIComponent(instanceId)}`, search: `?${params.toString()}` }} replace state={state} />;
+}
 
 // Login page - not lazy-loaded to avoid flash on initial load
 import Login from '../pages/Login';

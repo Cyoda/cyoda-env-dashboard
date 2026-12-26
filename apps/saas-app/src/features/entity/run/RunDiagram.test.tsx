@@ -74,6 +74,13 @@ describe('RunDiagram', () => {
     expect(screen.getByText('This is the workflow as it is now. It no longer has: OLD, constructor, OLD2.')).toBeInTheDocument();
   });
 
+  // In All versions the step may belong to a version of another workflow.
+  it('does not say that it had the state of a chosen step before', () => {
+    show({ mark: { state: 'ELSEWHERE', why: 'step' } });
+    expect(screen.getByText('It has no state ELSEWHERE, the one at the chosen step.')).toBeInTheDocument();
+    expect(screen.queryByText(/no longer/)).toBeNull();
+  });
+
   it('does not say that a guessed workflow had it before', () => {
     show({ workflow: { kind: 'ready', doc, notice: 'guessed' }, named: ['OLD'] });
     expect(screen.getByText('It does not have: OLD.')).toBeInTheDocument();

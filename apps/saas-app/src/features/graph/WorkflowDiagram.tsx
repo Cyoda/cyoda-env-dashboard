@@ -21,9 +21,7 @@ export interface WorkflowDiagramProps {
   doc: WorkflowDoc;
   /** The number of entities in each state. Without it, no state shows a number. */
   counts?: StateCounts;
-  /** The state an entity is in, which is marked. */
-  currentState?: string;
-  /** What each state shows, by its name, instead of `counts` and `currentState`. */
+  /** What each state shows, by its name, instead of `counts`. */
   overlays?: Readonly<Record<string, StateOverlay>>;
   /** The state chosen in the diagram; undefined for a transition, the workflow or nothing. */
   onStateChosen?(state: string | undefined): void;
@@ -49,7 +47,7 @@ function read(text: string): { document?: WorkflowEditorDocument; problem?: stri
   }
 }
 
-export default function WorkflowDiagram({ modelRef, doc, counts, currentState, overlays: given, onStateChosen }: WorkflowDiagramProps) {
+export default function WorkflowDiagram({ modelRef, doc, counts, overlays: given, onStateChosen }: WorkflowDiagramProps) {
   const narrow = useNarrow();
   const dark = useDarkTheme();
   const { entityName, modelVersion } = modelRef;
@@ -59,8 +57,8 @@ export default function WorkflowDiagram({ modelRef, doc, counts, currentState, o
     (): StateOverlays =>
       given
         ? Object.assign(Object.create(null), { [doc.name]: given })
-        : overlaysOf(doc.name, Object.keys(doc.states ?? {}), { counts, currentState }),
-    [doc, counts, currentState, given],
+        : overlaysOf(doc.name, Object.keys(doc.states ?? {}), counts),
+    [doc, counts, given],
   );
 
   if (!document) {

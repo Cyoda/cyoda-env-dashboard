@@ -15,6 +15,8 @@ export interface ViewState {
   view: 'tree' | 'json';
   /** formatPath of the part opened alone. */
   alone?: string;
+  /** What the page shows: the entity's data, or its workflow with the audit. */
+  show: 'data' | 'workflow';
 }
 
 const PARAMS = { version: 'v', field: 'field', compareWith: 'with', alone: 'alone' } as const;
@@ -41,8 +43,8 @@ function useRouter() {
 }
 
 /**
- * The view state in the search parameters `v`, `field`, `with`, `view=json`
- * and `alone`. Every other parameter stays as it is. A change pushes a new
+ * The view state in the search parameters `v`, `field`, `with`, `view=json`,
+ * `alone` and `show=workflow`. Every other parameter stays as it is. A change pushes a new
  * history entry unless `replace` is asked for, and nothing happens when
  * nothing changes. The third function adds to the state of the history entry, in its place.
  *
@@ -69,7 +71,10 @@ export function useViewState(): [
 
   const state = useMemo<ViewState>(() => {
     const params = new URLSearchParams(search);
-    const read: ViewState = { view: params.get('view') === 'json' ? 'json' : 'tree' };
+    const read: ViewState = {
+      view: params.get('view') === 'json' ? 'json' : 'tree',
+      show: params.get('show') === 'workflow' ? 'workflow' : 'data',
+    };
     for (const [key, name] of Object.entries(PARAMS) as [Named, string][]) {
       const value = params.get(name);
       if (value) read[key] = value;
@@ -93,6 +98,10 @@ export function useViewState(): [
       if ('view' in next) {
         if (next.view === 'json') out.set('view', 'json');
         else out.delete('view');
+      }
+      if ('show' in next) {
+        if (next.show === 'workflow') out.set('show', 'workflow');
+        else out.delete('show');
       }
       if (out.toString() === params.toString()) return;
       void navigate({ search: `?${out.toString()}` }, { replace: how === 'replace', state: kept(now.state, how) });

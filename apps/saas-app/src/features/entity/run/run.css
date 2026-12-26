@@ -178,3 +178,46 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* The diagram and the audit side by side, in what the page leaves them; the audit scrolls inside. */
+.entity-run {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+  contain: size;
+}
+
+.entity-run__diagram {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.entity-run__diagram .workflow-diagram {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+/* One above the other: the page scrolls. */
+@media (max-width: 1099.98px) {
+  .entity-page:has(> .entity-run) {
+    grid-template-rows: auto auto;
+    min-height: 0;
+  }
+
+  .entity-run {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    contain: none;
+  }
+
+  .entity-run__diagram .workflow-diagram {
+    flex: none;
+    height: 420px;
+  }
+}

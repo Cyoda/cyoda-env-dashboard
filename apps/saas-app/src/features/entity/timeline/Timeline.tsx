@@ -25,8 +25,6 @@ export interface TimelineProps {
   onOpen(transactionId: string): void;
   /** Copies a transaction id; the page says it did. */
   onCopy(text: string): void;
-  /** The workflow events of the shown version; without it there is no button. */
-  onOpenEvents?(): void;
   /** The person's pick; none: by the width. */
   layout?: TimelineLayout;
   onLayout(layout: TimelineLayout): void;
@@ -92,7 +90,7 @@ function titleOf(entry: Entry): string {
  * control; the one of the entry the arrow keys are on is the next Tab stop.
  */
 export function Timeline(props: TimelineProps) {
-  const { versions, shown, marks, deleted, failed, onRetry, onOpen, onCopy, onOpenEvents, onLayout } = props;
+  const { versions, shown, marks, deleted, failed, onRetry, onOpen, onCopy, onLayout } = props;
   const time = props.time ?? BROWSER_TIME;
   const { token } = theme.useToken();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -294,11 +292,6 @@ export function Timeline(props: TimelineProps) {
           </Button>
         </span>
         <span className="entity-timeline__sub">{zone ? `Times in ${zone}` : 'Times in your time zone'}</span>
-        {onOpenEvents && (
-          <Button size="small" type="link" onClick={onOpenEvents}>
-            Workflow events
-          </Button>
-        )}
         <span className="entity-timeline__end">
           {marks && (
             <ul className="entity-timeline__legend" aria-label="What the marks say">

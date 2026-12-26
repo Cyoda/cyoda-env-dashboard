@@ -38,7 +38,6 @@ const DELETED: Version = { number: 4, kind: 'deleted', time: at(16, 8), person: 
 const UTC: TimeOptions = { timeZone: 'UTC' };
 const onOpen = vi.fn();
 const onRetry = vi.fn();
-const onOpenEvents = vi.fn();
 const onCopy = vi.fn();
 
 /** The page holds the person's pick of Line or List. */
@@ -148,14 +147,6 @@ describe('Timeline entries', () => {
     expect(options().map((o) => o.getAttribute('aria-label')?.split(',')[0])).toEqual([
       'Deleted', 'Version 3', 'Version 2', 'Version 1',
     ]);
-  });
-
-  it('offers the workflow events only when it can open them', async () => {
-    const { rerender } = render(<Harness />);
-    expect(screen.queryByRole('button', { name: 'Workflow events' })).toBeNull();
-    rerender(<Harness onOpenEvents={onOpenEvents} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Workflow events' }));
-    expect(onOpenEvents).toHaveBeenCalled();
   });
 });
 

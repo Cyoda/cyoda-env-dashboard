@@ -43,10 +43,13 @@ function missingIn(doc: WorkflowDoc, names: string[]): string[] {
 export function RunDiagram({ modelRef, workflow, path, mark, named }: RunDiagramProps) {
   const doc = workflow.kind === 'ready' ? workflow.doc : undefined;
   const overlays = useMemo(() => runOverlays(Object.keys(doc?.states ?? {}), path, mark), [doc, path, mark]);
+  // The state of a chosen step is said apart: the step may be of a version that ran in another workflow.
+  const ofStep = mark?.why === 'step' ? mark.state : undefined;
   const missing = useMemo(
-    () => (doc ? missingIn(doc, [...named, ...(mark ? [mark.state] : []), ...(path.kind === 'path' ? path.states : [])]) : []),
+    () => (doc ? missingIn(doc, [...named, ...(mark && mark.why !== 'step' ? [mark.state] : []), ...(path.kind === 'path' ? path.states : [])]) : []),
     [doc, named, mark, path],
   );
+  const stepMissing = doc !== undefined && ofStep !== undefined && !missing.includes(ofStep) && overlays[ofStep] === undefined;
 
   switch (workflow.kind) {
     case 'loading':
@@ -83,6 +86,7 @@ export function RunDiagram({ modelRef, workflow, path, mark, named }: RunDiagram
               {workflow.notice ? `It does not have: ${missing.join(', ')}.` : `This is the workflow as it is now. It no longer has: ${missing.join(', ')}.`}
             </Text>
           )}
+          {stepMissing && <Text type="secondary">{`It has no state ${ofStep}, the one at the chosen step.`}</Text>}
           {modelRef && <WorkflowDiagram modelRef={modelRef} doc={workflow.doc} overlays={overlays} />}
         </>
       );
