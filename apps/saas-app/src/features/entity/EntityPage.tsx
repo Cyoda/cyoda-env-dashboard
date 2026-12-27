@@ -34,6 +34,7 @@ import { EditLine, PathBack, SearchLine, Toolbar } from './Toolbar';
 import { isNotFound, statusOf, useEntity, useVersion, useVersionData } from './useEntity';
 import { useOwnAddress, useViewState } from './useViewState';
 import { ChoiceSwitch } from './ChoiceSwitch';
+import { useHidable } from './useHidable';
 import { WorkflowView } from './run/WorkflowView';
 import './EntityPage.css';
 
@@ -780,19 +781,8 @@ export function EntityPage({ entityId }: EntityPageProps) {
   );
   const onCopy = useCallback((row: Row, what: 'value' | 'path') => void copy(copyText(row, what)), [copy]);
   const onOpenAlone = useCallback((row: Row) => setView({ alone: formatPath(row.path) }), [setView]);
-  // Hidden, the panel leaves all its room to the data; the button that brings it back is in the toolbar. The
-  // focus goes from the one button to the other.
-  const [panelShown, setPanelShown] = useState(true);
-  const panelButton = useRef<HTMLButtonElement>(null);
-  const panelMoved = useRef(false);
-  const showPanel = (shown: boolean) => {
-    panelMoved.current = true;
-    setPanelShown(shown);
-  };
-  useEffect(() => {
-    if (panelMoved.current) panelButton.current?.focus();
-    panelMoved.current = false;
-  }, [panelShown]);
+  const panel = useHidable();
+  const audit = useHidable();
 
   const count = tree ? found.here.length : jsonHits;
   const step = (direction: 1 | -1) => {
@@ -1187,23 +1177,30 @@ export function EntityPage({ entityId }: EntityPageProps) {
           layout={timelineLayout}
           onLayout={setTimelineLayout}
         />
-        <ChoiceSwitch
-          label="Show"
-          value={inWorkflow ? 'workflow' : 'data'}
-          choices={[
-            { label: 'Data', value: 'data' },
-            { label: 'Workflow', value: 'workflow', off: editing ? FINISH_FIRST : undefined },
-          ]}
-          onChange={(show) => {
-            if (editing) {
-              if (show === 'workflow') void message.info(FINISH_FIRST);
-              return;
-            }
-            // The tree asks for the focus of its row again when it comes back: not for an edit that is over.
-            setFocusRequest(undefined);
-            setView({ show });
-          }}
-        />
+        <div className="entity-page__views">
+          <ChoiceSwitch
+            label="Show"
+            value={inWorkflow ? 'workflow' : 'data'}
+            choices={[
+              { label: 'Data', value: 'data' },
+              { label: 'Workflow', value: 'workflow', off: editing ? FINISH_FIRST : undefined },
+            ]}
+            onChange={(show) => {
+              if (editing) {
+                if (show === 'workflow') void message.info(FINISH_FIRST);
+                return;
+              }
+              // The tree asks for the focus of its row again when it comes back: not for an edit that is over.
+              setFocusRequest(undefined);
+              setView({ show });
+            }}
+          />
+          {inWorkflow && data !== undefined && !audit.shown && (
+            <Button ref={audit.button} aria-expanded={false} onClick={audit.show}>
+              Show audit
+            </Button>
+          )}
+        </div>
         {!inWorkflow && (
           <>
             <Toolbar
@@ -1245,8 +1242,8 @@ export function EntityPage({ entityId }: EntityPageProps) {
                 if (jsonEditing) void copy(typedJson ?? draftText);
                 else if (part !== undefined) void copy(formatJson(part));
               }}
-              onShowPanel={panelShown ? undefined : () => showPanel(true)}
-              showPanelRef={panelButton}
+              onShowPanel={panel.shown ? undefined : panel.show}
+              showPanelRef={panel.button}
             />
             <CompareWith
               active={comparing && tree}
@@ -1300,9 +1297,12 @@ export function EntityPage({ entityId }: EntityPageProps) {
           cut={entity.eventsCut}
           onOpenVersion={onOpenVersion}
           onCopy={(text) => void copy(text)}
+          auditShown={audit.shown}
+          onHideAudit={audit.hide}
+          hideAuditRef={audit.button}
         />
       ) : (
-        <div className={`entity-page__main${panelShown ? '' : ' entity-page__main--alone'}`}>
+        <div className={`entity-page__main${panel.shown ? '' : ' entity-page__main--alone'}`}>
           <div ref={dataRef} className="entity-page__data" onBlur={onDataBlur}>
             {body}
             {/* Only an attempt that failed, or a value left with its problem, is announced: not every keystroke. */}
@@ -1310,7 +1310,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
               {announced}
             </div>
           </div>
-          {data !== undefined && panelShown && (
+          {data !== undefined && panel.shown && (
             <SidePanel
               row={selectedRow}
               data={data}
@@ -1322,8 +1322,8 @@ export function EntityPage({ entityId }: EntityPageProps) {
               onOpenVersion={onOpenVersion}
               onCopy={(text) => void copy(text)}
               onOpenAlone={onOpenAlone}
-              onHide={() => showPanel(false)}
-              hideRef={panelButton}
+              onHide={panel.hide}
+              hideRef={panel.button}
               editor={editing && tree ? draft.tree : undefined}
               note={jsonEditing && selectedRow !== undefined ? 'Edit this in the JSON, or go back to the tree.' : undefined}
               onEdited={(row) => setFocusRequest({ id: row.id })}

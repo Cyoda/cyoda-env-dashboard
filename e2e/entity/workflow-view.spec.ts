@@ -172,6 +172,24 @@ test('fits the window, and a narrow one has no sideways scroll', async ({ page, 
     });
   expect(await scrolls()).toEqual([]);
 
+  // Without the audit the diagram has the whole width, and no less height; the workflow is in view.
+  const diagram = page.getByTestId('workflow-diagram');
+  const before = (await diagram.boundingBox())!;
+  await page.getByRole('button', { name: 'Hide audit' }).click();
+  await expect(audit(page)).toHaveCount(0);
+  const after = (await diagram.boundingBox())!;
+  expect(after.width).toBeGreaterThanOrEqual(before.width + 400);
+  expect(after.height).toBeGreaterThanOrEqual(before.height);
+  // The workflow is fitted into the new room: as far from the left as from the right.
+  const offCentre = async () => {
+    const [room, first, last] = await Promise.all([diagram, node(page, 'NEW'), node(page, 'LOST')].map(async (el) => (await el.boundingBox())!));
+    return Math.abs(first.x - room.x - (room.x + room.width - last.x - last.width));
+  };
+  await expect.poll(offCentre).toBeLessThan(40);
+  expect(await axeFindings(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Show audit' }).click();
+  await expect(step(page, 'Version 2')).toBeVisible();
+
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(audit(page)).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type Ref } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { AuditEvent } from '../../../api/instances';
 import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
@@ -30,6 +30,10 @@ export interface WorkflowViewProps {
   cut: boolean;
   onOpenVersion(transactionId: string): void;
   onCopy(text: string): void;
+  /** Without the audit, the diagram shows the version shown, whatever was chosen in the audit. */
+  auditShown: boolean;
+  onHideAudit(): void;
+  hideAuditRef?: Ref<HTMLButtonElement>;
 }
 
 const NO_PATH: RunPath = { kind: 'none' };
@@ -51,7 +55,7 @@ function namesIn(steps: AuditEvent[]): string[] {
 
 /** The workflow of the version shown, with the path it took, next to what the state machine recorded. */
 export function WorkflowView(props: WorkflowViewProps) {
-  const { entityId, modelRef, refKnown, versions, shown, state, deleted, events, cut } = props;
+  const { entityId, modelRef, refKnown, versions, shown, state, deleted, events, cut, auditShown } = props;
   const [scope, setScope] = useState<Scope>('version');
   const [severity, setSeverity] = useState<Severity | 'ALL'>('ALL');
   const [chosen, setChosen] = useState<StepRef>();
@@ -74,10 +78,10 @@ export function WorkflowView(props: WorkflowViewProps) {
   const later = useMemo(() => (known ? laterRuns(runs, known) : NO_RUNS), [runs, known]);
   const workflow = useRunWorkflow({ ref: modelRef, refKnown, runEvents, events });
 
-  const all = scope === 'all';
+  const all = auditShown && scope === 'all';
   const drawn = useMemo(() => (all ? runs : [run]), [all, runs, run]);
-  const step = chosen && drawn.find((r) => r.transactionId === chosen.transactionId)?.steps[chosen.index];
-  const chosenState = step && stateAfter(step);
+  const step = auditShown && chosen && drawn.find((r) => r.transactionId === chosen.transactionId)?.steps[chosen.index];
+  const chosenState = step ? stateAfter(step) : undefined;
   // The events say where a run ended: where the version was, only when it is the only one.
   const versionState = state ?? (known?.versions.length === 1 ? known.versions[0].state : undefined);
   const mark = useMemo((): Mark | undefined => {
@@ -91,33 +95,37 @@ export function WorkflowView(props: WorkflowViewProps) {
 
   const source = all ? events : runEvents;
   return (
-    <div className="entity-run">
+    <div className={`entity-run${auditShown ? '' : ' entity-run--alone'}`}>
       <div className="entity-run__diagram">
-        <RunDiagram modelRef={modelRef} workflow={workflow} path={path} mark={mark} named={named} />
+        <RunDiagram modelRef={modelRef} workflow={workflow} path={path} mark={mark} named={named} room={auditShown ? 'beside the audit' : 'alone'} />
       </div>
-      <AuditPanel
-        scope={scope}
-        onScope={(next) => {
-          setScope(next);
-          setChosen(undefined);
-        }}
-        severity={severity}
-        onSeverity={(next) => {
-          setSeverity(next);
-          if (next !== 'ALL' && step?.severity !== next) setChosen(undefined);
-        }}
-        runs={drawn}
-        later={later}
-        partial={!all && partial}
-        chosen={chosen}
-        onChoose={setChosen}
-        onOpenVersion={props.onOpenVersion}
-        onCopy={props.onCopy}
-        loading={waiting(source) || (run.steps.length === 0 && waiting(events))}
-        failed={source.isError && source.data === undefined}
-        onRetry={() => void source.refetch()}
-        cut={cut}
-      />
+      {auditShown && (
+        <AuditPanel
+          scope={scope}
+          onScope={(next) => {
+            setScope(next);
+            setChosen(undefined);
+          }}
+          severity={severity}
+          onSeverity={(next) => {
+            setSeverity(next);
+            if (next !== 'ALL' && (!step || step.severity !== next)) setChosen(undefined);
+          }}
+          runs={drawn}
+          later={later}
+          partial={!all && partial}
+          chosen={chosen}
+          onChoose={setChosen}
+          onOpenVersion={props.onOpenVersion}
+          onCopy={props.onCopy}
+          loading={waiting(source) || (run.steps.length === 0 && waiting(events))}
+          failed={source.isError && source.data === undefined}
+          onRetry={() => void source.refetch()}
+          cut={cut}
+          onHide={props.onHideAudit}
+          hideRef={props.hideAuditRef}
+        />
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type Ref } from 'react';
 import { Button, Segmented, Select, Tag, Typography } from 'antd';
 import { CopyOutlined } from '@ant-design/icons';
 import type { AuditEvent } from '../../../api/instances';
@@ -38,6 +38,9 @@ export interface AuditPanelProps {
   onRetry(): void;
   /** Older events are not loaded. */
   cut: boolean;
+  /** Takes the audit away; the page then offers to show it again. */
+  onHide(): void;
+  hideRef?: Ref<HTMLButtonElement>;
 }
 
 const SEVERITIES: Severity[] = ['DEBUG', 'INFO', 'WARN', 'ERROR'];
@@ -298,9 +301,14 @@ export function AuditPanel(props: AuditPanelProps) {
 
   return (
     <section className="entity-audit" aria-labelledby={titleId}>
-      <h2 id={titleId} tabIndex={-1}>
-        State machine audit
-      </h2>
+      <div className="entity-audit__top">
+        <h2 id={titleId} tabIndex={-1}>
+          State machine audit
+        </h2>
+        <Button ref={props.hideRef} size="small" aria-expanded onClick={props.onHide}>
+          Hide audit
+        </Button>
+      </div>
       <div className="entity-audit__bar">
         <Segmented
           size="small"

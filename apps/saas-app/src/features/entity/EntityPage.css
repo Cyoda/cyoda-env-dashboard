@@ -24,6 +24,14 @@
   min-width: 0;
 }
 
+/* Data or Workflow, and on the right what brings the audit back: as high with the button as without. */
+.entity-page__views {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .entity-page__tray {
   position: sticky;
   bottom: 0;

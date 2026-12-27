@@ -28,6 +28,8 @@ export interface RunDiagramProps {
   mark?: Mark;
   /** The states and transitions the shown steps name, to compare with the workflow. */
   named: string[];
+  /** See WorkflowDiagram. */
+  room?: string;
 }
 
 /** Those of `names` that are neither a state nor a transition of the workflow, once each. */
@@ -41,7 +43,7 @@ function missingIn(doc: WorkflowDoc, names: string[]): string[] {
 }
 
 /** The workflow of a run as a diagram: its path, and the mark on one state; or why there is none. */
-export function RunDiagram({ modelRef, workflow, path, mark, named }: RunDiagramProps) {
+export function RunDiagram({ modelRef, workflow, path, mark, named, room }: RunDiagramProps) {
   const doc = workflow.kind === 'ready' ? workflow.doc : undefined;
   const overlays = useMemo(() => runOverlays(Object.keys(doc?.states ?? {}), path, mark), [doc, path, mark]);
   // The state of a chosen step is said apart: the step may be of a version that ran in another workflow.
@@ -86,7 +88,7 @@ export function RunDiagram({ modelRef, workflow, path, mark, named }: RunDiagram
             </Text>
           )}
           {stepMissing && <Text type="secondary">{`It has no state ${ofStep}, the one at the chosen step.`}</Text>}
-          {modelRef && <WorkflowDiagram modelRef={modelRef} doc={workflow.doc} overlays={overlays} />}
+          {modelRef && <WorkflowDiagram modelRef={modelRef} doc={workflow.doc} overlays={overlays} room={room} />}
         </>
       );
   }

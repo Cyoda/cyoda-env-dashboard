@@ -198,6 +198,9 @@ While editing, Workflow is off and gives the reason, as Compare does. **[call]**
 The diagram is on the left and the **State machine audit** on the right, 400 px wide. Below 1100 px the audit comes
 under the diagram. Both follow the version chosen in the timeline. **[Paul]** for the layout, the widths **[call]**
 
+The audit can be hidden. The diagram then has the whole width and shows the version chosen in the timeline, whatever was
+chosen in the audit; **Show audit** next to Data / Workflow brings it back as it was. **[Paul]**
+
 ### 11.1 The diagram
 
 - The workflow editor in its `inspect` mode, as in PR #50: nothing in the workflow can be changed.

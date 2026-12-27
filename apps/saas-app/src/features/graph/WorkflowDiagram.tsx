@@ -4,7 +4,7 @@
  * on a state or a transition opens its details, read-only. Loaded on its own,
  * as the editor is large.
  */
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Alert, Typography } from 'antd';
 import { parseExportPayload, type WorkflowEditorDocument } from '@cyoda/workflow-core';
 import { WorkflowEditor, type Selection, type StateOverlay, type StateOverlays } from '@cyoda/workflow-react';
@@ -25,6 +25,8 @@ export interface WorkflowDiagramProps {
   overlays?: Readonly<Record<string, StateOverlay>>;
   /** The state chosen in the diagram; undefined for a transition, the workflow or nothing. */
   onStateChosen?(state: string | undefined): void;
+  /** Names the room the page gives the diagram. When it changes, the workflow is fitted into it again. */
+  room?: string;
 }
 
 /** Left to right to begin with: a window is wider than it is high. The person may turn it. */
@@ -47,7 +49,27 @@ function read(text: string): { document?: WorkflowEditorDocument; problem?: stri
   }
 }
 
-export default function WorkflowDiagram({ modelRef, doc, counts, overlays: given, onStateChosen }: WorkflowDiagramProps) {
+/** Returns the ref for the diagram's element. */
+function useFitted(room: string | undefined) {
+  const element = useRef<HTMLDivElement>(null);
+  const fittedFor = useRef(room);
+  useEffect(() => {
+    if (room === fittedFor.current) return undefined;
+    // The editor learns its new size after the first frame.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        fittedFor.current = room;
+        // The editor has no call for it, only its button. Starting it again would close the details that are open.
+        element.current?.querySelector<HTMLButtonElement>('button[title="Fit view"]')?.click();
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [room]);
+  return element;
+}
+
+export default function WorkflowDiagram({ modelRef, doc, counts, overlays: given, onStateChosen, room }: WorkflowDiagramProps) {
+  const element = useFitted(room);
   const narrow = useNarrow();
   const dark = useDarkTheme();
   // The editor refuses a model's name that cyoda-go accepts, such as one with a space. It shows none, so it gets another.
@@ -75,7 +97,7 @@ export default function WorkflowDiagram({ modelRef, doc, counts, overlays: given
   const choose = (selection: Selection) => onStateChosen?.(selection?.kind === 'state' ? selection.stateCode : undefined);
   return (
     <>
-      <div className="workflow-diagram" data-testid="workflow-diagram">
+      <div ref={element} className="workflow-diagram" data-testid="workflow-diagram">
         <WorkflowEditor
           // The editor reads its document once, when it mounts.
           key={places + text}

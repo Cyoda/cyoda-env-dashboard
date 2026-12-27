@@ -60,7 +60,7 @@ const ALL = query({ isSuccess: true, data: [...B, ...X, ...A] });
 
 const base: WorkflowViewProps = {
   entityId: 'e1', modelRef: { entityName: 'order', modelVersion: 1 }, refKnown: true, versions: VERSIONS, shown: 'b', state: 'MOVING',
-  deleted: false, events: ALL, cut: false, onOpenVersion: vi.fn(), onCopy: vi.fn(),
+  deleted: false, events: ALL, cut: false, onOpenVersion: vi.fn(), onCopy: vi.fn(), auditShown: true, onHideAudit: vi.fn(),
 };
 function show(more: Partial<WorkflowViewProps> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -102,6 +102,23 @@ describe('WorkflowView', () => {
     expect(marked()).toEqual([['MOVING', LEFT]]);
     fireEvent.click(await step(/Workflow wf chosen/));
     expect(marked()).toEqual([['MOVING', LEFT]]);
+  });
+
+  it('without the audit draws the version shown, whatever was chosen there, and has it again after', async () => {
+    const { again } = show();
+    fireEvent.click(await step(/ship: OPEN/));
+    await waitFor(() => expect(marked()).toEqual([['SHIPPED', 'The state at the chosen step']]));
+    again({ auditShown: false });
+    expect(screen.queryByRole('region', { name: 'State machine audit' })).toBeNull();
+    expect(marked()).toEqual([['MOVING', LEFT]]);
+    again({});
+    expect(marked()).toEqual([['SHIPPED', 'The state at the chosen step']]);
+    pick('All versions');
+    expect(labels()).toEqual({});
+    again({ auditShown: false });
+    expect(labels()).toEqual({ OPEN: 'start', SHIPPED: '1', MOVING: '2' });
+    again({});
+    expect(screen.getByRole('radio', { name: 'All versions' })).toBeChecked();
   });
 
   it('marks what the events say when the state of the version is not loaded', async () => {
@@ -159,7 +176,7 @@ describe('WorkflowView', () => {
     show();
     await step(/ship: OPEN/);
     fireEvent.click(await screen.findByRole('button', { name: 'diagram' }));
-    expect(within(screen.getByRole('region', { name: 'State machine audit' })).queryByRole('button', { expanded: true })).toBeNull();
+    for (const item of screen.getAllByRole('listitem')) expect(within(item).getByRole('button')).toHaveAttribute('aria-expanded', 'false');
     expect(marked()).toEqual([['MOVING', LEFT]]);
   });
 
