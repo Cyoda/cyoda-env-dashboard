@@ -137,6 +137,9 @@ chosen here: see section 11 of the [model-first design](./2026-12-26-model-first
   loaded, the latest at least, the reading takes it. Elsewhere it is inferred from the entity's workflow:
   none of the transitions is `manual` there. The inference misnames a save that named an automatic
   transition. Without the workflow, or with a transition it does not hold, the names stand alone.
+- A processor with the mode `COMMIT_BEFORE_DISPATCH` saves the entity in the middle of a run. The versions after it read
+  `<transition>, continued`, then what followed: see section 11.3 of the
+  [model-first design](./2026-12-26-model-first-design.md#113-runs-and-versions-are-not-always-one-to-one).
 - A creation reads Created, or the automatic transitions it ran. A scheduled firing reads its transition,
   then those that followed.
 - Time and person share one line. When someone else made the change on the person's behalf, the tooltip

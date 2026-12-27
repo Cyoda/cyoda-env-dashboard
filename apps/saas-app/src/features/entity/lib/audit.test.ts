@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ExactNumber } from '../../../api/exactJson';
 import type { AuditEvent, EntityChange } from '../../../api/instances';
 import split from './splitRun.fixture.json';
-import { laterRuns, pathOf, runsOf, stateAfter, stepText } from './audit';
-import { buildVersions, type Version } from './versions';
+import { continueRuns, laterRuns, pathOf, runsOf, stateAfter, stepText } from './audit';
+import { buildVersions, markLoopbacks, versionLabel, type Version } from './versions';
 
 const T = '2026-01-01T10:00:00.000000Z';
 const ev = (eventType: string | undefined, data: unknown, more: Partial<AuditEvent> = {}): AuditEvent => ({
@@ -181,5 +181,75 @@ describe('a run that saved the entity more than once, as recorded', () => {
   });
   it('takes no deletion', () => {
     expect(numbers(runsOf([three[0], version(2, undefined, 2, { kind: 'deleted', deletedIn: 'd' })], [result('a', 'COMMIT_BEFORE_DISPATCH')]))).toEqual([[1], [2]]);
+  });
+});
+
+describe('the versions of a run that saved the entity more than once, as recorded', () => {
+  const cases = split.cases as unknown as Record<string, { changes: EntityChange[]; events: AuditEvent[]; states: Record<string, string> }>;
+  const flow = (made: [string, string, boolean][]) => [{
+    version: '1.0', name: 'handling', initialState: 'A',
+    states: Object.fromEntries(made.map(([from, name, manual]) => [from, { transitions: [{ name, next: 'X', manual }] }])),
+  }];
+  const workflows = flow([['A', 'go', true], ['B', 'next', false], ['C', 'last', false]]);
+  const read = ({ changes, events }: { changes: EntityChange[]; events: AuditEvent[] }, flows = workflows) =>
+    markLoopbacks(continueRuns(buildVersions(changes, events), events), flows);
+
+  describe.each(['false', 'true'])('startNewTxOnDispatch %s', (flag) => {
+    it.each([
+      ['nothing after', ['Created', 'go', 'go, continued', 'loopback']],
+      ['automated after', ['Created', 'go', 'go, continued: next', 'loopback']],
+      ['two transitions', ['Created', 'go', 'go, continued', 'go, continued: next, last', 'loopback']],
+      ['two processors', ['Created', 'go', 'go, continued', 'go, continued: next', 'loopback']],
+      ['fails', ['Created', 'loopback', 'loopback']],
+    ])('%s: each has its own state and says what it continues', (name, labels) => {
+      const recorded = cases[`${name}, startNewTxOnDispatch ${flag}`];
+      const versions = read(recorded);
+      expect(versions.map(versionLabel)).toEqual(labels);
+      // As cyoda-go says of each version itself.
+      if (name !== 'fails') expect(versions.map((v) => v.state)).toEqual(versions.map((v) => recorded.states[v.transactionId!]));
+    });
+  });
+
+  it('continues a loopback when the save named no transition', () => {
+    const recorded = cases['automated after, startNewTxOnDispatch false'];
+    const labels = read(recorded, flow([['A', 'go', false], ['B', 'next', false]])).map(versionLabel);
+    expect(labels.slice(1, 3)).toEqual(['loopback, then go', 'loopback, continued: next']);
+  });
+
+  it('counts a transition made before the first processor to the version saved there', () => {
+    const steps = [
+      ev('STATE_MACHINE_START', {}, { transactionId: 'a' }),
+      ev('TRANSITION_MAKE', { transition: 'go', newState: 'B' }, { transactionId: 'a', state: 'A' }),
+      ev('STATE_PROCESS_RESULT', { executionMode: 'COMMIT_BEFORE_DISPATCH', success: true }, { transactionId: 'a', state: 'B' }),
+      ev('TRANSITION_MAKE', { transition: 'next', newState: 'C' }, { transactionId: 'a', state: 'B' }),
+      ev('STATE_MACHINE_FINISH', { state: 'C' }, { transactionId: 'a', state: 'C' }),
+    ].reverse();
+    const [first, second] = continueRuns([version(1, 'a', 1), version(2, 'b', 2)], steps);
+    expect([versionLabel(first), first.state]).toEqual(['go', 'B']);
+    expect([versionLabel(second), second.state]).toEqual(['go, continued: next', 'C']);
+  });
+
+  it('names a transition again when the run came back to it', () => {
+    const go = ev('TRANSITION_MAKE', { transition: 'go', newState: 'A' }, { transactionId: 'a', state: 'A' });
+    const saved = ev('STATE_PROCESS_RESULT', { executionMode: 'COMMIT_BEFORE_DISPATCH', success: true }, { transactionId: 'a', state: 'A' });
+    const versions = continueRuns([version(1, 'a', 1), version(2, 'b', 2)], [go, go, saved]);
+    expect(versions.map(versionLabel)).toEqual(['go', 'go, continued: go']);
+  });
+
+  it('names the transition under way when a later processor failed', () => {
+    const steps = [
+      ev('STATE_MACHINE_START', {}, { transactionId: 'a', state: 'A' }),
+      ev('PAUSE_FOR_PROCESSING', { transition: 'go' }, { transactionId: 'a', state: 'A' }),
+      ev('STATE_PROCESS_RESULT', { executionMode: 'COMMIT_BEFORE_DISPATCH', success: true }, { transactionId: 'a', state: 'A' }),
+      ev('STATE_PROCESS_RESULT', { executionMode: 'COMMIT_BEFORE_DISPATCH', success: false }, { transactionId: 'a', state: 'A' }),
+    ].reverse();
+    const versions = continueRuns([version(1, 'a', 1), version(2, 'b', 2)], steps);
+    expect(versions.map(versionLabel)).toEqual(['go', 'go, continued']);
+    expect(versions.map((v) => v.state)).toEqual(['A', 'A']);
+  });
+
+  it('leaves every other version as it is', () => {
+    const versions = [version(1, 'a', 1), version(2, 'b', 2, { state: 'X', transitions: ['go'] })];
+    expect(continueRuns(versions, [ev('STATE_MACHINE_START', {}, { transactionId: 'b' })])).toEqual(versions);
   });
 });

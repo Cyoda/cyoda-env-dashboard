@@ -8,6 +8,7 @@ import { readStoredWorkflows } from '../../api/workflows/HttpWorkflowGateway';
 import type { ModelRef, WorkflowDoc } from '../../api/workflows/workflowDocTypes';
 import { formatJson, type Json } from './lib/json';
 import { parseSimpleView, type Model } from './lib/model';
+import { continueRuns } from './lib/audit';
 import { buildVersions, markLoopbacks, type Version } from './lib/versions';
 
 const AUDIT_PAGE = 1000;
@@ -219,7 +220,11 @@ export function useEntity(entityId: string): {
   const said = useMemo(() => new Map<string, string>(JSON.parse(saidText) as [string, string][]), [saidText]);
 
   const versions = useMemo(
-    () => (changes.data ? markLoopbacks(buildVersions(changes.data, events.data ?? []), workflows.data, said) : []),
+    () => {
+      if (!changes.data) return [];
+      const made = events.data ?? [];
+      return markLoopbacks(continueRuns(buildVersions(changes.data, made), made), workflows.data, said);
+    },
     [changes.data, events.data, workflows.data, said],
   );
   const deleted = useMemo(() => versions.find((v) => v.kind === 'deleted'), [versions]);

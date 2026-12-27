@@ -26,6 +26,11 @@ export interface Version {
   scheduled?: boolean;
   /** The save named no transition: those listed ran by themselves after it. Known from the workflow (markLoopbacks). */
   loopback?: boolean;
+  /**
+   * A processor saved the entity on the way: the run of an earlier version went on in this one (continueRuns).
+   * `transition` is what that run began with; none: its save named none. `transitions` has only what followed it.
+   */
+  continues?: { number: number; transition?: string };
 }
 
 export interface Made {
@@ -140,21 +145,28 @@ export function markLoopbacks(
     const workflow = workflows?.find((w) => w.name === m.workflow);
     return workflow?.states[m.from]?.transitions?.find((t) => t.name === m.transition)?.manual;
   };
-  return versions.map((v) => {
-    if (v.kind !== 'saved' || v.scheduled || v.made === undefined || v.made.length === 0) return v;
+  const marked = versions.map((v) => {
+    if (v.kind !== 'saved' || v.continues || v.scheduled || v.made === undefined || v.made.length === 0) return v;
     const used = v.transactionId === undefined ? undefined : said.get(v.transactionId);
     if (used === 'loopback') return { ...v, loopback: true };
     if (used !== undefined && used === v.made[0].transition) return v;
     return v.made.map(manual).every((k) => k === false) ? { ...v, loopback: true } : v;
   });
+  return marked.map((v) =>
+    v.continues && marked[v.continues.number - 1]?.loopback ? { ...v, continues: { number: v.continues.number } } : v,
+  );
 }
 
 /**
  * The transitions the version's save fired, in order, after `loopback` when the save named none; else
  * Created or Deleted; else `loopback`, cyoda-go's own word for a save that names no transition (as its
- * `meta.transitionForLatestSave` says).
+ * `meta.transitionForLatestSave` says). A version that continues a run says which, then what followed.
  */
 export function versionLabel(v: Version): string {
+  if (v.continues) {
+    const ran = v.transitions.length > 0 ? `: ${v.transitions.join(', ')}` : '';
+    return `${v.continues.transition ?? 'loopback'}, continued${ran}`;
+  }
   if (v.transitions.length > 0) return v.loopback ? `loopback, then ${v.transitions.join(', ')}` : v.transitions.join(', ');
   if (v.kind === 'created') return 'Created';
   if (v.kind === 'deleted') return 'Deleted';

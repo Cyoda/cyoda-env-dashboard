@@ -291,7 +291,10 @@ An earlier text of this section, from `cyoda help`, had all events under one tra
   the entity more than once: versions 3 and 4." With "All versions" the run shows once, under a heading with all its versions.
 - The path is the whole run's. The mark is each version's own state, so version 3 is marked where it was, even though the
   path goes on.
-- The timeline's labels stay as they are.
+- The timeline shows each version in the state it was saved in, which the processor's result names, and says what it
+  continues: `go`, then `go, continued`, then `go, continued: next, last` with the transitions that followed. After a save
+  that named no transition it is `loopback, continued`. **[Paul]**, on 2026-12-26: the labels first stayed as they were,
+  and showed the last state of the whole run on its first version.
 
 ### 11.4 What the order can say
 

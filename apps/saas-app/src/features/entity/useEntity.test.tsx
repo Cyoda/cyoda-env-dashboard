@@ -3,7 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { AuditEvent, EntityChange } from '../../api/instances';
-import type { Version } from './lib/versions';
+import split from './lib/splitRun.fixture.json';
+import { versionLabel, type Version } from './lib/versions';
 
 const gateway = {
   load: vi.fn(),
@@ -66,6 +67,16 @@ describe('useEntity', () => {
     expect(gateway.loadAuditEvents).toHaveBeenNthCalledWith(2, 'e1', { eventType: 'StateMachine', limit: 1000, cursor: 'next', muteErrors: true });
     await new Promise((r) => setTimeout(r, 30));
     expect(gateway.loadAuditEvents).toHaveBeenCalledTimes(10);
+  });
+
+  it('shows each version of a run that saved the entity on the way as it was', async () => {
+    const recorded = split.cases['two transitions, startNewTxOnDispatch false'];
+    gateway.loadChanges.mockResolvedValue(recorded.changes);
+    gateway.loadAuditEvents.mockResolvedValue({ items: recorded.events, hasNext: false });
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
+    await waitFor(() => expect(result.current.versions.map((v) => `${v.state} ${versionLabel(v)}`)).toEqual([
+      'A Created', 'A go', 'B go, continued', 'D go, continued: next, last', 'D loopback',
+    ]));
   });
 
   it('says whether there are more events than it loads', async () => {
