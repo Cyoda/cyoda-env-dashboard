@@ -1,6 +1,6 @@
 # Model First: navigation around the entity model
 
-**Status:** Approved by Paul on 2026-12-26. Not built yet
+**Status:** Approved by Paul on 2026-12-26. Built in three parts: #51, #53, and the Schema view
 **Date:** 2026-12-26
 **Target:** cyoda-go 0.9.0 and later, checked against 0.9.1
 **Builds on:** the workflow diagram of PR #50 (`@cyoda/workflow-react` 0.8.0) and the
