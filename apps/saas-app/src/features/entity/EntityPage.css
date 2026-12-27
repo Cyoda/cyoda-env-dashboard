@@ -221,3 +221,9 @@
 .entity-page__back {
   align-self: flex-start;
 }
+
+/* The id is the heading, in the code font. */
+.entity-page__id code {
+  font-family: var(--entity-page-mono);
+  font-size: 20px;
+}

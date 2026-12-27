@@ -1,5 +1,5 @@
 import { Button, Tag, Typography } from 'antd';
-import type { ModelRef } from '../../api/workflows/workflowDocTypes';
+import { PageHeading } from '../../components/PageHeading';
 import { Transitions, type TransitionsProps } from './edit/Transitions';
 import { OffButton } from './OffButton';
 
@@ -30,7 +30,8 @@ export interface ActionsProps {
 
 export interface HeaderProps extends ActionsProps {
   entityId: string;
-  modelRef?: ModelRef;
+  /** The title of the browser tab. */
+  title: string;
   /** The state of the shown version. */
   state?: string;
   deleted: boolean;
@@ -72,14 +73,13 @@ export function Actions({ transitions, edit }: ActionsProps) {
   );
 }
 
-/** Model and version, the entity id with a copy button, the state of the version shown; on the right the actions. */
-export function Header({ entityId, modelRef, state, deleted, onCopyId, transitions, edit }: HeaderProps) {
+/** The entity id with a copy button, the state of the version shown; on the right the actions. */
+export function Header({ entityId, title, state, deleted, onCopyId, transitions, edit }: HeaderProps) {
   return (
     <header className="entity-page__header">
-      <Typography.Title level={4} style={{ margin: 0 }}>
-        {modelRef ? `${modelRef.entityName}.${modelRef.modelVersion}` : 'Entity'}
-      </Typography.Title>
-      <Typography.Text code>{entityId}</Typography.Text>
+      <PageHeading title={title} className="entity-page__id">
+        <code>{entityId}</code>
+      </PageHeading>
       <Button size="small" onClick={onCopyId}>
         Copy id
       </Button>

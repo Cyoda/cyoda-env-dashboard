@@ -1,8 +1,11 @@
-import { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useSyncExternalStore } from 'react';
 // UNSAFE_DataRouterContext: no public API gives the router's location before React renders it, and the page
 // needs a data router anyway (useBlocker). UNSAFE_ exports are outside semver; the lockfile pins
 // react-router-dom, and the tests of this hook and of EntityPage catch an upgrade that changes it.
 import { UNSAFE_DataRouterContext, useLocation, useNavigate } from 'react-router-dom';
+
+import { entityAddress, placeOf, sameModel } from '../../addresses';
+import type { ModelRef } from '../../api/workflows/workflowDocTypes';
 
 /** What the address says about the viewer. Entity values never go into it. */
 export interface ViewState {
@@ -27,7 +30,7 @@ const stateOf = (state: unknown): Record<string, unknown> =>
 
 /**
  * The history state a view change keeps. The entry it replaces keeps all of it: the picks and the search
- * the page was opened from. A new entry keeps only that search, so that Back to Instances still finds it.
+ * the page was opened from. A new entry keeps only that search, so that Back to entities still finds it.
  */
 function kept(state: unknown, how: 'push' | 'replace'): unknown {
   if (how === 'replace') return state;
@@ -63,10 +66,10 @@ export function useViewState(): [
   const router = useRouter();
   const current = useSyncExternalStore(router.subscribe, () => router.state.location);
   // Once the router is on another page, this one shows its own address until it is gone, and changes nothing.
-  // The app's router has no basename, so the two pathnames compare as they are.
+  // The page is that of an entity: its address may get another model meanwhile.
   const rendered = useLocation();
-  const here = rendered.pathname;
-  const search = current.pathname === here ? current.search : rendered.search;
+  const here = placeOf(rendered.pathname).entityId;
+  const search = placeOf(current.pathname).entityId === here ? current.search : rendered.search;
   const navigate = useNavigate();
 
   const state = useMemo<ViewState>(() => {
@@ -86,7 +89,7 @@ export function useViewState(): [
     (next: Partial<ViewState>, how: 'push' | 'replace' = 'push') => {
       // From the address as it is now, also after another change in the same event.
       const now = router.state.location;
-      if (now.pathname !== here) return;
+      if (placeOf(now.pathname).entityId !== here) return;
       const params = new URLSearchParams(now.search);
       const out = new URLSearchParams(params);
       for (const [key, name] of Object.entries(PARAMS) as [Named, string][]) {
@@ -104,7 +107,7 @@ export function useViewState(): [
         else out.delete('show');
       }
       if (out.toString() === params.toString()) return;
-      void navigate({ search: `?${out.toString()}` }, { replace: how === 'replace', state: kept(now.state, how) });
+      void navigate({ pathname: now.pathname, search: `?${out.toString()}` }, { replace: how === 'replace', state: kept(now.state, how) });
     },
     [router, navigate, here],
   );
@@ -112,11 +115,28 @@ export function useViewState(): [
   const keep = useCallback(
     (more: Record<string, unknown>) => {
       const now = router.state.location;
-      if (now.pathname !== here) return;
-      void navigate({ search: now.search, hash: now.hash }, { replace: true, state: { ...stateOf(now.state), ...more } });
+      if (placeOf(now.pathname).entityId !== here) return;
+      void navigate({ pathname: now.pathname, search: now.search, hash: now.hash }, { replace: true, state: { ...stateOf(now.state), ...more } });
     },
     [router, navigate, here],
   );
 
   return [state, change, keep];
+}
+
+/**
+ * Puts the entity's own model into the address, in its place, when the address names none or another one. It
+ * compares what the address names, not its text: a name encoded in another way is the same name.
+ */
+export function useOwnAddress(entityId: string, ref: ModelRef | undefined): void {
+  const router = useRouter();
+  const navigate = useNavigate();
+  // An address the open page is led to later is looked at, too.
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const now = router.state.location;
+    const place = placeOf(now.pathname);
+    if (!ref || place.entityId !== entityId || (place.model && sameModel(place.model, ref))) return;
+    void navigate({ pathname: entityAddress(entityId, ref), search: now.search, hash: now.hash }, { replace: true, state: now.state });
+  }, [router, navigate, entityId, ref, pathname]);
 }

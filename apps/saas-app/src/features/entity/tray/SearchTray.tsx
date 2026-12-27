@@ -39,7 +39,7 @@ function countText(count: MatchCount): string {
 
 /**
  * The ticked values as conditions, the number of entities that meet them all, and the way to see them in
- * Instances. A condition may be removed; inside a list it holds in any element or at this position only.
+ * the list of entities. A condition may be removed; inside a list it holds in any element or at this position only.
  */
 export function SearchTray(props: SearchTrayProps) {
   const { picks, elsewhere, modelRef, shownState, state, onState, onList, onRemove, onClear, onShow } = props;

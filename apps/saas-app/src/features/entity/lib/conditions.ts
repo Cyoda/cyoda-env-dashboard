@@ -119,7 +119,7 @@ export function looseLists(picks: Pick[]): string[] {
   return [...counts].filter(([, n]) => n > 1).map(([name]) => name);
 }
 
-/** What Show them hands to Instances: a chip per condition, a column per searched field. */
+/** What Show them hands to the list of entities: a chip per condition, a column per searched field. */
 export function findRequestOf(modelRef: ModelRef, picks: Pick[], state?: string): FindRequest {
   const unique = uniquePicks(picks);
   const conditions = unique.map((pick) => ({ text: pickText(pick), condition: simpleOf(pick) }));

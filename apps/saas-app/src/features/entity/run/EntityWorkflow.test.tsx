@@ -46,8 +46,8 @@ function open(search = '', state?: unknown) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(SESSION_QUERY_KEY, { environmentName: 't', provider: { displayName: 't' }, person: { id: 'p', displayName: 'P' } });
   router = createMemoryRouter(
-    [{ path: '/instances/:instanceId', element: <EntityPage entityId="e1" /> }, { path: '*', element: <p>somewhere else</p> }],
-    { initialEntries: [{ pathname: '/instances/e1', search, state }] },
+    [{ path: '/models/:name/:version/entities/:id', element: <EntityPage entityId="e1" /> }, { path: '*', element: <p>somewhere else</p> }],
+    { initialEntries: [{ pathname: '/models/order/1/entities/e1', search, state }] },
   );
   render(<App><QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider></App>, { wrapper: Unstyled });
   return userEvent.setup();
@@ -157,7 +157,7 @@ describe('Data and Workflow on the page of an entity', () => {
   it('leads back to the search it came from', async () => {
     const user = open('?show=workflow', { from: FROM });
     await audit();
-    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
+    await user.click(screen.getByRole('link', { name: 'Back to entities' }));
     expect(router.state.location.state).toEqual(FROM);
   });
 });
@@ -206,7 +206,7 @@ describe('an edit and the Workflow view', () => {
     await waitFor(() => expect(params().get('show')).toBeNull());
     expect(await noted()).toHaveValue('mine');
     // Also when the address leads there while editing.
-    await act(async () => router.navigate('/instances/e1?show=workflow'));
+    await act(async () => router.navigate('/models/order/1/entities/e1?show=workflow'));
     await waitFor(() => expect(params().get('show')).toBeNull());
     expect(await noted()).toHaveValue('mine');
   });
