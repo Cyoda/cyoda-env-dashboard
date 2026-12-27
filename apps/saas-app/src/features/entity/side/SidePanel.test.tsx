@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -61,8 +60,8 @@ const onSelect = vi.fn();
 const onOpenVersion = vi.fn();
 const onCopy = vi.fn();
 const onOpenAlone = vi.fn();
-const onShown = vi.fn();
-const actions = { onSelect, onOpenVersion, onCopy, onOpenAlone, onShown, shown: true };
+const onHide = vi.fn();
+const actions = { onSelect, onOpenVersion, onCopy, onOpenAlone, onHide };
 function setup({ data = WHOLE, model = MODEL, id, versions = VERSIONS }: Opts = {}) {
   const json = parse(data);
   return render(
@@ -393,30 +392,6 @@ describe('Field history', () => {
     loader.loading = true;
     setup({ data: '{"n":2}', model: N, id: '$.n' });
     expect(screen.getByText('Loading…')).toBeInTheDocument();
-  });
-});
-
-describe('Hiding the panel', () => {
-  function Shown() {
-    const [shown, setShown] = useState(true);
-    return <SidePanel data={parse(WHOLE)} model={MODEL} versions={VERSIONS} history={loader as Loader} {...actions} shown={shown} onShown={setShown} />;
-  }
-
-  it('hides and shows it, and the focus stays on the button', async () => {
-    render(<Shown />);
-    const hide = screen.getByRole('button', { name: 'Hide the side panel' });
-    expect(hide).toHaveAttribute('aria-expanded', 'true');
-    const target = hide.getAttribute('aria-controls')!;
-    expect(document.getElementById(target)).toBeVisible();
-    hide.focus();
-    fireEvent.click(hide);
-    const show = screen.getByRole('button', { name: 'Show the side panel' });
-    expect(show).toHaveAttribute('aria-expanded', 'false');
-    expect(show).toHaveFocus();
-    expect(screen.queryByText(/values set/)).toBeNull();
-    fireEvent.click(show);
-    expect(screen.getByRole('button', { name: 'Hide the side panel' })).toHaveFocus();
-    expect(screen.getByText(/values set/)).toBeInTheDocument();
   });
 });
 

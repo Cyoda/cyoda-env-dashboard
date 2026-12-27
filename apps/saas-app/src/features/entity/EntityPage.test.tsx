@@ -814,10 +814,27 @@ describe('EntityPage side panel', () => {
     const user = userEvent.setup();
     renderPage();
     await loaded();
-    await user.click(screen.getByRole('button', { name: 'Hide the side panel' }));
+    await user.click(screen.getByRole('button', { name: 'Hide side panel' }));
     await user.click(item('$.note')!);
-    expect(screen.getByRole('button', { name: 'Show the side panel' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Show side panel' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('History of this field')).toBeNull();
+    // Nothing of it is left beside the data.
+    expect(screen.queryByRole('complementary', { name: 'Selected field' })).toBeNull();
+  });
+
+  it('gives the focus to the button that brings the panel back, and the other way round', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    const hide = screen.getByRole('button', { name: 'Hide side panel' });
+    expect(hide).toHaveAttribute('aria-expanded', 'true');
+    expect(hide).not.toHaveFocus();
+    await user.click(hide);
+    expect(screen.getByRole('button', { name: 'Show side panel' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Hide side panel' })).toHaveFocus();
+    expect(panel()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show side panel' })).toBeNull();
   });
 });
 });
@@ -885,7 +902,7 @@ describe('EntityPage timeline', () => {
     await loaded();
     await versionsBox();
     await waitFor(() => expect(version(/^Version 2,/)).toHaveAttribute('aria-selected', 'true'));
-    await user.click(screen.getByRole('button', { name: 'Hide the side panel' }));
+    await user.click(screen.getByRole('button', { name: 'Hide side panel' }));
     screen.getByRole('tree').focus();
     await user.keyboard('[[');
     expect(v()).toBe('a');
@@ -896,7 +913,7 @@ describe('EntityPage timeline', () => {
     release();
     await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
     expect(screen.getByRole('tree')).toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Show the side panel' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Show side panel' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('status')).not.toHaveTextContent('Loading');
     expect(screen.getByRole('status')).toHaveTextContent('This is version 1 of 2');
   });
@@ -1127,8 +1144,8 @@ describe('EntityPage compare', () => {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Compare with' }));
     const listed = [...document.querySelectorAll('.ant-select-item-option')].map((el) => el.textContent);
     expect(listed).toHaveLength(2);
-    expect(listed[0]).toMatch(/^version 2, /);
-    expect(listed[1]).toMatch(/^version 1, Created, /);
+    expect(listed[0]).toMatch(/^version 2, \d+ \w+ [\d: ]+$/);
+    expect(listed[1]).toMatch(/^version 1, \d+ \w+ [\d: ]+$/);
     fireEvent.click(document.querySelector('.ant-select-item-option[title^="version 1,"]')!);
     await waitFor(() => expect(withTx()).toBe('a'));
     await waitFor(() => expect(said()).toHaveTextContent(/^3 changes$/));

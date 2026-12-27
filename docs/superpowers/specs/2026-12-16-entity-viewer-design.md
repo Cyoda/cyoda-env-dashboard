@@ -115,7 +115,8 @@ steps through it.
 With nothing selected, the entity as a whole: how many values are set, how many more the model has, unique
 keys, keyboard shortcuts. With a field selected: path, full value, copy actions, types, unique key
 membership, history, and for a field inside a list the same field in every element (five, then all on
-request). The panel can be hidden.
+request). The panel can be hidden; the data then has the whole width, and the toolbar has the button that
+brings the panel back.
 
 ### 6.4 Search in the entity
 
@@ -159,8 +160,8 @@ chosen here: see section 11 of the [model-first design](./2026-12-26-model-first
 
 ### 6.6 Compare
 
-Compares the shown version with the one before, or with any other, chosen from a list with number,
-transition, time and person. The tree marks rows as changed, only in this version, or only in the other, and
+Compares the shown version with the one before, or with any other, chosen from a list with number
+and time. The tree marks rows as changed, only in this version, or only in the other, and
 names the version: "version 5: 240". Never "was", since the other version may be the newer one. It shows the
 number of changes and steps through them; a closed parent shows how many are inside. A version is never
 compared with itself.

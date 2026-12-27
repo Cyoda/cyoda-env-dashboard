@@ -61,6 +61,13 @@
   max-width: 440px;
 }
 
+/* Beside the data the search gives way, so that Show side panel stays in the same line. */
+@media (min-width: 1001px) {
+  .entity-page__search {
+    flex-basis: 150px;
+  }
+}
+
 .entity-page__end {
   display: flex;
   flex-wrap: wrap;
@@ -127,6 +134,11 @@
   min-height: 0;
   /* Its height comes from the page, not from the rows of the tree or the length of the side panel. */
   contain: size;
+}
+
+/* The side panel is hidden: the data has its room too. */
+.entity-page__main--alone {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* The tree draws only the rows in view, so its box needs a height: here the height of the row. */

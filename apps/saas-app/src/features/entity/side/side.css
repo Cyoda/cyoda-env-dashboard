@@ -13,11 +13,6 @@
   font-size: 13px;
 }
 
-.entity-side--hidden {
-  width: auto;
-  padding: 8px;
-}
-
 .entity-side__top {
   display: flex;
   justify-content: flex-end;

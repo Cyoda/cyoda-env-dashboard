@@ -431,6 +431,17 @@ test('at 1100 px the data keeps 480 px and its types beside the list and the sid
   await expect(row(page, '$.note').getByTestId('types')).toBeVisible();
   await expect(row(page, '$.note').getByTestId('types')).toHaveText('STRING');
   await expectNoSideways(page);
+
+  // Without the side panel the data has the whole width, and no less height.
+  const width = async (selector: string) => (await page.locator(selector).boundingBox())!.width;
+  const before = (await page.locator('.entity-page__data').boundingBox())!;
+  await page.getByRole('button', { name: 'Hide side panel' }).click();
+  await expect(panel(page)).toHaveCount(0);
+  expect(await width('.entity-page__data')).toBeCloseTo(await width('.entity-page__main'), 0);
+  expect((await page.locator('.entity-page__data').boundingBox())!.height).toBeGreaterThanOrEqual(before.height);
+  await expectNoSideways(page);
+  await page.getByRole('button', { name: 'Show side panel' }).click();
+  await expect(panel(page)).toBeVisible();
 });
 
 test('at 390 px nothing scrolls sideways, and the types are in the side panel', async ({ page, cyoda, model }) => {

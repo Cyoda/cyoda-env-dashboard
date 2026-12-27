@@ -100,14 +100,14 @@ describe('CompareWith', () => {
     expect(onOnly).toHaveBeenCalled();
   });
 
-  it('lists the other versions with number, transition, time and person, leaving out the shown one and the deletion', () => {
+  it('lists the other versions with number and time only, leaving out the shown one and the deletion', () => {
     setup();
     const select = screen.getByRole('combobox', { name: 'Compare with' });
     fireEvent.mouseDown(select);
     const listed = [...document.querySelectorAll('.ant-select-item-option')].map((el) => el.textContent);
     expect(listed).toEqual([
-      `version 2, SEND, ${whenText(VERSIONS[1].time)}, p2`,
-      `version 1, Created, ${whenText(VERSIONS[0].time)}, p1`,
+      `version 2, ${whenText(VERSIONS[1].time)}`,
+      `version 1, ${whenText(VERSIONS[0].time)}`,
     ]);
     fireEvent.click(document.querySelector('.ant-select-item-option[title^="version 1,"]')!);
     expect(onChoose).toHaveBeenCalledWith('a');
@@ -116,7 +116,7 @@ describe('CompareWith', () => {
   it('shows the version compared with as chosen', () => {
     setup();
     const group = screen.getByRole('group', { name: 'Comparison' });
-    expect(within(group).getByText(`version 2, SEND, ${whenText(VERSIONS[1].time)}, p2`)).toBeInTheDocument();
+    expect(within(group).getByText(`version 2, ${whenText(VERSIONS[1].time)}`)).toBeInTheDocument();
   });
 
   it('keeps only an empty live region while not comparing', () => {

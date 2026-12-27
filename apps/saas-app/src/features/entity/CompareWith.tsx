@@ -1,7 +1,7 @@
 import { useId, useMemo } from 'react';
 import { Button, Select } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons';
-import { versionLabel, type Version } from './lib/versions';
+import type { Version } from './lib/versions';
 import { whenText } from './timeline/format';
 import { usePressed } from './usePressed';
 
@@ -26,9 +26,9 @@ export interface CompareWithProps {
   onOnly(): void;
 }
 
-/** "version 4, SEND, 3 Dec 10:00, ada". */
+/** "version 4, 3 Dec 10:00". The timeline has the rest. */
 function choiceText(v: Version): string {
-  return [`version ${v.number}`, versionLabel(v), whenText(v.time), v.person].filter(Boolean).join(', ');
+  return `version ${v.number}, ${whenText(v.time)}`;
 }
 
 function countText(at: number, count: number): string {
@@ -70,7 +70,7 @@ export function CompareWith(props: CompareWithProps) {
             options={options}
             onChange={(value: string) => props.onChoose(value)}
             popupMatchSelectWidth={false}
-            style={{ minWidth: 260 }}
+            style={{ minWidth: 200 }}
           />
         </>
       )}
