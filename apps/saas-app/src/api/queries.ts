@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getEntityModelList } from './index';
 import type { EntityModelListItem } from './index';
 import { loadEntityCounts } from './entityStats';
+import { exportModel, type ExportFormat } from './models';
 import { getWorkflowGateway } from './workflows';
 import type { ModelRef, WorkflowDoc, WorkflowSummary } from './workflows/workflowDocTypes';
 
@@ -16,6 +17,7 @@ export const queryKeys = {
     [...queryKeys.workflows(), 'doc', modelRef, name] as const,
   entityModelList: () => ['entity-model-list'] as const,
   entityCounts: () => ['entity-counts'] as const,
+  modelExport: (ref: ModelRef, format: ExportFormat) => ['model-export', format, ref.entityName, ref.modelVersion] as const,
 };
 
 export function useWorkflowsList(modelRef: ModelRef | null = null): ReturnType<typeof useQuery<WorkflowSummary[]>> {
@@ -73,6 +75,15 @@ export function useEntityCounts() {
   return useQuery<ReadonlyMap<string, number>>({
     queryKey: queryKeys.entityCounts(),
     queryFn: loadEntityCounts,
+    staleTime: 0,
+  });
+}
+
+/** A model as cyoda-go exports it, as text. Read afresh each time it shows: a save or an import may have added fields. */
+export function useModelExport(ref: ModelRef, format: ExportFormat) {
+  return useQuery<string>({
+    queryKey: queryKeys.modelExport(ref, format),
+    queryFn: () => exportModel(ref, format),
     staleTime: 0,
   });
 }

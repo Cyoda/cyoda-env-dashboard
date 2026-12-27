@@ -3,7 +3,7 @@
  */
 
 import axios from './axios';
-import { exactResponse } from './exactJson';
+import { exactResponse, parseKeepingNumbers } from './exactJson';
 import type { ModelRef } from './workflows/workflowDocTypes';
 
 /**
@@ -14,6 +14,26 @@ export async function loadSimpleView(ref: ModelRef): Promise<unknown> {
   const config = { muteErrors: true, ...exactResponse } as unknown as Parameters<typeof axios.get>[1];
   const response = await axios.get<unknown>(
     `/model/export/SIMPLE_VIEW/${encodeURIComponent(ref.entityName)}/${ref.modelVersion}`,
+    config,
+  );
+  return response.data;
+}
+
+/** The formats cyoda-go exports a model in. */
+export type ExportFormat = 'SIMPLE_VIEW' | 'JSON_SCHEMA';
+
+const isSuccess = (status: number | undefined) => status !== undefined && status >= 200 && status < 300;
+
+/** Loads a model in one of the formats, as text, exactly as cyoda-go sent it. */
+export async function exportModel(ref: ModelRef, format: ExportFormat): Promise<string> {
+  const config = {
+    muteErrors: true,
+    // The problem of a failed call is read as always (problemOf).
+    transformResponse: (text: unknown, _headers: unknown, status?: number): unknown =>
+      typeof text === 'string' && !isSuccess(status) ? parseKeepingNumbers(text) : text,
+  } as unknown as Parameters<typeof axios.get>[1];
+  const response = await axios.get<string>(
+    `/model/export/${format}/${encodeURIComponent(ref.entityName)}/${ref.modelVersion}`,
     config,
   );
   return response.data;

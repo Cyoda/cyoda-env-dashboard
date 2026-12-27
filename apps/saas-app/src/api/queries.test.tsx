@@ -6,7 +6,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
-import { useWorkflowsList, useWorkflowDoc, useEntityModelList } from './queries';
+import { useWorkflowsList, useWorkflowDoc, useEntityModelList, useModelExport } from './queries';
+import { exportModel } from './models';
 import { getWorkflowGateway } from './workflows';
 import { makeMockGateway } from './workflows/__test_utils__/mockGateway';
 import { getEntityModelList } from './index';
@@ -18,6 +19,8 @@ vi.mock('./workflows', async () => {
     getWorkflowGateway: vi.fn(),
   };
 });
+
+vi.mock('./models', () => ({ exportModel: vi.fn() }));
 
 vi.mock('./index', async () => {
   const actual = await vi.importActual<any>('./index');
@@ -46,6 +49,34 @@ describe('query hooks', () => {
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
+
+  describe('useModelExport', () => {
+    const order = { entityName: 'Order', modelVersion: 1 };
+
+    it('keeps formats and versions apart', async () => {
+      vi.mocked(exportModel).mockImplementation(async (ref, format) => `${format} ${ref.modelVersion}`);
+      const read = async (modelVersion: number, format: 'SIMPLE_VIEW' | 'JSON_SCHEMA') => {
+        const { result } = renderHook(() => useModelExport({ ...order, modelVersion }, format), { wrapper });
+        await waitFor(() => expect(result.current.isSuccess).toBe(true));
+        return result.current.data;
+      };
+      expect(await read(1, 'SIMPLE_VIEW')).toBe('SIMPLE_VIEW 1');
+      expect(await read(1, 'JSON_SCHEMA')).toBe('JSON_SCHEMA 1');
+      expect(await read(2, 'SIMPLE_VIEW')).toBe('SIMPLE_VIEW 2');
+      expect(await read(2, 'JSON_SCHEMA')).toBe('JSON_SCHEMA 2');
+    });
+
+    it('reads again each time it shows, and has the text from before meanwhile', async () => {
+      queryClient.setDefaultOptions({ queries: { retry: false, staleTime: 300_000 } });
+      vi.mocked(exportModel).mockResolvedValueOnce('old').mockResolvedValueOnce('new');
+      const first = renderHook(() => useModelExport(order, 'SIMPLE_VIEW'), { wrapper });
+      await waitFor(() => expect(first.result.current.data).toBe('old'));
+      first.unmount();
+      const second = renderHook(() => useModelExport(order, 'SIMPLE_VIEW'), { wrapper });
+      expect(second.result.current.data).toBe('old');
+      await waitFor(() => expect(second.result.current.data).toBe('new'));
+    });
+  });
 
   describe('useWorkflowsList', () => {
     it('should fetch workflows list', async () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { loadSimpleView, validateData } from './models';
+import { exportModel, loadSimpleView, validateData } from './models';
 import axios from './axios';
 import { ExactNumber, exactResponse } from './exactJson';
 
@@ -24,6 +24,29 @@ describe('loadSimpleView', () => {
     vi.mocked(axios.get).mockResolvedValue({ data: {} });
     await loadSimpleView({ entityName: 'Purchase Order/x', modelVersion: 12 });
     expect(vi.mocked(axios.get).mock.calls[0][0]).toBe('/model/export/SIMPLE_VIEW/Purchase%20Order%2Fx/12');
+  });
+});
+
+describe('exportModel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('asks for the format, muted, and returns the text', async () => {
+    vi.mocked(axios.get).mockResolvedValue({ data: '{"model":{}}' });
+    await expect(exportModel({ entityName: 'Purchase Order/x', modelVersion: 12 }, 'JSON_SCHEMA')).resolves.toBe('{"model":{}}');
+    expect(axios.get).toHaveBeenCalledWith('/model/export/JSON_SCHEMA/Purchase%20Order%2Fx/12', expect.objectContaining({ muteErrors: true }));
+  });
+
+  it('leaves an answer as sent, and reads the problem of a failed call', async () => {
+    vi.mocked(axios.get).mockResolvedValue({ data: '' });
+    await exportModel({ entityName: 'Order', modelVersion: 1 }, 'SIMPLE_VIEW');
+    const { transformResponse } = vi.mocked(axios.get).mock.calls[0][1] as unknown as {
+      transformResponse(text: unknown, headers: unknown, status: number): unknown;
+    };
+    expect(transformResponse('{"10":1.0,"9":1}', {}, 200)).toBe('{"10":1.0,"9":1}');
+    expect(transformResponse('{"detail":"MODEL_NOT_FOUND"}', {}, 404)).toEqual({ detail: 'MODEL_NOT_FOUND' });
+    expect(transformResponse('<html>', {}, 502)).toBe('<html>');
   });
 });
 
