@@ -112,7 +112,7 @@ function Panel({ id, present, onChoose, onAll }: PanelProps) {
   );
 }
 
-/** The model shown, and the list to choose another one from. Choosing keeps the view: workflows, or else entities. */
+/** The model shown, and the list to choose another one from. Choosing keeps the view, or else shows the entities. */
 export function ModelMenu({ place }: { place: Place }) {
   const { model, tab } = place;
   const [open, setOpen] = useState(false);
@@ -170,7 +170,7 @@ export function ModelMenu({ place }: { place: Place }) {
           onAll={close}
           onChoose={(ref) => {
             close();
-            navigate(tabAddress(ref, tab === 'workflows' ? 'workflows' : 'entities'));
+            navigate(tabAddress(ref, tab ?? 'entities'));
           }}
         />
       )}

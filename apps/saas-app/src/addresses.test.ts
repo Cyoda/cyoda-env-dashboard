@@ -8,6 +8,7 @@ describe('addresses', () => {
     const model = { entityName: name, modelVersion: 12 };
     expect(placeOf(tabAddress(model, 'entities'))).toEqual({ model, tab: 'entities' });
     expect(placeOf(tabAddress(model, 'workflows'))).toEqual({ model, tab: 'workflows' });
+    expect(placeOf(tabAddress(model, 'schema'))).toEqual({ model, tab: 'schema' });
     expect(placeOf(entityAddress('e 1', model))).toEqual({ model, tab: 'entities', entityId: 'e 1' });
   });
 
@@ -31,6 +32,7 @@ describe('addresses', () => {
     expect(placeOf('/models/Order/1')).toEqual({ model });
     expect(placeOf('/models/Order/1/')).toEqual({ model });
     expect(placeOf('/models/Order/1/entities/')).toEqual({ model, tab: 'entities' });
+    expect(placeOf('/models/Order/1/schema/x')).toEqual({ model, tab: 'schema' });
     expect(placeOf('/models')).toEqual({});
     expect(placeOf('/login')).toEqual({});
     expect(placeOf('/')).toEqual({});
