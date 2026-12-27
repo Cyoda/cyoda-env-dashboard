@@ -4,7 +4,7 @@
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.7
  */
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Drawer, Input, Space, Typography } from 'antd';
 import type { TextAreaRef } from 'antd/es/input/TextArea';
 import { changesNumbers, keepsNumbers, parseExact } from '../../api/exactJson';
@@ -35,7 +35,8 @@ export const AdvancedSearchDrawer: React.FC<AdvancedSearchDrawerProps> = ({ open
   // JSON.stringify is the exact writer: an ExactNumber writes its own text, every digit.
   const [text, setText] = useState(() => draft?.text ?? (initial === undefined ? TEMPLATE : JSON.stringify(initial, null, 2)));
   const box = useRef<TextAreaRef>(null);
-  const waiting = draft !== undefined && text === draft.text;
+  const hint = useId();
+  const waiting = draft !== undefined && text.trim() === draft.text;
   const parsed = useMemo(() => {
     let value: unknown;
     try {
@@ -78,12 +79,14 @@ export const AdvancedSearchDrawer: React.FC<AdvancedSearchDrawerProps> = ({ open
         </Text>
         <Input.TextArea
           ref={box}
+          aria-label="Search criterion"
+          aria-describedby={waiting ? hint : undefined}
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={20}
           style={{ fontFamily: 'monospace', fontSize: 12 }}
         />
-        {waiting && <Text>Fill in the value.</Text>}
+        {waiting && <Text id={hint}>Fill in the value.</Text>}
         {!waiting && !parsed.ok && <Alert type="error" message={parsed.error} />}
       </Space>
     </Drawer>

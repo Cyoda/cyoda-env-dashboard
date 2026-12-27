@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Alert, Button, Input, Space, Spin, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { CaretDownOutlined, CaretRightOutlined } from '@ant-design/icons';
@@ -15,8 +15,8 @@ const { Text } = Typography;
 /** As many rows are drawn at a time; a model with more fields shows only its top level at first. */
 const MOST = 200;
 
-/** 18 px a level up to depth 6, then 8 px, as in the data of an entity. */
-const indent = (depth: number): CSSProperties => ({ paddingLeft: Math.min(depth, 6) * 18 + Math.max(0, depth - 6) * 8 });
+/** 18 px a level up to depth 6, then 8 px, as in the data of an entity; schema.css takes less in a narrow window. */
+const indent = (depth: number) => ({ '--indent': `${Math.min(depth, 6) * 18 + Math.max(0, depth - 6) * 8}px` }) as CSSProperties;
 
 /** Which rows are open: one answer for all, but for the rows in `except`. */
 interface Openness {
@@ -57,6 +57,13 @@ export function FieldsView({ modelRef }: { modelRef: ModelRef }) {
   const [openFound, setOpenFound] = useState(AS_BEFORE);
   const [limit, setLimit] = useState(MOST);
   const list = useRef<HTMLDivElement>(null);
+  // The first of the last rows shown: the keyboard goes on from there, as the button is gone.
+  const [resume, setResume] = useState<number>();
+  useEffect(() => {
+    if (resume === undefined) return;
+    list.current?.querySelectorAll<HTMLElement>('tbody > tr')[resume]?.focus({ preventScroll: true });
+    setResume(undefined);
+  }, [resume]);
   // Decided once: a field that is new later does not close the others.
   const small = useRef<boolean>();
 
@@ -79,7 +86,7 @@ export function FieldsView({ modelRef }: { modelRef: ModelRef }) {
       title: 'Field',
       key: 'name',
       render: (_, field) => (
-        <div style={indent(field.depth)}>
+        <div className="schema__field" style={indent(field.depth)}>
           <span className="schema__name">
             {field.container ? (
               <Button
@@ -102,7 +109,7 @@ export function FieldsView({ modelRef }: { modelRef: ModelRef }) {
       ),
     },
     { title: 'Path', key: 'path', className: 'schema__wide', render: (_, field) => <code data-testid="path">{field.path}</code> },
-    { title: 'Types', key: 'types', render: (_, field) => <code>{field.types}</code> },
+    { title: 'Types', key: 'types', render: (_, field) => <code className="schema__types">{field.types}</code> },
     { title: 'Unique keys', key: 'keys', className: 'schema__wide', render: (_, field) => <Keys field={field} /> },
     {
       title: 'Search',
@@ -145,8 +152,8 @@ export function FieldsView({ modelRef }: { modelRef: ModelRef }) {
         </div>
         <div role="status">{rows.length === 0 && 'No field has that in its name or path.'}</div>
         {rows.length > 0 && (
-          <div ref={list} tabIndex={-1} className="schema__fields">
-            <Table rowKey="path" columns={columns} dataSource={rows.slice(0, limit)} pagination={false} size="small" />
+          <div ref={list} className="schema__fields">
+            <Table rowKey="path" columns={columns} dataSource={rows.slice(0, limit)} pagination={false} size="small" onRow={() => ({ tabIndex: -1 })} />
           </div>
         )}
         {more > 0 && (
@@ -154,8 +161,7 @@ export function FieldsView({ modelRef }: { modelRef: ModelRef }) {
             className="schema__more"
             onClick={() => {
               setLimit(limit + MOST);
-              // The button goes with the last rows: the keyboard goes on from the table.
-              if (more <= MOST) list.current?.focus({ preventScroll: true });
+              if (more <= MOST) setResume(limit);
             }}
           >
             {`Show ${Math.min(MOST, more)} more of ${more.toLocaleString('en-GB')}`}

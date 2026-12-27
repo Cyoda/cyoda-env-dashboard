@@ -49,6 +49,15 @@
   overflow-wrap: anywhere;
 }
 
+/* The names of types stay whole. */
+.schema__fields .schema__types {
+  overflow-wrap: normal;
+}
+
+.schema__field {
+  padding-left: var(--indent);
+}
+
 .schema__name {
   display: flex;
   align-items: flex-start;
@@ -81,6 +90,11 @@
 @media (max-width: 767.98px) {
   .schema .schema__wide {
     display: none;
+  }
+
+  /* However deep, the name keeps its room, and the search stays in view. */
+  .schema__field {
+    padding-left: min(var(--indent) / 2, 54px);
   }
 
   .schema__keys-below {

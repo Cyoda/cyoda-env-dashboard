@@ -1,6 +1,6 @@
 import React from 'react';
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from 'antd';
 import { NUMBERS_OFF } from '../../../api/instances/findRequest';
@@ -133,6 +133,15 @@ describe('AdvancedSearchDrawer', () => {
     renderIt({ open: true, draft });
     expect(screen.getByRole('button', { name: /^Search$/ })).toBeDisabled();
     expect(screen.getByText('Fill in the value.')).toBeInTheDocument();
+    const box = screen.getByRole('textbox', { name: 'Search criterion' });
+    expect(box).toHaveAccessibleDescription('Fill in the value.');
+    // A new line at the end is no value.
+    fireEvent.change(box, { target: { value: `${draft.text}\n` } });
+    expect(screen.getByRole('button', { name: /^Search$/ })).toBeDisabled();
+    // A blank in the quotes is one.
+    fireEvent.change(box, { target: { value: `${draft.text.slice(0, draft.at)} ${draft.text.slice(draft.at)}` } });
+    expect(screen.getByRole('button', { name: /^Search$/ })).toBeEnabled();
+    expect(box).not.toHaveAccessibleDescription();
   });
 
   describe('in a browser that cannot keep every digit', () => {

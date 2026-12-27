@@ -43,9 +43,9 @@ export class Cyoda {
     await accepted(this.api.post(`model/${model.entityName}/${model.modelVersion}/changeLevel/${level}`));
   }
 
-  /** The model as the viewer reads it, as text. */
-  async exportModel(model: ModelRef): Promise<string> {
-    return (await accepted(this.api.get(`model/export/SIMPLE_VIEW/${model.entityName}/${model.modelVersion}`))).text();
+  /** The model in one of cyoda-go's formats, as text. */
+  async exportModel(model: ModelRef, format: 'SIMPLE_VIEW' | 'JSON_SCHEMA' = 'SIMPLE_VIEW'): Promise<string> {
+    return (await accepted(this.api.get(`model/export/${format}/${model.entityName}/${model.modelVersion}`))).text();
   }
 
   async lockModel(model: ModelRef): Promise<void> {

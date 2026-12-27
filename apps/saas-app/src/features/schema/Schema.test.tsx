@@ -198,6 +198,18 @@ describe('Fields', () => {
     expect(paths()).toHaveLength(100);
   });
 
+  it('goes on from the first new row when the last rows are shown', async () => {
+    answers.SIMPLE_VIEW = simpleView({ $: Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`.f${i}`, 'STRING'])) });
+    const { user } = setup();
+    await table();
+    await user.click(screen.getByRole('button', { name: 'Show 50 more of 50' }));
+    const all = paths();
+    expect(all).toHaveLength(250);
+    expect(rowOf(all[200]!)).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('link', { name: `Search by this: ${all[200]}` })).toHaveFocus();
+  });
+
   it('says that the model is not locked, and when it has no fields', async () => {
     answers.SIMPLE_VIEW = '{"currentState":"UNLOCKED","model":{"$":{}}}';
     setup();
@@ -298,6 +310,15 @@ describe('a view that cannot be loaded', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByText(text)).toBeNull());
     expect(await screen.findByRole('searchbox')).toBeInTheDocument();
+  });
+
+  it.each(['', '?view=json'])('%s shows a spinner while it is trying again', async (search) => {
+    answers.SIMPLE_VIEW = answers.JSON_SCHEMA = failure('down');
+    const { user } = setup(search);
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    get.mockImplementation(() => new Promise(() => undefined));
+    await user.click(again);
+    await waitFor(() => expect(document.querySelector('.ant-spin')).toBeInTheDocument());
   });
 
   it('leaves the other views working', async () => {

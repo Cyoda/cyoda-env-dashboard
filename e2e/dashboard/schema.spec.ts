@@ -26,9 +26,7 @@ test('shows the fields, and the JSON Schema as cyoda-go sent it', async ({ page,
 
   await page.getByRole('radiogroup', { name: 'View' }).getByText('JSON Schema').click();
   await expect(page).toHaveURL(`${schemaOf(model)}?view=json`);
-  const sent = page.waitForResponse((r) => r.url().includes('/model/export/JSON_SCHEMA/'));
-  await page.reload();
-  const text = await (await sent).text();
+  const text = await cyoda.exportModel(model, 'JSON_SCHEMA');
   await expect(code(page, 'JSON Schema')).toBeVisible();
   const saving = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download' }).click();
@@ -88,4 +86,18 @@ test('a JSON Schema that cannot be loaded leaves the other views working', async
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(code(page, 'JSON Schema')).toBeVisible();
   await expect(view(page, 'JSON Schema')).toBeChecked();
+});
+
+test('at 390 px a field deep in the model keeps its name readable and its search in view', async ({ page, cyoda, model }) => {
+  let sample: object = { aFieldWithARatherLongName_0123456789: 'x' };
+  for (let i = 0; i < 25; i++) sample = { [`level${i}`]: sample };
+  await cyoda.importModel(model, sample);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(schemaOf(model));
+  const search = page.getByRole('link', { name: /^Search by this: .*aFieldWithARatherLongName/ });
+  await search.scrollIntoViewIfNeeded();
+  const link = (await search.boundingBox())!;
+  expect(link.x + link.width).toBeLessThanOrEqual(390);
+  const name = (await page.getByText('aFieldWithARatherLongName_0123456789', { exact: true }).boundingBox())!;
+  expect(name.width).toBeGreaterThan(60);
 });
