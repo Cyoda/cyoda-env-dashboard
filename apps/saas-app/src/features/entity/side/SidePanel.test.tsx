@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { parseExact } from '../../../api/exactJson';
 import type { Json } from '../lib/json';
-import { parseSimpleView } from '../lib/model';
+import { parseSimpleView } from '../../../api/schema/model';
 import { visibleRows } from '../lib/rows';
 import type { Version } from '../lib/versions';
 import { utcText, whenText } from '../timeline/format';

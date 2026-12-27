@@ -1,7 +1,7 @@
 import { changesOf, compare, type Change } from './compare';
-import { kindOf, sameValue, type Json } from './json';
+import { getAt, kindOf, sameValue, type Json } from './json';
 import { removeAt, setAt } from './draft';
-import { getAt, isInside, type Path } from './path';
+import { isInside, type Path } from '../../../api/schema/path';
 
 /**
  * My changes moved onto a newer version. `data` is theirs with every change

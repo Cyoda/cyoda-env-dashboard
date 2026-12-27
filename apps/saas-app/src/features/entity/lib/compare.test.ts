@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseExact } from '../../../api/exactJson';
 import { changesOf, compare, type Change } from './compare';
-import { sameValue, type Json } from './json';
-import { formatPath, getAt } from './path';
+import { getAt, sameValue, type Json } from './json';
+import { formatPath } from '../../../api/schema/path';
 
 const parse = (text: string) => parseExact(text) as Json;
 const diff = (a: string, b: string) => compare(parse(a), parse(b));

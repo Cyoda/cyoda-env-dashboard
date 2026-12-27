@@ -1,4 +1,5 @@
 import { ExactNumber, type Json } from '../../../api/exactJson';
+import type { Path } from '../../../api/schema/path';
 
 export type { Json };
 export type Kind = 'null' | 'boolean' | 'string' | 'number' | 'list' | 'object';
@@ -89,4 +90,20 @@ function write(value: Json, indent: string, sort: boolean): string {
     default:
       return JSON.stringify(value);
   }
+}
+
+/** The value at a path, or undefined. Only own fields are read. */
+export function getAt(value: Json, path: Path): Json | undefined {
+  let current: Json = value;
+  for (const step of path) {
+    const kind = kindOf(current);
+    if (typeof step === 'number') {
+      if (kind !== 'list' || !Number.isInteger(step) || step < 0 || step >= (current as Json[]).length) return undefined;
+      current = (current as Json[])[step];
+    } else {
+      if (kind !== 'object' || !hasOwn(current as object, step)) return undefined;
+      current = (current as { [field: string]: Json })[step];
+    }
+  }
+  return current;
 }

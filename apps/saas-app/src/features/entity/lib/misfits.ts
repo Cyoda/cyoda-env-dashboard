@@ -1,4 +1,4 @@
-import type { Path } from './path';
+import type { Path } from '../../../api/schema/path';
 
 /** The misfits cyoda-go names, each at its path, and what could not be placed, as cyoda-go wrote it. */
 export interface Misfits {

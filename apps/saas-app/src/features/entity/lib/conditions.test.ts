@@ -10,7 +10,7 @@ vi.mock('../../../api/exactJson', async (orig) => ({
 import { canPick, conditionOf, findRequestOf, looseLists, NUMBERS_OFF, pickable, pickOff, pickText, type Pick } from './conditions';
 import { compare } from './compare';
 import type { Json } from './json';
-import { parseSimpleView } from './model';
+import { parseSimpleView } from '../../../api/schema/model';
 import { visibleRows, type Row } from './rows';
 
 const parse = (text: string) => parseExact(text) as Json;

@@ -1,6 +1,6 @@
 import { Button, Typography } from 'antd';
 import { showValue, type Json } from '../lib/json';
-import type { Path } from '../lib/path';
+import type { Path } from '../../../api/schema/path';
 import { historyOf, versionLabel, type Version } from '../lib/versions';
 import { utcText, whenText } from '../timeline/format';
 import type { useVersionData } from '../useEntity';

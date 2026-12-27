@@ -8,13 +8,14 @@
  */
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { App, Button, Radio, Result, Space, Spin, Tag, Typography } from 'antd';
+import { Button, Radio, Result, Space, Spin, Tag, Typography } from 'antd';
 import { CopyOutlined, DownloadOutlined } from '@ant-design/icons';
 import { modelName, tabAddress, workflowAddress } from '../../addresses';
 import type { ModelRef, WorkflowDoc } from '../../api/workflows';
 import { withAttachEntity } from '../../api/workflows/HttpWorkflowGateway';
 import { useWorkflowDoc, useWorkflowsList } from '../../api/queries';
 import { PageHeading } from '../../components/PageHeading';
+import { downloadText, useCopyText } from '../../components/textActions';
 import { WorkflowDiagram } from '../graph/LazyWorkflowDiagram';
 import { StateCount } from './StateCount';
 import { useStateCounts } from './useStateCounts';
@@ -24,18 +25,6 @@ const { Paragraph } = Typography;
 
 /** The JSON the JSON view shows, Export saves and Copy copies. Numbers kept as their text are written as they were read. */
 const jsonOf = (doc: WorkflowDoc) => JSON.stringify(doc, null, 2);
-
-function download(doc: WorkflowDoc) {
-  const url = URL.createObjectURL(new Blob([jsonOf(doc)], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${doc.name}.json`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  // A browser may start the download after the click has returned.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
 
 export interface WorkflowReadOnlyProps {
   modelRef: ModelRef;
@@ -63,7 +52,7 @@ function OtherWorkflows({ modelRef, name }: WorkflowReadOnlyProps) {
 }
 
 export const WorkflowReadOnly: React.FC<WorkflowReadOnlyProps> = ({ modelRef, name }) => {
-  const { message } = App.useApp();
+  const copy = useCopyText();
   const [view, setView] = useState<'graph' | 'json'>('graph');
   // The state chosen in the diagram, of the workflow it was chosen in.
   const [choice, setChoice] = useState<{ name: string; state?: string }>();
@@ -71,15 +60,6 @@ export const WorkflowReadOnly: React.FC<WorkflowReadOnlyProps> = ({ modelRef, na
   const query = useWorkflowDoc(modelRef, name);
   const doc = useMemo(() => (query.data ? withAttachEntity(query.data) : undefined), [query.data]);
   const counts = useStateCounts(modelRef, doc !== undefined);
-
-  const copy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      void message.success('Copied');
-    } catch {
-      void message.error('Could not copy');
-    }
-  };
 
   let body: React.ReactNode;
   if (query.isError) {
@@ -104,7 +84,7 @@ export const WorkflowReadOnly: React.FC<WorkflowReadOnlyProps> = ({ modelRef, na
               { label: 'JSON', value: 'json' },
             ]}
           />
-          <Button icon={<DownloadOutlined aria-hidden="true" />} onClick={() => download(doc)}>Export</Button>
+          <Button icon={<DownloadOutlined aria-hidden="true" />} onClick={() => downloadText(`${doc.name}.json`, jsonOf(doc))}>Export</Button>
           <Button icon={<CopyOutlined aria-hidden="true" />} onClick={() => void copy(jsonOf(doc))}>Copy</Button>
         </Space>
         {view === 'graph' && (

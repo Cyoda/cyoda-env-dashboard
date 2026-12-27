@@ -1,7 +1,7 @@
 import type { ChangeKind, DiffNode } from './compare';
-import { formatJson, hasOwn, kindOf, showValue, type Json } from './json';
-import { nodeAt, type Model, type ModelNode } from './model';
-import { formatPath, getAt, type Path } from './path';
+import { formatJson, getAt, hasOwn, kindOf, showValue, type Json } from './json';
+import { nodeAt, type Model, type ModelNode } from '../../../api/schema/model';
+import { formatPath, type Path } from '../../../api/schema/path';
 
 export interface RowsInput {
   data: Json;

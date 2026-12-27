@@ -1,7 +1,7 @@
 import { Alert, Button } from 'antd';
 import type { Change } from '../lib/compare';
 import { showValue } from '../lib/json';
-import { formatPath, type Path } from '../lib/path';
+import { formatPath, type Path } from '../../../api/schema/path';
 
 export interface RedoListProps {
   /** Changes of mine that a rebase could not place on the newer version. */

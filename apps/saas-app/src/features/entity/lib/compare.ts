@@ -1,5 +1,5 @@
 import { hasOwn, kindOf, sameValue, showValue, type Json } from './json';
-import type { Path } from './path';
+import type { Path } from '../../../api/schema/path';
 
 export type ChangeKind = 'changed' | 'added' | 'removed';
 

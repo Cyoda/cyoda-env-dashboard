@@ -10,7 +10,7 @@ import { ExactNumber, parseExact } from '../../../api/exactJson';
 import type { WorkflowDoc } from '../../../api/workflows/workflowDocTypes';
 import { SESSION_QUERY_KEY } from '../../../auth/session';
 import type { Json } from '../lib/json';
-import { parseSimpleView } from '../lib/model';
+import { parseSimpleView } from '../../../api/schema/model';
 import type { Version } from '../lib/versions';
 import { clockText } from '../timeline/format';
 import { Unstyled } from '../../../components/__tests__/unstyled';

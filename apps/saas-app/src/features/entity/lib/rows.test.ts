@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseExact } from '../../../api/exactJson';
 import { changesOf, compare } from './compare';
 import type { Json } from './json';
-import { parseSimpleView } from './model';
+import { parseSimpleView } from '../../../api/schema/model';
 import { ancestorIds, changedRows, copyText, hasFieldHistory, preview, visibleRows, type Row, type RowsInput } from './rows';
 
 const parse = (text: string) => parseExact(text) as Json;

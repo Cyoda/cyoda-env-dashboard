@@ -7,7 +7,7 @@ import { loadSimpleView } from '../../api/models';
 import { readStoredWorkflows } from '../../api/workflows/HttpWorkflowGateway';
 import type { ModelRef, WorkflowDoc } from '../../api/workflows/workflowDocTypes';
 import { formatJson, type Json } from './lib/json';
-import { parseSimpleView, type Model } from './lib/model';
+import { parseSimpleView, type Model } from '../../api/schema/model';
 import { continueRuns } from './lib/audit';
 import { buildVersions, markLoopbacks, type Version } from './lib/versions';
 
