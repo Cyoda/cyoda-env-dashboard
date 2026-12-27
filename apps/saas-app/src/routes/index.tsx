@@ -11,6 +11,7 @@ const screen = (pick: (m: Screens) => React.ComponentType) =>
     return { default: pick(m) };
   });
 
+const Models = screen((m) => m.Models);
 const Workflows = screen((m) => m.Workflows);
 const WorkflowReadOnly = screen((m) => m.WorkflowReadOnly);
 const Instances = screen((m) => m.Instances);
@@ -43,6 +44,7 @@ export const AppRoutes: React.FC = () => (
 
     <Route path="/" element={<AppLayout />}>
       <Route index element={<Navigate to={defaultRoute} replace />} />
+      <Route path="models" element={<Models />} />
       <Route path="workflows" element={<Workflows />} />
       <Route path="workflow/:entityName/:modelVersion/new" element={<WorkflowReadOnly />} />
       <Route path="workflow/:entityName/:modelVersion/:workflowName" element={<WorkflowReadOnly />} />

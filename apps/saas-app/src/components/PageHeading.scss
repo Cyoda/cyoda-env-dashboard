@@ -1,0 +1,8 @@
+// The same size on every page; the bar at the top does not cover it when it takes the focus.
+h1.ant-typography.page-heading {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.3;
+  scroll-margin-top: calc(var(--app-header-height, 64px) + 16px);
+  overflow-wrap: anywhere;
+}

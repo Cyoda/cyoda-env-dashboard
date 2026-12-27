@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { getEntityModelList } from './index';
 import type { EntityModelListItem } from './index';
+import { loadEntityCounts } from './entityStats';
 import { getWorkflowGateway } from './workflows';
 import type { ModelRef, WorkflowDoc, WorkflowSummary } from './workflows/workflowDocTypes';
 
@@ -13,6 +14,7 @@ export const queryKeys = {
   workflowDoc: (modelRef: ModelRef | null, name: string | undefined) =>
     [...queryKeys.workflows(), 'doc', modelRef, name] as const,
   entityModelList: () => ['entity-model-list'] as const,
+  entityCounts: () => ['entity-counts'] as const,
 };
 
 export function useWorkflowsList(modelRef: ModelRef | null = null): ReturnType<typeof useQuery<WorkflowSummary[]>> {
@@ -43,5 +45,14 @@ export function useEntityModelList() {
       const response = await getEntityModelList();
       return response.data ?? [];
     },
+  });
+}
+
+/** The number of entities of every model, read afresh. */
+export function useEntityCounts() {
+  return useQuery<ReadonlyMap<string, number>>({
+    queryKey: queryKeys.entityCounts(),
+    queryFn: loadEntityCounts,
+    staleTime: 0,
   });
 }
