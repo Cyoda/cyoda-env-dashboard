@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, Dropdown, Modal } from 'antd';
 import { DownOutlined } from '@ant-design/icons';
 import { useSession } from '../auth/useSession';
@@ -17,6 +17,18 @@ export function PersonMenu() {
   const { mode, toggleMode } = useThemeStore();
   const [dialog, setDialog] = useState<'version' | 'logout'>();
   const close = () => setDialog(undefined);
+  const [open, setOpen] = useState(false);
+
+  // The Escape that closes the menu is used up: the page under it does not also let go of a selected field.
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') event.preventDefault();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [open]);
+
   if (!session?.person) return null;
   const name = session.person.displayName;
 
@@ -24,6 +36,8 @@ export function PersonMenu() {
     <>
       <Dropdown
         trigger={['click']}
+        open={open}
+        onOpenChange={setOpen}
         placement="bottomRight"
         menu={{
           items: [

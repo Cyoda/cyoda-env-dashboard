@@ -11,6 +11,7 @@ export function EntityIdBox() {
   const [text, setText] = useState('');
   const [wrong, setWrong] = useState(false);
   const box = useRef<InputRef>(null);
+  const open = useRef<HTMLButtonElement>(null);
   const messageId = useId();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -29,8 +30,9 @@ export function EntityIdBox() {
       box.current?.focus();
       return;
     }
-    // The heading of the entity's page takes the focus, which it leaves in a text field.
-    box.current?.blur();
+    // The heading of the entity's page takes the focus, but not from a text field. When unsaved changes keep
+    // the person here, the focus comes back to the button.
+    open.current?.focus();
     navigate(entityAddress(id));
   };
 
@@ -56,7 +58,7 @@ export function EntityIdBox() {
           setText(event.target.value);
           setWrong(false);
         }}
-        suffix={text === '' ? <span /> : <Button type="link" size="small" htmlType="submit">Open</Button>}
+        suffix={text === '' ? <span /> : <Button ref={open} type="link" size="small" htmlType="submit">Open</Button>}
       />
       {wrong && <div id={messageId} role="alert" className="entity-id-box__wrong">That is not an entity ID</div>}
     </form>

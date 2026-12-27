@@ -85,6 +85,18 @@ describe('routes', () => {
     expect(router.state.location.pathname).toBe('/models');
   });
 
+  it('says when the address of a workflow cannot be read, and leads to the others', async () => {
+    at('/models/Order/1/workflows/%zz');
+    expect(await screen.findByText('This address names no workflow.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to workflows' })).toHaveAttribute('href', '/models/Order/1/workflows');
+  });
+
+  it('keeps the part after # when it leads elsewhere', async () => {
+    const router = at('/instances/abc?x=1#here');
+    await screen.findByText(/^entity/);
+    expect(router.state.location).toMatchObject({ pathname: '/entities/abc', search: '?x=1', hash: '#here' });
+  });
+
   it('sends a model alone to its entities, with query and state', async () => {
     const router = at({ pathname: '/models/a%20b/1', search: '?page=2', state: { x: 1 } });
     expect(await screen.findByText(/^entities/)).toBeInTheDocument();

@@ -29,7 +29,7 @@ function setup(entry: string | { pathname: string; search?: string; state?: unkn
   );
   return user;
 }
-const button = (name = 'Order 1') => screen.getByRole('button', { name });
+const button = (name = 'Model: Order 1') => screen.getByRole('button', { name });
 const box = () => screen.getByRole('combobox', { name: 'Filter models' });
 const options = () => screen.queryAllByRole('option').map((o) => o.getAttribute('aria-label'));
 const active = () => document.getElementById(box().getAttribute('aria-activedescendant') ?? '')?.getAttribute('aria-label');
@@ -73,7 +73,7 @@ describe('ModelMenu', () => {
     expect(at.pathname).toBe('/models/Customer/1/entities');
     expect(screen.queryByRole('listbox')).toBeNull();
     // Not in the filter any more, so that the heading of the page can take the focus.
-    expect(button('Customer 1')).toHaveFocus();
+    expect(button('Model: Customer 1')).toHaveFocus();
   });
 
   it('Enter after typing a name chooses its newest version', async () => {
@@ -135,6 +135,16 @@ describe('ModelMenu', () => {
     expect(screen.getByRole('status')).toHaveTextContent('No model has that name.');
     await user.keyboard('{ArrowDown}{Enter}');
     expect(at.pathname).toBe('/models/Order/1/entities');
+  });
+
+  it('draws the present model too when it is not among the first 100, and starts there', async () => {
+    list.value = loadedList(Array.from({ length: 300 }, (_, i) => item(`M${String(i).padStart(3, '0')}`, 1)));
+    const user = setup('/models/M250/1/entities');
+    await user.click(button('Model: M250 1'));
+    expect(screen.getAllByRole('group')).toHaveLength(101);
+    expect(screen.getByRole('option', { selected: true })).toHaveAccessibleName('M250 version 1');
+    expect(active()).toBe('M250 version 1');
+    expect(screen.getByText('199 more. Type a part of the name.')).toBeInTheDocument();
   });
 
   it('says when the list could not be loaded, and tries again', async () => {

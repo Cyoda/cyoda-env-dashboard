@@ -139,6 +139,31 @@ test('opens a model made after the start page was', async ({ page, cyoda }) => {
     await expect(heading(page, 'Entities')).toBeVisible();
     await expect(picker(page)).toHaveText(nameOf(late));
   });
+  // The picker reads the list each time it opens.
+  const later: ModelRef = { entityName: `E2E_later_${Date.now()}`, modelVersion: 1 };
+  await withModel(cyoda, later, async () => {
+    await picker(page).click();
+    await expect(page.getByRole('option', { name: `${later.entityName} version 1` })).toBeVisible();
+  });
+});
+
+test('a model with a space in its name opens in all its pages', async ({ page, cyoda }) => {
+  const model: ModelRef = { entityName: `E2E space ${Date.now()}`, modelVersion: 1 };
+  await withModel(cyoda, model, async () => {
+    const id = await storeEntity(cyoda, model, '{"code":"A1"}');
+    await page.goto('/models');
+    await page.getByRole('link', { name: `Workflows of ${nameOf(model)}` }).click();
+    await page.getByRole('row', { name: /^wf / }).getByRole('button', { name: 'Open' }).click();
+    await expect(heading(page, 'wf')).toBeVisible();
+    await expect(page.locator('[data-testid^="rf-state-"]').first()).toBeVisible();
+    await bar(page).getByRole('link', { name: 'Entities' }).click();
+    await page.getByRole('link', { name: id }).click();
+    await expect(tree(page)).toBeVisible();
+    await page.reload();
+    await expect(tree(page)).toBeVisible();
+    await expect(picker(page)).toHaveText(nameOf(model));
+    expect(new URL(page.url()).pathname).toBe(`/models/${encodeURIComponent(model.entityName)}/1/entities/${id}`);
+  });
 });
 
 test('with an unsaved edit the picker, a view, the id box and the logo each ask; staying keeps the edit', async ({ page, cyoda, model }) => {
@@ -172,6 +197,8 @@ test('with an unsaved edit the picker, a view, the id box and the logo each ask;
     // The field being edited is in the query.
     await expect(page).toHaveURL((url) => url.pathname === entityOf(model, id));
     await expect(code).toHaveValue('A2');
+    // The keyboard goes on from the bar.
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.app-bar')), name).toBe(true);
   }
   // The page was not left: the id is still there to be used.
   await expect(idBox(page)).toHaveValue(other);
@@ -181,6 +208,8 @@ test('pages that fill the window fit it, and with a long name nothing scrolls si
   const model: ModelRef = { entityName: `E2E_${Date.now()}_`.padEnd(80, 'LongName'), modelVersion: 1 };
   await withModel(cyoda, model, async () => {
     const id = await storeEntity(cyoda, model, '{"code":"A1"}');
+    const long = 'LongWorkflow'.repeat(7);
+    await cyoda.importWorkflow(model, workflow(long, { open: {} }));
     const down = () => page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
     for (const address of [entitiesOf(model), entityOf(model, id), workflowOf(model, 'wf')]) {
       await page.goto(address);
@@ -196,15 +225,20 @@ test('pages that fill the window fit it, and with a long name nothing scrolls si
     await page.goto(entityOf(model, id));
     await expect(heading(page, id).locator('code')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
+    // Between a phone and a desktop the box for an id stays usable: its hint can be read.
+    await page.setViewportSize({ width: 800, height: 800 });
+    expect((await idBox(page).boundingBox())!.width).toBeGreaterThanOrEqual(110);
+    expect(await page.evaluate(() => document.querySelector('.app-bar')!.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
     await page.setViewportSize({ width: 390, height: 800 });
-    for (const address of ['/models', workflowsOf(model), workflowOf(model, 'wf'), entitiesOf(model), entityOf(model, id)]) {
+    for (const address of ['/models', workflowsOf(model), workflowOf(model, 'wf'), workflowOf(model, long), entitiesOf(model), entityOf(model, id)]) {
       await page.goto(address);
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible();
       const sideways = () =>
         page.evaluate(() => [document.documentElement, document.querySelector('.saas-app-content')!].map((el) => el.scrollWidth - el.clientWidth));
       await expect.poll(sideways, address).toEqual([0, 0]);
       // Two rows, with every part in the window and none over another.
-      const parts = await page.locator('.app-bar > *:visible').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
+      const parts = await page.locator('.app-bar > :not(.app-bar__views):visible, .app-bar__views > *:visible').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON() as DOMRect));
       expect(new Set(parts.map((p) => (p.top + p.bottom) / 2 > 52)), address).toEqual(new Set([true, false]));
       for (const [i, a] of parts.entries()) {
         expect(a.left).toBeGreaterThanOrEqual(0);

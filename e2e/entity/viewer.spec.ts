@@ -442,6 +442,12 @@ test('at 390 px nothing scrolls sideways, and the types are in the side panel', 
   await expect(row(page, '$.note').getByTestId('types')).toBeHidden();
   await expect(page.locator('.entity-tree__head > :nth-child(3)')).toBeHidden();
   await expect(panel(page)).toContainText('STRING');
+
+  // The Escape that closes the person's menu does not also let go of the selected field.
+  const menu = await personMenu(page);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(row(page, '$.note')).toHaveAttribute('aria-selected', 'true');
 });
 
 for (const mode of ['light', 'dark'] as const) {

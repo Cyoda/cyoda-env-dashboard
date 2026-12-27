@@ -8,6 +8,7 @@ import { MemoryRouter } from 'react-router-dom';
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('../../api/axios', () => ({ default: { get } }));
 
+import { queryKeys } from '../../api/queries';
 import { Models } from './Models';
 
 const item = (modelName: string, modelVersion: number) => ({ id: `${modelName}${modelVersion}`, modelName, modelVersion, currentState: 'LOCKED' });
@@ -23,9 +24,9 @@ function answer({ models = MODELS, counts = COUNTS }: { models?: unknown; counts
   });
 }
 
-function setup() {
+function setup(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter><Models /></MemoryRouter>
     </QueryClientProvider>,
   );
@@ -52,6 +53,15 @@ describe('Models', () => {
     expect(document.title).toBe('Models');
     expect(screen.getByRole('link', { name: 'Workflows of Order 2' })).toHaveAttribute('href', '/models/Order/2/workflows');
     expect(screen.getByRole('link', { name: 'Entities of a b 1' })).toHaveAttribute('href', '/models/a%20b/1/entities');
+  });
+
+  it('shows the list read before at once, and reads it afresh: a model may be new', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 300_000 } } });
+    client.setQueryData(queryKeys.entityModelList(), [item('Order', 1)]);
+    answer({});
+    setup(client);
+    expect(screen.getByText('Order')).toBeInTheDocument();
+    expect(await screen.findByText('Invoice')).toBeInTheDocument();
   });
 
   it('filters by name', async () => {

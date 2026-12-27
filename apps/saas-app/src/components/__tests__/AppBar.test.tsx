@@ -74,6 +74,12 @@ describe('EntityIdBox', () => {
     expect(box()).not.toHaveFocus();
   });
 
+  it('leaves the focus on its button, where it comes back to when the page is not left', async () => {
+    const user = setup(<EntityIdBox />, `/entities/${ID.toLowerCase()}`);
+    await user.type(box(), `${ID}{Enter}`);
+    expect(screen.getByRole('button', { name: 'Open' })).toHaveFocus();
+  });
+
   it('has a button while it has text', async () => {
     const user = setup(<EntityIdBox />);
     expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
@@ -132,6 +138,20 @@ describe('PersonMenu in the bar', () => {
     expect(await screen.findByRole('menuitem', { name: 'Dark theme' })).toBeInTheDocument();
   });
 
+  it('keeps Escape to itself while it is open', async () => {
+    const user = setup(<AppBar />);
+    const taken: boolean[] = [];
+    const page = (event: KeyboardEvent) => taken.push(event.defaultPrevented);
+    document.addEventListener('keydown', page);
+    await open(user);
+    await user.keyboard('{Escape}');
+    // jsdom does not close it by Escape; the browser test sees that it does.
+    await user.click(screen.getByRole('menuitem', { name: 'Light theme' }));
+    await user.keyboard('{Escape}');
+    document.removeEventListener('keydown', page);
+    expect(taken).toEqual([true, false]);
+  });
+
   it('shows the version of the web pages, and no other', async () => {
     const user = setup(<AppBar />);
     await open(user);
@@ -159,7 +179,7 @@ describe('AppBar', () => {
       '/models/Order/1/entities',
     );
     const names = Array.from(document.querySelectorAll('header a, header button, header input')).map((el) => el.getAttribute('aria-label') ?? el.textContent);
-    expect(names).toEqual(['Cyoda, all models', 'Order 1', 'Workflows', 'Entities', 'Paste an entity ID', 'Ada']);
+    expect(names).toEqual(['Cyoda, all models', 'Model: Order 1', 'Workflows', 'Entities', 'Paste an entity ID', 'Ada']);
     expect(screen.getByRole('link', { name: 'Cyoda, all models' })).toHaveAttribute('href', '/models');
     expect(screen.getByText('sandbox')).toHaveAttribute('title', 'sandbox');
     expect(xhrOpen).not.toHaveBeenCalled();

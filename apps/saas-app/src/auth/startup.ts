@@ -1,12 +1,12 @@
 import { HelperStorage } from '../api';
 
-// A setting of earlier versions that nothing reads any more.
-const TECHNICAL_VIEW_KEY = 'cyoda_global_ui_settings';
+// Settings of earlier versions that nothing reads any more: the Technical view, and the folded menu.
+const OLD_KEYS = ['cyoda_global_ui_settings', 'cyoda-sass-app-storage'];
 const OLD_AUTH_PREFIXES = ['oidc.', '@@auth0'];
 
 /**
  * Cleans up what earlier versions left in the browser. Tokens are not kept
- * there any more, and the Technical view no longer exists.
+ * there any more, and neither the Technical view nor the menu exists.
  */
 export function prepareBrowserState(): void {
   new HelperStorage().remove('auth');
@@ -14,7 +14,7 @@ export function prepareBrowserState(): void {
     .filter((key) => OLD_AUTH_PREFIXES.some((prefix) => key.startsWith(prefix)))
     .forEach((key) => localStorage.removeItem(key));
 
-  localStorage.removeItem(TECHNICAL_VIEW_KEY);
+  OLD_KEYS.forEach((key) => localStorage.removeItem(key));
   reloadWhenRestoredFromCache();
 }
 

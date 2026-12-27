@@ -47,7 +47,7 @@ function OtherWorkflows({ modelRef, name }: WorkflowReadOnlyProps) {
   const { data = [] } = useWorkflowsList(modelRef);
   if (data.length < 2) return null;
   return (
-    <nav aria-label="Workflows of this model" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px' }}>
+    <nav aria-label="Workflows of this model" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', overflowWrap: 'anywhere' }}>
       {data.map((workflow) => (
         <Link
           key={workflow.name}

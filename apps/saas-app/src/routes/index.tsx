@@ -1,6 +1,6 @@
 import React from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { Spin } from 'antd';
+import { Link, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Space, Spin, Typography } from 'antd';
 import { AppLayout } from '../components/AppLayout';
 import { MODELS, placeOf, readModel, segment, tabAddress, workflowAddress } from '../addresses';
 import { useWorkflowDoc } from '../api/queries';
@@ -28,7 +28,20 @@ const usePlace = () => placeOf(useLocation().pathname);
 
 function OneWorkflow() {
   const { workflow } = usePlace();
-  return <ModelScreen>{(modelRef) => <WorkflowReadOnly modelRef={modelRef} name={workflow ?? ''} />}</ModelScreen>;
+  return (
+    <ModelScreen>
+      {(modelRef) =>
+        workflow ? (
+          <WorkflowReadOnly modelRef={modelRef} name={workflow} />
+        ) : (
+          <Space>
+            <Typography.Text>This address names no workflow.</Typography.Text>
+            <Link to={tabAddress(modelRef, 'workflows')}>Back to workflows</Link>
+          </Space>
+        )
+      }
+    </ModelScreen>
+  );
 }
 
 // One entity. The id names it, and the entity names its model: any other part of the address is the viewer's.
@@ -37,9 +50,10 @@ function Entity() {
   return entityId ? <EntityPage key={entityId} entityId={entityId} /> : <Navigate to={MODELS} replace />;
 }
 
-/** To another address in the place of this one, with the state. */
+/** To another address in the place of this one, with the state and the part after #. */
 function Instead({ to }: { to: string }) {
-  return <Navigate to={to} replace state={useLocation().state} />;
+  const { hash, state } = useLocation();
+  return <Navigate to={`${to}${hash}`} replace state={state} />;
 }
 
 /** A model alone leads to its entities. */

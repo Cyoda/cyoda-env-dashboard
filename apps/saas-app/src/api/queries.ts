@@ -39,13 +39,15 @@ export function useWorkflowDoc(modelRef: ModelRef | null, name: string, enabled 
   });
 }
 
-export function useEntityModelList() {
+/** The models. `afresh`: a list read before is shown and read again, as a pipeline may have made a model since. */
+export function useEntityModelList({ afresh = false }: { afresh?: boolean } = {}) {
   return useQuery<EntityModelListItem[]>({
     queryKey: queryKeys.entityModelList(),
     queryFn: async () => {
       const response = await getEntityModelList();
       return response.data ?? [];
     },
+    ...(afresh ? { staleTime: 0 } : {}),
   });
 }
 

@@ -22,7 +22,7 @@ interface VersionRow {
 }
 
 export function Models() {
-  const models = useEntityModelList();
+  const models = useEntityModelList({ afresh: true });
   const counts = useEntityCounts();
   const [filter, setFilter] = useState('');
   const rows = useMemo<VersionRow[]>(

@@ -40,6 +40,14 @@ describe('WorkflowDiagram', () => {
     expect(screen.queryByText(/may round numbers/)).toBeNull();
   });
 
+  it('draws the workflow of a model whatever its name is, and starts anew for another model', () => {
+    const { rerender } = render(<WorkflowDiagram modelRef={{ ...ref, entityName: 'Order 2 (EU)' }} doc={doc} />);
+    expect(screen.queryByText('This workflow cannot be drawn.')).toBeNull();
+    expect(editor.props!.document.session.workflows.map((w) => w.name)).toEqual(['wf']);
+    rerender(<WorkflowDiagram modelRef={ref} doc={doc} />);
+    expect(editor.mounted).toBe(2);
+  });
+
   it('updates the counts without starting the editor again', () => {
     const { rerender } = render(<WorkflowDiagram modelRef={ref} doc={doc} />);
     rerender(<WorkflowDiagram modelRef={{ ...ref }} doc={structuredClone(doc)} counts={{ open: 5 }} />);

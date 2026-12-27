@@ -7,7 +7,7 @@ import { useEntityModelList } from '../api/queries';
 import type { ModelRef } from '../api/workflows/workflowDocTypes';
 import { modelGroups } from './modelGroups';
 
-/** As many names are drawn; the filter finds the others. */
+/** As many names are drawn, and the present model's; the filter finds the others. */
 const MOST = 100;
 
 interface PanelProps {
@@ -19,7 +19,7 @@ interface PanelProps {
 
 /** The filter and the list under it. The focus stays in the filter; the keys go through the versions. */
 function Panel({ id, present, onChoose, onAll }: PanelProps) {
-  const { data, isError, refetch } = useEntityModelList();
+  const { data, isError, refetch } = useEntityModelList({ afresh: true });
   const [filter, setFilter] = useState('');
   // Where the keys are; until they are used, or after typing, there is none.
   const [moved, setMoved] = useState<number>();
@@ -30,11 +30,11 @@ function Panel({ id, present, onChoose, onAll }: PanelProps) {
   const groups = useMemo(() => modelGroups(data ?? [], filter), [data, filter]);
   const drawn = useMemo(() => {
     let at = 0;
-    return groups.slice(0, MOST).map(({ name, versions }) => ({
+    return groups.filter(({ name }, i) => i < MOST || name === present?.entityName).map(({ name, versions }) => ({
       name,
       options: versions.map((modelVersion) => ({ at: at++, ref: { entityName: name, modelVersion } })),
     }));
-  }, [groups]);
+  }, [groups, present?.entityName]);
   const options = drawn.flatMap((group) => group.options);
   // From the model shown, or from the first one found.
   const start = filter.trim() === '' && present ? Math.max(0, options.findIndex(({ ref }) => sameModel(ref, present))) : 0;
@@ -61,7 +61,7 @@ function Panel({ id, present, onChoose, onAll }: PanelProps) {
   if (data === undefined) note = isError ? 'The models could not be loaded.' : 'Loading…';
   else if (data.length === 0) note = 'This environment has no models.';
   else if (groups.length === 0) note = 'No model has that name.';
-  else if (groups.length > MOST) note = `${groups.length - MOST} more. Type a part of the name.`;
+  else if (groups.length > drawn.length) note = `${groups.length - drawn.length} more. Type a part of the name.`;
 
   return (
     <div id={id} className="model-menu__panel">
@@ -155,6 +155,7 @@ export function ModelMenu({ place }: { place: Place }) {
         ref={button}
         className="model-menu__button"
         title={label}
+        aria-label={model ? `Model: ${label}` : undefined}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}

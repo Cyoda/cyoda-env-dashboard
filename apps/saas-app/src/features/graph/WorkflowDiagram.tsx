@@ -50,8 +50,9 @@ function read(text: string): { document?: WorkflowEditorDocument; problem?: stri
 export default function WorkflowDiagram({ modelRef, doc, counts, overlays: given, onStateChosen }: WorkflowDiagramProps) {
   const narrow = useNarrow();
   const dark = useDarkTheme();
-  const { entityName, modelVersion } = modelRef;
-  const text = useMemo(() => JSON.stringify({ entityName, modelVersion, workflows: [doc] }), [entityName, modelVersion, doc]);
+  // The editor refuses a model's name that cyoda-go accepts, such as one with a space. It shows none, so it gets another.
+  const text = useMemo(() => JSON.stringify({ entityName: 'Model', modelVersion: 1, workflows: [doc] }), [doc]);
+  const places = layoutKey(modelRef, doc.name);
   const { document, problem } = useMemo(() => read(text), [text]);
   const overlays = useMemo(
     (): StateOverlays =>
@@ -77,10 +78,10 @@ export default function WorkflowDiagram({ modelRef, doc, counts, overlays: given
       <div className="workflow-diagram" data-testid="workflow-diagram">
         <WorkflowEditor
           // The editor reads its document once, when it mounts.
-          key={text}
+          key={places + text}
           document={document}
           mode="inspect"
-          localStorageKey={layoutKey(modelRef, doc.name)}
+          localStorageKey={places}
           layoutOptions={narrow ? undefined : LAYOUT}
           chrome={CHROME}
           theme={dark ? DIAGRAM_THEMES.dark : DIAGRAM_THEMES.light}

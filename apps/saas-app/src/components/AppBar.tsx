@@ -18,8 +18,10 @@ export function AppBar() {
         <AppLogo size="m" />
       </Link>
       <ModelMenu place={place} />
-      <ModelTabs place={place} />
-      <EntityIdBox />
+      <div className="app-bar__views">
+        <ModelTabs place={place} />
+        <EntityIdBox />
+      </div>
       <span className="app-bar__environment" title={session?.environmentName}>{session?.environmentName}</span>
       <PersonMenu />
     </header>
