@@ -82,7 +82,7 @@ export const Workflows: React.FC<WorkflowsProps> = ({ modelRef }) => {
   const existingNames = workflows.map((w) => w.name);
 
   return (
-    <div style={{ padding: 24 }}>
+    <>
       <Space direction="vertical" size="large" style={{ width: '100%' }}>
         <Space size="middle" wrap>
           <PageHeading title={`${modelName(modelRef)} · Workflows`}>Workflows</PageHeading>
@@ -146,6 +146,6 @@ export const Workflows: React.FC<WorkflowsProps> = ({ modelRef }) => {
           onCancel={closeDialog}
         />
       )}
-    </div>
+    </>
   );
 };

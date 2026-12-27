@@ -10,7 +10,6 @@
   width: 100%;
   min-width: 0;
   min-height: var(--app-page-height, 0);
-  padding: 16px;
 }
 
 /* What is left of the page, at least 280 px. Its rows do not make it taller: they scroll in the table. */
@@ -19,11 +18,4 @@
   min-height: 280px;
   min-width: 0;
   contain: size;
-}
-
-/* On a narrow screen the width goes to the table, as on the entity page. */
-@media (max-width: 767.98px) {
-  .entities-page {
-    padding: 16px 0;
-  }
 }

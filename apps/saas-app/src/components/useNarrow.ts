@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-/** Below antd's `md` breakpoint (768 px) the menu no longer fits beside the page. */
+/** Below antd's `md` breakpoint (768 px) the bar takes two rows (AppBar.scss). */
 export const NARROW_QUERY = '(max-width: 767.98px)';
 
 function subscribe(onChange: () => void): () => void {

@@ -53,7 +53,7 @@ export const WorkflowReadOnly: React.FC<WorkflowReadOnlyProps> = ({ modelRef, na
   if (!doc) return <Spin style={{ margin: 24 }} />;
 
   return (
-    <div style={{ padding: 16 }}>
+    <>
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
         <Space align="center" wrap>
           <PageHeading title={`${modelName(modelRef)} · ${doc.name}`}>{doc.name}</PageHeading>
@@ -84,6 +84,6 @@ export const WorkflowReadOnly: React.FC<WorkflowReadOnlyProps> = ({ modelRef, na
         )}
         {view === 'json' && <ConfigView doc={doc} />}
       </Space>
-    </div>
+    </>
   );
 };
