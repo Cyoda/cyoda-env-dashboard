@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { App, Button, theme, Typography, type InputRef } from 'antd';
 import { Link, useBlocker, useLocation, useNavigate, type Location } from 'react-router-dom';
+import { MODELS, modelName, placeOf, tabAddress } from '../../addresses';
 import { keepsNumbers } from '../../api/exactJson';
 import { writeFindRequest, type FindRequest } from '../../api/instances/findRequest';
 import { readJson } from '../../api/readJson';
@@ -31,8 +32,9 @@ import { Header, type EditActionsProps } from './Header';
 import { Notice } from './Notice';
 import { EditLine, PathBack, SearchLine, Toolbar } from './Toolbar';
 import { isNotFound, statusOf, useEntity, useVersion, useVersionData } from './useEntity';
-import { useViewState } from './useViewState';
+import { useOwnAddress, useViewState } from './useViewState';
 import { ChoiceSwitch } from './ChoiceSwitch';
+import { useHidable } from './useHidable';
 import { WorkflowView } from './run/WorkflowView';
 import './EntityPage.css';
 
@@ -69,12 +71,16 @@ function withAll(set: ReadonlySet<string>, more: Iterable<string>): ReadonlySet<
   return out ?? set;
 }
 
-/** The version in an address: going to another one leaves the edit. */
+/** The version in an address. */
 const versionIn = (location: Location) => new URLSearchParams(location.search).get('v');
 
+/** Another page, another entity or another version: going there leaves the edit. The model in the address does not count. */
+const leaves = (now: Location, next: Location) =>
+  placeOf(now.pathname).entityId !== placeOf(next.pathname).entityId || versionIn(now) !== versionIn(next);
+
 /**
- * The history state of Instances when it opened this entity from a result: Back to Instances takes it
- * along, and Instances shows that result again. Instances reads it, so only its kind is checked here.
+ * The history state of the list of entities when it opened this entity from a result: Back to entities takes
+ * it along, and the list shows that result again. The list reads it, so only its kind is checked here.
  */
 function cameFrom(state: unknown): Record<string, unknown> | undefined {
   if (typeof state !== 'object' || state === null) return undefined;
@@ -84,17 +90,16 @@ function cameFrom(state: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/** The list of Instances, of the entity's model when it is known. */
-function instancesLink(ref: ModelRef | undefined): string {
-  if (ref === undefined) return '/instances';
-  const params = new URLSearchParams({ entityName: ref.entityName, modelVersion: String(ref.modelVersion) });
-  return `/instances?${params.toString()}`;
+/** The way back: to the entities of the model, or to all models while none is known. */
+function BackLink({ modelRef, from }: { modelRef?: ModelRef; from?: Record<string, unknown> }) {
+  if (modelRef === undefined) return <Link to={MODELS} className="entity-page__back">All models</Link>;
+  return <Link to={tabAddress(modelRef, 'entities')} state={from} className="entity-page__back">Back to entities</Link>;
 }
 
 /**
  * One entity: its data as a tree or as JSON, with search, the versions in
  * the address and the notices about what is shown. The id names the entity,
- * and the entity names its model. The address holds the version, the field,
+ * and the entity names its model, which the address gets when it names another. The address holds the version, the field,
  * the view and the part open alone; never a value. Other parameters, such as
  * the model in an address from before, are left as they are and not read.
  */
@@ -102,11 +107,13 @@ export function EntityPage({ entityId }: EntityPageProps) {
   const { message, modal } = App.useApp();
   const { token } = theme.useToken();
   const [view, setView, keepInEntry] = useViewState();
-  const entry = useLocation().state;
+  const { state: entry, pathname } = useLocation();
   const from = useMemo(() => cameFrom(entry), [entry]);
   const person = useSession().session?.person?.id;
   const entity = useEntity(entityId);
   const { latest, versions, deleted } = entity;
+  useOwnAddress(entityId, entity.ref);
+  const back = <BackLink modelRef={entity.ref ?? placeOf(pathname).model} from={from} />;
 
   // The version shown: the one in the address, if it exists, else the latest.
   const latestTx = latest.data?.meta?.transactionId;
@@ -449,7 +456,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
   const blocker = useBlocker(
     useCallback(
       ({ currentLocation, nextLocation }: { currentLocation: Location; nextLocation: Location }) =>
-        toKeep && (currentLocation.pathname !== nextLocation.pathname || versionIn(currentLocation) !== versionIn(nextLocation)),
+        toKeep && leaves(currentLocation, nextLocation),
       [toKeep],
     ),
   );
@@ -774,7 +781,8 @@ export function EntityPage({ entityId }: EntityPageProps) {
   );
   const onCopy = useCallback((row: Row, what: 'value' | 'path') => void copy(copyText(row, what)), [copy]);
   const onOpenAlone = useCallback((row: Row) => setView({ alone: formatPath(row.path) }), [setView]);
-  const [panelShown, setPanelShown] = useState(true);
+  const panel = useHidable();
+  const audit = useHidable();
 
   const count = tree ? found.here.length : jsonHits;
   const step = (direction: 1 | -1) => {
@@ -1090,7 +1098,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
         {notFound ? (
           <>
             <Typography.Text>There is no entity with this id, or you may not see it.</Typography.Text>{' '}
-            <Link to={instancesLink(entity.ref)} state={from}>Back to Instances</Link>
+            {back}
           </>
         ) : (
           <>
@@ -1122,14 +1130,10 @@ export function EntityPage({ entityId }: EntityPageProps) {
   return (
     <div ref={pageRef} className="entity-page app-page-fill" style={colours}>
       <div className="entity-page__top">
-        {!notFound && (
-          <Link to={instancesLink(entity.ref)} state={from} className="entity-page__back">
-            Back to Instances
-          </Link>
-        )}
+        {!notFound && back}
         <Header
           entityId={entityId}
-          modelRef={entity.ref}
+          title={`${entity.ref ? `${modelName(entity.ref)} ·` : 'Entity'} ${entityId.slice(0, 8)}`}
           state={envelope?.meta?.state}
           deleted={deleted !== undefined}
           onCopyId={() => void copy(entityId)}
@@ -1173,23 +1177,30 @@ export function EntityPage({ entityId }: EntityPageProps) {
           layout={timelineLayout}
           onLayout={setTimelineLayout}
         />
-        <ChoiceSwitch
-          label="Show"
-          value={inWorkflow ? 'workflow' : 'data'}
-          choices={[
-            { label: 'Data', value: 'data' },
-            { label: 'Workflow', value: 'workflow', off: editing ? FINISH_FIRST : undefined },
-          ]}
-          onChange={(show) => {
-            if (editing) {
-              if (show === 'workflow') void message.info(FINISH_FIRST);
-              return;
-            }
-            // The tree asks for the focus of its row again when it comes back: not for an edit that is over.
-            setFocusRequest(undefined);
-            setView({ show });
-          }}
-        />
+        <div className="entity-page__views">
+          <ChoiceSwitch
+            label="Show"
+            value={inWorkflow ? 'workflow' : 'data'}
+            choices={[
+              { label: 'Data', value: 'data' },
+              { label: 'Workflow', value: 'workflow', off: editing ? FINISH_FIRST : undefined },
+            ]}
+            onChange={(show) => {
+              if (editing) {
+                if (show === 'workflow') void message.info(FINISH_FIRST);
+                return;
+              }
+              // The tree asks for the focus of its row again when it comes back: not for an edit that is over.
+              setFocusRequest(undefined);
+              setView({ show });
+            }}
+          />
+          {inWorkflow && data !== undefined && !audit.shown && (
+            <Button ref={audit.button} aria-expanded={false} onClick={audit.show}>
+              Show audit
+            </Button>
+          )}
+        </div>
         {!inWorkflow && (
           <>
             <Toolbar
@@ -1231,6 +1242,8 @@ export function EntityPage({ entityId }: EntityPageProps) {
                 if (jsonEditing) void copy(typedJson ?? draftText);
                 else if (part !== undefined) void copy(formatJson(part));
               }}
+              onShowPanel={panel.shown ? undefined : panel.show}
+              showPanelRef={panel.button}
             />
             <CompareWith
               active={comparing && tree}
@@ -1284,9 +1297,12 @@ export function EntityPage({ entityId }: EntityPageProps) {
           cut={entity.eventsCut}
           onOpenVersion={onOpenVersion}
           onCopy={(text) => void copy(text)}
+          auditShown={audit.shown}
+          onHideAudit={audit.hide}
+          hideAuditRef={audit.button}
         />
       ) : (
-        <div className="entity-page__main">
+        <div className={`entity-page__main${panel.shown ? '' : ' entity-page__main--alone'}`}>
           <div ref={dataRef} className="entity-page__data" onBlur={onDataBlur}>
             {body}
             {/* Only an attempt that failed, or a value left with its problem, is announced: not every keystroke. */}
@@ -1294,7 +1310,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
               {announced}
             </div>
           </div>
-          {data !== undefined && (
+          {data !== undefined && panel.shown && (
             <SidePanel
               row={selectedRow}
               data={data}
@@ -1306,8 +1322,8 @@ export function EntityPage({ entityId }: EntityPageProps) {
               onOpenVersion={onOpenVersion}
               onCopy={(text) => void copy(text)}
               onOpenAlone={onOpenAlone}
-              shown={panelShown}
-              onShown={setPanelShown}
+              onHide={panel.hide}
+              hideRef={panel.button}
               editor={editing && tree ? draft.tree : undefined}
               note={jsonEditing && selectedRow !== undefined ? 'Edit this in the JSON, or go back to the tree.' : undefined}
               onEdited={(row) => setFocusRequest({ id: row.id })}
@@ -1342,7 +1358,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
             // As text: history keeps state as a structured clone, which would lose the digits of an ExactNumber.
             onShow={(request: FindRequest) => {
               keepInEntry({ picks: writePicks({ ticked, state: pickedState }) });
-              navigate(instancesLink(request.modelRef), { state: writeFindRequest(request) });
+              navigate(tabAddress(request.modelRef, 'entities'), { state: writeFindRequest(request) });
             }}
           />
         </div>

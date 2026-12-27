@@ -25,6 +25,7 @@ func TestAllowed(t *testing.T) {
 		{"PUT", "/entity/JSON/" + anID, "/entity/JSON/{id}", params{"id": anID}, true},
 		{"PUT", "/entity/JSON/" + anID + "/Approve%20it", "/entity/JSON/{id}/{transition}", params{"id": anID, "transition": "Approve it"}, true},
 		{"POST", "/search/direct/Order/1", "/search/direct/{name}/{version}", params{"name": "Order", "version": "1"}, false},
+		{"GET", "/entity/stats", "/entity/stats", nil, false},
 		{"POST", "/entity/stats/Order/1/query", "/entity/stats/{name}/{version}/query", params{"name": "Order", "version": "1"}, false},
 		{"POST", "/entity/stats/Purchase%20Order/12/query", "/entity/stats/{name}/{version}/query", params{"name": "Purchase Order", "version": "12"}, false},
 		{"GET", "/model/export/SIMPLE_VIEW/Order/1", "/model/export/SIMPLE_VIEW/{name}/{version}", params{"name": "Order", "version": "1"}, false},
@@ -51,7 +52,7 @@ func TestAllowed(t *testing.T) {
 
 func TestRefused(t *testing.T) {
 	for _, c := range []string{
-		"DELETE /entity/Order/1", "DELETE /model/Order/1", "GET /entity/stats", "POST /entity/JSON/Order/1",
+		"DELETE /entity/Order/1", "DELETE /model/Order/1", "POST /entity/JSON/Order/1",
 		"GET /clients", "POST /clients", "GET /oauth/keys/trusted", "GET /admin/x",
 		"GET /platform-api/entity/fetch/transitions",
 		// Validating a model's data changes nothing; reading the transitions neither. Nothing else of either.
@@ -69,8 +70,9 @@ func TestRefused(t *testing.T) {
 		// Versions
 		"GET /entity/Order/0", "GET /entity/Order/01", "GET /entity/Order/+1", "GET /entity/Order/-1", "GET /entity/Order/",
 		"GET /entity/Order/12345678901", "GET /entity/Order/%31", "GET /entity/Order/1%0A", "GET /entity/Order/1\n", "GET /entity/Order/١",
-		// Grouped statistics: a query with a body, of one model, and nothing else under /entity/stats
+		// Statistics: the entities of every model, and a query with a body, of one model; nothing else under /entity/stats
 		"GET /entity/stats/Order/1/query", "PUT /entity/stats/Order/1/query", "DELETE /entity/stats/Order/1/query",
+		"GET /entity/stats/", "GET /entity/stats/states", "GET /entity/Stats", "DELETE /entity/stats",
 		"POST /entity/stats", "POST /entity/stats/states", "POST /entity/stats/Order/1", "POST /entity/stats/states/Order/1",
 		"POST /entity/stats/Order/0/query", "POST /entity/stats/Order/x/query", "POST /entity/stats//1/query",
 		"POST /entity/stats/Order/1/query/", "POST /entity/stats/Order/1/Query", "POST /entity/stats/a%2Fb/1/query",

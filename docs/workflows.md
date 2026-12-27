@@ -17,13 +17,13 @@ which existing entities the action affects.
 
 ## What the screen offers
 
-Choose an entity model at the top of the Workflows screen. The table lists the
-model's workflows in their stored order, with name, description, active or
+Choose a model on the start page, or in the bar at the top, and open its
+Workflows. The table lists the model's workflows in their stored order, with name, description, active or
 inactive, and initial state.
 
 | Action | What it does |
 | --- | --- |
-| Open | Shows the workflow read-only, as a diagram or as JSON, with an Export button that saves the JSON as a file |
+| Open | Shows the workflow read-only, as a diagram or as JSON, with an Export button that saves the JSON as a file and a Copy button that puts it on the clipboard. Links above it lead to the model's other workflows |
 | Import workflow | Imports a workflow file into the chosen model. A workflow of the same name is replaced in its place; a new name is added at the end |
 | Activate, Deactivate | Switches one workflow on or off, in its place |
 | Duplicate | Copies a workflow under a new name. The copy is stored inactive, at the end of the list |

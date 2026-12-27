@@ -15,8 +15,6 @@
   box-sizing: border-box;
   min-width: 0;
   min-height: var(--app-page-height, 0);
-  /* As on the list of Instances. */
-  padding: 16px;
 }
 
 .entity-page__top {
@@ -26,17 +24,18 @@
   min-width: 0;
 }
 
+/* Data or Workflow, and on the right what brings the audit back: as high with the button as without. */
+.entity-page__views {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .entity-page__tray {
   position: sticky;
   bottom: 0;
   z-index: 3;
-}
-
-/* On a narrow screen the width goes to the data. */
-@media (max-width: 767.98px) {
-  .entity-page {
-    padding: 16px 0;
-  }
 }
 
 .entity-page__header {
@@ -68,6 +67,13 @@
 .entity-page__search {
   flex: 1 1 250px;
   max-width: 440px;
+}
+
+/* Beside the data the search gives way, so that Show side panel stays in the same line. */
+@media (min-width: 1001px) {
+  .entity-page__search {
+    flex-basis: 150px;
+  }
 }
 
 .entity-page__end {
@@ -136,6 +142,11 @@
   min-height: 0;
   /* Its height comes from the page, not from the rows of the tree or the length of the side panel. */
   contain: size;
+}
+
+/* The side panel is hidden: the data has its room too. */
+.entity-page__main--alone {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* The tree draws only the rows in view, so its box needs a height: here the height of the row. */
@@ -220,4 +231,10 @@
 
 .entity-page__back {
   align-self: flex-start;
+}
+
+/* The id is the heading, in the code font. */
+.entity-page__id code {
+  font-family: var(--entity-page-mono);
+  font-size: 20px;
 }

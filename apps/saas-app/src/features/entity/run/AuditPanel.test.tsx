@@ -25,7 +25,7 @@ const RUN = run(ID, [version(4, ID)], [ev('WORKFLOW_FOUND', { workflowName: 'wf'
 function props(more: Partial<AuditPanelProps>): AuditPanelProps {
   return {
     scope: 'version', onScope: vi.fn(), severity: 'ALL', onSeverity: vi.fn(), runs: [RUN], later: [], onChoose: vi.fn(),
-    onOpenVersion: vi.fn(), onCopy: vi.fn(), loading: false, failed: false, onRetry: vi.fn(), cut: false, ...more,
+    onOpenVersion: vi.fn(), onCopy: vi.fn(), loading: false, failed: false, onRetry: vi.fn(), cut: false, onHide: vi.fn(), ...more,
   };
 }
 const show = (more: Partial<AuditPanelProps> = {}) => {

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -6,10 +6,11 @@ import { AxiosError, AxiosHeaders } from 'axios';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
-import { Instances } from '../Instances';
+import { placeOf } from '../../../addresses';
+import type { ModelRef } from '../../../api/workflows';
+import { Entities } from '../Entities';
 import { getInstancesGateway, readFindRequest, writeFindRequest, type FindRequest } from '../../../api/instances';
 import { useSearchJob, useSearchPage, type FoundEntity, type SearchJob } from '../../../api/instances/searchJob';
-import { useEntityModelList } from '../../../api/queries';
 import { ExactNumber } from '../../../api/exactJson';
 import { Unstyled } from '../../../components/__tests__/unstyled';
 import { utcText, whenText } from '../../../components/time';
@@ -24,14 +25,16 @@ vi.mock('../../../api/instances/searchJob', async () => {
   return { ...actual, useSearchJob: vi.fn(), useSearchPage: vi.fn() };
 });
 
-vi.mock('../../../api/queries', async () => {
-  const actual = await vi.importActual<typeof import('../../../api/queries')>('../../../api/queries');
-  return { ...actual, useEntityModelList: vi.fn() };
-});
-
 function Where() {
   const location = useLocation();
   return <p>{`at ${location.pathname}${location.search}`}</p>;
+}
+
+/** The page as the routes show it: its model comes from the address. */
+function AtModel() {
+  const { model } = placeOf(useLocation().pathname);
+  const key = JSON.stringify(model);
+  return <Entities key={key} modelRef={useMemo(() => JSON.parse(key) as ModelRef, [key])} />;
 }
 
 /** Where the router is, and a way to go Back as the browser does. */
@@ -53,9 +56,8 @@ function renderAt(url: Entry, before: Entry[] = []) {
         <MemoryRouter initialEntries={[...before, url]} initialIndex={before.length}>
           <Spy />
           <Routes>
-            <Route path="/instances" element={<Instances />} />
-            <Route path="/instances/:id" element={<Where />} />
-            <Route path="*" element={<Where />} />
+            <Route path="/models/:name/:version/entities" element={<AtModel />} />
+                        <Route path="*" element={<Where />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>
@@ -93,36 +95,33 @@ const PAGES = new Map<number, unknown>([
 type SearchPageResult = ReturnType<typeof useSearchPage>;
 const NO_PAGE = { data: undefined, isLoading: false, isError: false, error: null };
 
-const MODELS = { data: [{ id: '1', modelName: 'shipment', modelVersion: 1 }, { id: '2', modelName: 'order', modelVersion: 1 }], isLoading: false, isSuccess: true, isError: false };
-
 beforeEach(() => {
   current = DONE;
   vi.mocked(useSearchJob).mockImplementation((_ref, condition) => (condition === undefined ? IDLE : current));
   vi.mocked(useSearchPage).mockImplementation((j, n) => (j.state === 'done' ? PAGES.get(n) ?? NO_PAGE : NO_PAGE) as SearchPageResult);
-  vi.mocked(useEntityModelList).mockReturnValue(MODELS as unknown as ReturnType<typeof useEntityModelList>);
 });
 
-describe('Instances — basic shell', () => {
+describe('Entities — basic shell', () => {
   beforeEach(() => { vi.mocked(getInstancesGateway).mockReset(); });
 
-  it('renders the heading and the model picker', () => {
+  it('has its heading and names the browser tab; the model is chosen elsewhere', () => {
     vi.mocked(getInstancesGateway).mockReturnValue({
       list: vi.fn().mockResolvedValue(mkPage([])),
       search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
     } as any);
-    renderAt('/instances');
-    expect(screen.getByRole('heading', { name: /Instances/ })).toBeInTheDocument();
-    // Model picker (combobox role)
-    expect(screen.getByRole('combobox')).toBeInTheDocument();
+    renderAt('/models/Customer/1/entities');
+    expect(screen.getByRole('heading', { name: 'Entities' })).toBeInTheDocument();
+    expect(document.title).toBe('Customer 1 · Entities');
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 
   it('fills the window, and the table takes what is left', async () => {
     const list = vi.fn().mockResolvedValue(mkPage([{ entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW' }]));
     vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as unknown as ReturnType<typeof getInstancesGateway>);
-    renderAt('/instances?entityName=Customer&modelVersion=1');
+    renderAt('/models/Customer/1/entities');
     const table = await screen.findByRole('table');
-    expect(screen.getByRole('heading', { name: 'Instances' }).closest('.app-page-fill')).not.toBeNull();
-    expect(table.closest('.instances-page__table')).not.toBeNull();
+    expect(screen.getByRole('heading', { name: 'Entities' }).closest('.app-page-fill')).not.toBeNull();
+    expect(table.closest('.entities-page__table')).not.toBeNull();
   });
 
   it('with entityName + modelVersion in URL: calls list and renders one row per item', async () => {
@@ -133,7 +132,7 @@ describe('Instances — basic shell', () => {
     vi.mocked(getInstancesGateway).mockReturnValue({
       list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
     } as any);
-    renderAt('/instances?entityName=Customer&modelVersion=1');
+    renderAt('/models/Customer/1/entities');
     await waitFor(() => expect(screen.getByText('e1')).toBeInTheDocument());
     expect(screen.getByText('e2')).toBeInTheDocument();
     expect(list).toHaveBeenCalledWith(
@@ -142,21 +141,21 @@ describe('Instances — basic shell', () => {
     );
   });
 
-  it('opens an entity at its id alone: the entity names its model', async () => {
+  it('opens an entity under its model', async () => {
     const list = vi.fn().mockResolvedValue(mkPage([
       { entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW' },
     ]));
     vi.mocked(getInstancesGateway).mockReturnValue({
       list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
     } as any);
-    renderAt('/instances?entityName=Customer&modelVersion=1');
+    renderAt('/models/Customer/1/entities');
     const user = userEvent.setup();
     expect(await screen.findByText('e1')).toBeInTheDocument();
     // A click anywhere on the row opens the entity; there is no Open button and no Action column.
     expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('columnheader').map((th) => th.textContent)).not.toContain('Action');
     await clickRow(user, 'e1');
-    expect(await screen.findByText('at /instances/e1')).toBeInTheDocument();
+    expect(await screen.findByText('at /models/Customer/1/entities/e1')).toBeInTheDocument();
     // From the plain list, there is no result to come back to.
     expect(seen.state).toBeNull();
   });
@@ -165,33 +164,33 @@ describe('Instances — basic shell', () => {
     const user = userEvent.setup();
     const list = vi.fn().mockResolvedValue(mkPage([{ entityId: 'e/1', entityName: 'Customer', modelVersion: 1, state: 'NEW' }]));
     vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as unknown as ReturnType<typeof getInstancesGateway>);
-    renderAt('/instances?entityName=Customer&modelVersion=1');
+    renderAt('/models/Customer/1/entities');
     const link = await screen.findByRole('link', { name: 'e/1' });
-    expect(link).toHaveAttribute('href', '/instances/e%2F1');
+    expect(link).toHaveAttribute('href', '/models/Customer/1/entities/e%2F1');
     // A new tab: the browser opens it, and the row does not open the entity here as well.
     for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }]) {
       fireEvent.click(link, modifier);
-      expect(seen.pathname).toBe('/instances');
+      expect(seen.pathname).toBe('/models/Customer/1/entities');
     }
     // So does a click on the row with a modifier.
     fireEvent.click(within(rowOf('e/1')).getAllByRole('cell')[2], { metaKey: true });
-    expect(seen.pathname).toBe('/instances');
+    expect(seen.pathname).toBe('/models/Customer/1/entities');
     act(() => link.focus());
     await user.keyboard('{Enter}');
-    expect(await screen.findByText('at /instances/e%2F1')).toBeInTheDocument();
+    expect(await screen.findByText('at /models/Customer/1/entities/e%2F1')).toBeInTheDocument();
   });
 
   it('selecting text in a row does not open the entity', async () => {
     const list = vi.fn().mockResolvedValue(mkPage([{ entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW' }]));
     vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as unknown as ReturnType<typeof getInstancesGateway>);
-    renderAt('/instances?entityName=Customer&modelVersion=1');
+    renderAt('/models/Customer/1/entities');
     const state = await screen.findByText('NEW');
     const range = document.createRange();
     range.selectNodeContents(state);
     window.getSelection()!.removeAllRanges();
     window.getSelection()!.addRange(range);
     fireEvent.click(state);
-    expect(seen.pathname).toBe('/instances');
+    expect(seen.pathname).toBe('/models/Customer/1/entities');
     window.getSelection()!.removeAllRanges();
   });
 
@@ -202,7 +201,7 @@ describe('Instances — basic shell', () => {
       { entityId: 'e1', entityName: 'Customer', modelVersion: 1, state: 'NEW', creationDate: created, lastUpdateTime: updated },
     ]));
     vi.mocked(getInstancesGateway).mockReturnValue({ list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn() } as unknown as ReturnType<typeof getInstancesGateway>);
-    renderAt('/instances?entityName=Customer&modelVersion=1');
+    renderAt('/models/Customer/1/entities');
     const row = await screen.findByRole('row', { name: /e1/ });
     const headers = screen.getAllByRole('columnheader').map((th) => th.textContent);
     expect(headers).not.toContain('Current Workflow');
@@ -221,7 +220,7 @@ describe('Instances — basic shell', () => {
     vi.mocked(getInstancesGateway).mockReturnValue({
       list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
     } as any);
-    renderAt('/instances?entityName=Customer&modelVersion=1');
+    renderAt('/models/Customer/1/entities');
     await waitFor(() => expect(screen.getByText('e1')).toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: /Next/i }));
     await waitFor(() => {
@@ -233,7 +232,7 @@ describe('Instances — basic shell', () => {
   });
 });
 
-describe('Instances — entity-IDs filter', () => {
+describe('Entities — entity-IDs filter', () => {
   beforeEach(() => { vi.mocked(getInstancesGateway).mockReset(); });
 
   it('typing IDs and clicking Search calls list with entityIds', async () => {
@@ -241,7 +240,7 @@ describe('Instances — entity-IDs filter', () => {
     vi.mocked(getInstancesGateway).mockReturnValue({
       list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
     } as any);
-    renderAt('/instances?entityName=Customer&modelVersion=1');
+    renderAt('/models/Customer/1/entities');
     await waitFor(() => expect(list).toHaveBeenCalled());
     list.mockClear();
     await userEvent.type(screen.getByPlaceholderText(/Search by id/i), 'a, b, c');
@@ -260,7 +259,7 @@ describe('Instances — entity-IDs filter', () => {
     vi.mocked(getInstancesGateway).mockReturnValue({
       list, search: vi.fn(), load: vi.fn(), loadChanges: vi.fn(),
     } as any);
-    renderAt('/instances?entityName=Customer&modelVersion=1');
+    renderAt('/models/Customer/1/entities');
     await waitFor(() => expect(list).toHaveBeenCalledTimes(1));   // initial load
     list.mockClear();
     const ids = Array.from({ length: 101 }, (_, i) => `id-${i}`).join(',');
@@ -285,10 +284,10 @@ const REQUEST: FindRequest = {
   ],
   columns: ['$.amount', '$.legs[*].mode', '$.note'],
 };
-const ADDRESS = '?entityName=shipment&modelVersion=1';
+const ADDRESS = '/models/shipment/1/entities';
 /** The entry as the browser keeps it: state goes through a structured clone. */
 const withFind = (request: FindRequest, more: Record<string, unknown> = {}): Entry => ({
-  pathname: '/instances', search: ADDRESS, state: structuredClone({ ...writeFindRequest(request), ...more }),
+  pathname: ADDRESS, search: '', state: structuredClone({ ...writeFindRequest(request), ...more }),
 });
 const lastSearch = () => vi.mocked(useSearchJob).mock.calls.at(-1)!;
 /** A click on a row, away from its link, as a person clicks it: on its state. */
@@ -303,7 +302,7 @@ function plainList() {
   return { list, search };
 }
 
-describe('Instances — the results of a search with conditions', () => {
+describe('Entities — the results of a search with conditions', () => {
   beforeEach(() => { vi.mocked(getInstancesGateway).mockReset(); });
 
   it('shows a chip per condition and a column per searched field, numbers digit for digit', async () => {
@@ -325,7 +324,7 @@ describe('Instances — the results of a search with conditions', () => {
     // The plain list is not asked for.
     expect(list).not.toHaveBeenCalled();
     await userEvent.click(within(rowOf('e1')).getByRole('link', { name: 'e1' }));
-    expect(await screen.findByText('at /instances/e1')).toBeInTheDocument();
+    expect(await screen.findByText('at /models/shipment/1/entities/e1')).toBeInTheDocument();
     // The link takes this entry along, as a click on the row does.
     expect(seen.state).toEqual({ from: { ...writeFindRequest(REQUEST), page: 0, job: 'j1' } });
   });
@@ -337,22 +336,22 @@ describe('Instances — the results of a search with conditions', () => {
     await user.click(screen.getByRole('button', { name: `Remove $.amount = ${BIG}` }));
     expect(chips()).toEqual(['$.legs[*].mode = "SEA"', 'state = SENT']);
     expect(JSON.stringify(lastSearch()[1])).toBe(JSON.stringify({ type: 'group', operator: 'AND', conditions: [sea, sent] }));
-    expect(seen.search).toBe(ADDRESS);
-    expect(seen.pathname).toBe('/instances');
+    expect(seen.search).toBe('');
+    expect(seen.pathname).toBe(ADDRESS);
 
     // Open a result and come Back: the smaller search is there.
     await clickRow(user, 'e1');
-    expect(await screen.findByText('at /instances/e1')).toBeInTheDocument();
+    expect(await screen.findByText('at /models/shipment/1/entities/e1')).toBeInTheDocument();
     act(() => go(-1));
     expect(chips()).toEqual(['$.legs[*].mode = "SEA"', 'state = SENT']);
-    // The entry was replaced, not added: Back once more leaves Instances.
+    // The entry was replaced, not added: Back once more leaves the list.
     const kept = seen.state;
     act(() => go(-1));
     expect(await screen.findByText('at /start')).toBeInTheDocument();
 
     // A reload reads the entry as the browser kept it.
     view.unmount();
-    renderAt({ pathname: '/instances', search: ADDRESS, state: structuredClone(kept) });
+    renderAt({ pathname: ADDRESS, search: '', state: structuredClone(kept) });
     expect(chips()).toEqual(['$.legs[*].mode = "SEA"', 'state = SENT']);
   });
 
@@ -366,14 +365,14 @@ describe('Instances — the results of a search with conditions', () => {
     expect(list).toHaveBeenCalledWith(ref, { pageSize: 20, pageNumber: 0 });
     expect(lastSearch()[1]).toBeUndefined();
     expect(readFindRequest(seen.state)).toBeUndefined();
-    expect(seen.search).toBe(ADDRESS);
+    expect(seen.search).toBe('');
   });
 
   it('runs the advanced search as a job too, and shows more than 1,000 matches page by page', async () => {
     const user = userEvent.setup();
     current = MANY;
     const { search } = plainList();
-    renderAt(`/instances${ADDRESS}`);
+    renderAt(ADDRESS);
     expect(await screen.findByText('p1')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Advanced search' }));
     const drawer = await screen.findByRole('dialog', { name: 'Advanced search' });
@@ -387,7 +386,7 @@ describe('Instances — the results of a search with conditions', () => {
       `{"type":"group","operator":"AND","conditions":[{"type":"simple","jsonPath":"$.amount","operatorType":"GREATER_THAN","value":${BIG}}]}`,
     );
     expect(search).not.toHaveBeenCalled();
-    expect(seen.search).toBe(ADDRESS);
+    expect(seen.search).toBe('');
     expect(screen.getByRole('status')).toHaveTextContent('1,204 found');
     expect(screen.getByText('Page 1 of 61')).toBeInTheDocument();
     expect(useSearchPage).toHaveBeenLastCalledWith(MANY, 0, 20);
@@ -480,23 +479,9 @@ describe('Instances — the results of a search with conditions', () => {
     expect(refetch).toHaveBeenCalled();
   });
 
-  it('choosing another model drops the conditions', async () => {
-    const user = userEvent.setup();
-    const { list } = plainList();
-    renderAt(withFind(REQUEST));
-    const picker = screen.getByRole('combobox');
-    await user.clear(picker);
-    await user.type(picker, 'order.1');
-    await waitFor(() => expect(seen.search).toBe('?entityName=order&modelVersion=1'));
-    expect(screen.queryByRole('list', { name: 'Conditions' })).not.toBeInTheDocument();
-    expect(readFindRequest(seen.state)).toBeUndefined();
-    expect(lastSearch()[1]).toBeUndefined();
-    await waitFor(() => expect(list).toHaveBeenCalledWith({ entityName: 'order', modelVersion: 1 }, { pageSize: 20, pageNumber: 0 }));
-  });
-
   it('a search of another model in the state is not shown', () => {
     const { list } = plainList();
-    renderAt({ ...(withFind(REQUEST) as object), search: '?entityName=order&modelVersion=1' } as Entry);
+    renderAt({ ...(withFind(REQUEST) as object), pathname: '/models/order/1/entities' } as Entry);
     expect(screen.queryByRole('list', { name: 'Conditions' })).not.toBeInTheDocument();
     expect(lastSearch()[1]).toBeUndefined();
     expect(list).toHaveBeenCalled();
@@ -569,10 +554,10 @@ describe('Instances — the results of a search with conditions', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }));
     // The entry keeps the page and the job that found it; the address stays as it was.
     expect(seen.state).toMatchObject({ page: 1, job: 'j1' });
-    expect(seen.search).toBe(ADDRESS);
+    expect(seen.search).toBe('');
     await clickRow(user, 'e21');
-    expect(await screen.findByText('at /instances/e21')).toBeInTheDocument();
-    // The entity gets this entry's state, for its own Back to Instances.
+    expect(await screen.findByText('at /models/shipment/1/entities/e21')).toBeInTheDocument();
+    // The entity gets this entry's state, for its own Back to entities.
     expect(seen.state).toEqual({ from: { ...writeFindRequest(REQUEST), page: 1, job: 'j1' } });
     expect(readFindRequest(structuredClone(seen.state).from)).toEqual(readFindRequest(writeFindRequest(REQUEST)));
     vi.mocked(useSearchJob).mockClear();
@@ -605,7 +590,7 @@ describe('Instances — the results of a search with conditions', () => {
   });
 });
 
-describe('Instances — the pages of a result', () => {
+describe('Entities — the pages of a result', () => {
   beforeEach(() => {
     vi.mocked(getInstancesGateway).mockReset();
     current = MANY;
@@ -625,7 +610,7 @@ describe('Instances — the pages of a result', () => {
     expect(screen.getByText('Page 61 of 61')).toBeInTheDocument();
     expect(useSearchPage).toHaveBeenLastCalledWith(MANY, 60, 20);
     expect(seen.state).toMatchObject({ page: 60, job: 'j1' });
-    expect(seen.search).toBe(ADDRESS);
+    expect(seen.search).toBe('');
     // Off now, and still focused: a button that is off keeps the focus.
     expect(button('Last')).toHaveAttribute('aria-disabled', 'true');
     expect(button('Next')).toHaveAttribute('aria-disabled', 'true');
@@ -657,7 +642,7 @@ describe('Instances — the pages of a result', () => {
     await user.keyboard('2{Enter}');
     expect(screen.getByText('Page 2 of 61')).toBeInTheDocument();
     await clickRow(user, 'e21');
-    expect(await screen.findByText('at /instances/e21')).toBeInTheDocument();
+    expect(await screen.findByText('at /models/shipment/1/entities/e21')).toBeInTheDocument();
     act(() => go(-1));
     expect(screen.getByText('Page 2 of 61')).toBeInTheDocument();
   });
@@ -721,7 +706,7 @@ describe('Instances — the pages of a result', () => {
   });
 });
 
-describe('Instances — the focus stays', () => {
+describe('Entities — the focus stays', () => {
   beforeEach(() => { vi.mocked(getInstancesGateway).mockReset(); });
 
   it.each([
@@ -785,7 +770,7 @@ describe('Instances — the focus stays', () => {
   ])('the Advanced search drawer gives it back to its button when it closes with %s', async (_, closer) => {
     const user = userEvent.setup();
     plainList();
-    renderAt(`/instances${ADDRESS}`);
+    renderAt(ADDRESS);
     const button = screen.getByRole('button', { name: 'Advanced search' });
     await user.click(button);
     const drawer = await screen.findByRole('dialog', { name: 'Advanced search' });
@@ -797,7 +782,7 @@ describe('Instances — the focus stays', () => {
   it('the Advanced search drawer gives it back to its button after Escape and after Search', async () => {
     const user = userEvent.setup();
     plainList();
-    renderAt(`/instances${ADDRESS}`);
+    renderAt(ADDRESS);
     const button = screen.getByRole('button', { name: 'Advanced search' });
     await user.click(button);
     const box = within(await screen.findByRole('dialog', { name: 'Advanced search' })).getByRole('textbox');
@@ -818,7 +803,7 @@ describe('Instances — the focus stays', () => {
   });
 });
 
-describe('Instances — sorting, as cyoda-go sorts', () => {
+describe('Entities — sorting, as cyoda-go sorts', () => {
   beforeEach(() => { vi.mocked(getInstancesGateway).mockReset(); });
   const header = (name: string) => screen.getByRole('columnheader', { name });
   const sorts = () => lastSearch()[3];
@@ -850,7 +835,7 @@ describe('Instances — sorting, as cyoda-go sorts', () => {
     expect(seen.state).toMatchObject({ page: 0, sort: '@creationDate:asc' });
     expect(header('Created')).toHaveAttribute('aria-sort', 'ascending');
     expect(screen.getByText('Page 1 of 61')).toBeInTheDocument();
-    expect(seen.search).toBe(ADDRESS);
+    expect(seen.search).toBe('');
 
     await user.click(header('Created'));
     expect(sorts()).toEqual(['@creationDate:desc']);
@@ -882,7 +867,7 @@ describe('Instances — sorting, as cyoda-go sorts', () => {
     const user = userEvent.setup();
     current = MANY;
     const { list } = plainList();
-    renderAt(`/instances${ADDRESS}&page=3`);
+    renderAt(`${ADDRESS}?page=3`);
     expect(await screen.findByText('p1')).toBeInTheDocument();
     list.mockClear();
     await user.click(header('Created'));
@@ -894,7 +879,7 @@ describe('Instances — sorting, as cyoda-go sorts', () => {
     expect(screen.getByRole('status')).toHaveTextContent('1,204 found');
     expect(screen.getByText('Page 1 of 61')).toBeInTheDocument();
     // The pages of a search are in the entry, not in the address.
-    expect(seen.search).toBe(ADDRESS);
+    expect(seen.search).toBe('');
     expect(seen.state).toMatchObject({ page: 0, sort: '@creationDate:desc' });
     expect(list).not.toHaveBeenCalled();
 
@@ -914,7 +899,7 @@ describe('Instances — sorting, as cyoda-go sorts', () => {
     await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(seen.state).toMatchObject({ page: 1, job: 'j1', sort: '@creationDate:asc' });
     await clickRow(user, 'e21');
-    expect(await screen.findByText('at /instances/e21')).toBeInTheDocument();
+    expect(await screen.findByText('at /models/shipment/1/entities/e21')).toBeInTheDocument();
     expect(seen.state).toEqual({ from: { ...writeFindRequest(REQUEST), page: 1, job: 'j1', sort: '@creationDate:asc' } });
     vi.mocked(useSearchJob).mockClear();
     act(() => go(-1));
@@ -925,7 +910,7 @@ describe('Instances — sorting, as cyoda-go sorts', () => {
     const kept = seen.state;
     view.unmount();
     vi.mocked(useSearchJob).mockClear();
-    renderAt({ pathname: '/instances', search: ADDRESS, state: structuredClone(kept) });
+    renderAt({ pathname: ADDRESS, search: '', state: structuredClone(kept) });
     expect(vi.mocked(useSearchJob).mock.calls[0].slice(2)).toEqual(['j1', ['@creationDate:asc']]);
     expect(screen.getByText('Page 2 of 61')).toBeInTheDocument();
   });
@@ -933,13 +918,13 @@ describe('Instances — sorting, as cyoda-go sorts', () => {
   it('the sorted plain list comes back from the entity, too', async () => {
     const user = userEvent.setup();
     plainList();
-    renderAt(`/instances${ADDRESS}`, ['/start']);
+    renderAt(ADDRESS, ['/start']);
     await user.click(await screen.findByRole('columnheader', { name: 'State' }));
     await clickRow(user, 'e1');
     const from = (seen.state as { from: unknown }).from;
     expect(from).toMatchObject({ sort: '@state:asc', page: 0 });
-    // The entity page hands it back with Back to Instances.
-    act(() => go(`/instances${ADDRESS}`, { state: structuredClone(from) }));
+    // The entity page hands it back with Back to entities.
+    act(() => go(ADDRESS, { state: structuredClone(from) }));
     expect(JSON.stringify(lastSearch()[1])).toBe(EVERY);
     expect(sorts()).toEqual(['@state:asc']);
     expect(header('State')).toHaveAttribute('aria-sort', 'ascending');
@@ -975,7 +960,7 @@ describe('Instances — sorting, as cyoda-go sorts', () => {
     const user = userEvent.setup();
     current = RUNNING;
     plainList();
-    renderAt(`/instances${ADDRESS}`);
+    renderAt(ADDRESS);
     const created = await screen.findByRole('columnheader', { name: 'Created' });
     await user.click(created);
     expect(screen.getByRole('status')).toHaveTextContent('Searching… 4 s');
@@ -989,7 +974,7 @@ describe('Instances — sorting, as cyoda-go sorts', () => {
   it('Space sorts as Enter does, and does not scroll the page', async () => {
     current = RUNNING;
     plainList();
-    renderAt(`/instances${ADDRESS}`);
+    renderAt(ADDRESS);
     const created = await screen.findByRole('columnheader', { name: 'Created' });
     created.focus();
     expect(fireEvent.keyDown(created, { key: ' ', code: 'Space', keyCode: 32 })).toBe(false);

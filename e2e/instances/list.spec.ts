@@ -3,27 +3,27 @@ import { openOrder } from './open';
 
 test('a click on a row shows the entity at its own address', async ({ page, order }) => {
   await openOrder(page, order);
-  await expect(page).toHaveURL(`/instances/${order.id}`);
+  await expect(page).toHaveURL(`${order.list}/${order.id}`);
   await expect(page.locator('.entity-page__header')).toContainText(order.id);
 });
 
 test('the entity id is a link: Tab and Enter open it, and a click with the modifier opens a new tab only', async ({ page, context, order }) => {
   await page.goto(order.list);
   const link = page.getByRole('row', { name: new RegExp(order.id) }).getByRole('link', { name: order.id });
-  await expect(link).toHaveAttribute('href', `/instances/${order.id}`);
+  await expect(link).toHaveAttribute('href', `${order.list}/${order.id}`);
   await expect(page.getByRole('columnheader', { name: 'Action' })).toHaveCount(0);
 
   const tab = context.waitForEvent('page');
   await link.click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
   const opened = await tab;
-  await expect(opened).toHaveURL(new RegExp(`/instances/${order.id}$`));
+  await expect(opened).toHaveURL(new RegExp(`${order.list}/${order.id}$`));
   await opened.close();
   // The row did not open the entity here as well.
   await expect(page).toHaveURL(order.list);
 
   await link.focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(`/instances/${order.id}`);
+  await expect(page).toHaveURL(`${order.list}/${order.id}`);
 });
 
 test('Search by id leaves only that row', async ({ page, order }) => {

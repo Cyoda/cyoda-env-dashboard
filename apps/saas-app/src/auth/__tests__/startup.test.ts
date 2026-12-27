@@ -28,14 +28,14 @@ describe('prepareBrowserState', () => {
     expect(localStorage.getItem(UI_KEY)).toBeNull();
   });
 
-  it('keeps the theme and menu state', () => {
+  it('keeps the theme, and removes the state of the former menu', () => {
     localStorage.setItem('saas-app-theme', '{"state":{"mode":"light"},"version":0}');
     localStorage.setItem('cyoda-sass-app-storage', '{"state":{"isToggledMenu":true},"version":0}');
 
     prepareBrowserState();
 
     expect(localStorage.getItem('saas-app-theme')).toBe('{"state":{"mode":"light"},"version":0}');
-    expect(localStorage.getItem('cyoda-sass-app-storage')).toBe('{"state":{"isToggledMenu":true},"version":0}');
+    expect(localStorage.getItem('cyoda-sass-app-storage')).toBeNull();
   });
 
   describe('restore from the back-forward cache', () => {

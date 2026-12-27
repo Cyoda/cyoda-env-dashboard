@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
+import { entitiesOf, entityOf } from '../fixtures/addresses';
 import { test, expect } from '../fixtures/testModel';
 import { axeFindings, openEntity, row, storeEntity } from '../entity/entity';
 
@@ -27,7 +28,7 @@ test('sorted by Created, descending, the newest come first across the pages; a t
   test.setTimeout(120_000);
   const ids = await entities(cyoda, model);
   const newest = [...ids].reverse();
-  await page.goto(`/instances?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
+  await page.goto(entitiesOf(model));
   await expect(rows(page)).toHaveCount(20);
   await expect(header(page, 'Entity')).not.toHaveAttribute('tabindex');
 
@@ -59,8 +60,8 @@ test('sorted by Created, descending, the newest come first across the pages; a t
   await expect(pages(page)).toContainText('Page 2 of 2');
   await expect.poll(() => shownIds(page)).toEqual(newest.slice(20));
   await rows(page).first().getByRole('cell').nth(2).click();
-  await expect(page).toHaveURL(`/instances/${newest[20]}`);
-  await page.getByRole('link', { name: 'Back to Instances' }).first().click();
+  await expect(page).toHaveURL(entityOf(model, newest[20]));
+  await page.getByRole('link', { name: 'Back to entities' }).first().click();
   await expect(header(page, 'Created')).toHaveAttribute('aria-sort', 'descending');
   await expect(pages(page)).toContainText('Page 2 of 2');
   await expect.poll(() => shownIds(page)).toEqual(newest.slice(20));

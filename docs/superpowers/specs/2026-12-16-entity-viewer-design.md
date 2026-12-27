@@ -56,7 +56,8 @@ All **[Paul]**:
 ## 5. Where it lives
 
 - The viewer takes over `/instances/:instanceId`, with the present query parameters. The tabs Details,
-  Audit and Data Lineage go away. **[call]**
+  Audit and Data Lineage go away. **[call]** Replaced on 2026-12-26: the page is under the entity's model, at
+  `/models/:name/:version/entities/:entityId`; see section 6 of the [model-first design](./2026-12-26-model-first-design.md#6-addresses).
 - **Workflow** becomes a button at the top, leading to what the Workflow tab shows today. **[call]** Replaced on
   2026-12-26 by the switch Data / Workflow on the page itself: see section 11 of the
   [model-first design](./2026-12-26-model-first-design.md#11-the-workflow-view).
@@ -67,7 +68,7 @@ All **[Paul]**:
   diagram, and the dialog is gone.
 - **Compare** replaces the side-by-side editor of Data Lineage. **[call]**
 - The code goes to its own folder under `apps/saas-app/src/features/`. Features do not import each other;
-  what Instances and the viewer share moves to `api/` or `components/`.
+  what Instances (now the list of entities) and the viewer share moves to `api/` or `components/`.
 
 ## 6. The screen
 
@@ -114,7 +115,8 @@ steps through it.
 With nothing selected, the entity as a whole: how many values are set, how many more the model has, unique
 keys, keyboard shortcuts. With a field selected: path, full value, copy actions, types, unique key
 membership, history, and for a field inside a list the same field in every element (five, then all on
-request). The panel can be hidden.
+request). The panel can be hidden; the data then has the whole width, and the toolbar has the button that
+brings the panel back.
 
 ### 6.4 Search in the entity
 
@@ -158,8 +160,8 @@ chosen here: see section 11 of the [model-first design](./2026-12-26-model-first
 
 ### 6.6 Compare
 
-Compares the shown version with the one before, or with any other, chosen from a list with number,
-transition, time and person. The tree marks rows as changed, only in this version, or only in the other, and
+Compares the shown version with the one before, or with any other, chosen from a list with number
+and time. The tree marks rows as changed, only in this version, or only in the other, and
 names the version: "version 5: 240". Never "was", since the other version may be the newer one. It shows the
 number of changes and steps through them; a closed parent shows how many are inside. A version is never
 compared with itself.
@@ -303,7 +305,9 @@ that cannot do this can view but not edit, and is told why. **[call]**
 
 **Address.** The shown version, the selected field, the comparison and the view are in the address, so that a
 colleague can be sent a link and Back works. Entity values never are, since addresses end up in logs and
-histories. Search conditions therefore travel within the tab only. **[call]**
+histories. Search conditions therefore travel within the tab only. **[call]** Added on 2026-12-26: the entity's model is in the
+path, and an address that names no model or another one is corrected; see the
+[model-first design](./2026-12-26-model-first-design.md#6-addresses).
 
 ## 12. When something is missing or fails
 

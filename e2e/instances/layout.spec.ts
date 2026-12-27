@@ -1,11 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
+import { entitiesOf } from '../fixtures/addresses';
 import { test, expect, workflow } from '../fixtures/testModel';
 import { axeFindings, useTheme } from '../entity/entity';
 
-/** Instances fills the window: the table's body scrolls inside, and the controls around it stay in view. */
+/** The list of entities fills the window: the table's body scrolls inside, and the controls around it stay in view. */
 
 const rows = (page: Page): Locator => page.getByRole('row').filter({ has: page.getByRole('link') });
-const body = (page: Page): Locator => page.locator('.instances-page .ant-table-body');
+const body = (page: Page): Locator => page.locator('.entities-page .ant-table-body');
 /** How far the window scrolls, down and sideways. */
 const windowScroll = (page: Page) =>
   page.evaluate(() => ({
@@ -20,7 +21,7 @@ test('at 1440×900 the table fits the window: the pages control is in view, with
   await cyoda.importWorkflow(model, workflow('wf', { open: { transitions: [] } }));
   await cyoda.lockModel(model);
   await cyoda.createEntities(model, Array.from({ length: 45 }, (_, n) => `{"code":"c","n":${n}}`));
-  await page.goto(`/instances?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
+  await page.goto(entitiesOf(model));
 
   // The plain list.
   await expect(rows(page)).toHaveCount(20);
@@ -30,9 +31,6 @@ test('at 1440×900 the table fits the window: the pages control is in view, with
   const plain = await bodyBox(page);
   expect(plain.scroll).toBeGreaterThan(plain.client);
   expect(plain.client).toBeGreaterThanOrEqual(280);
-  // The content card has 24 px above and below on a page that fills the window.
-  await expect(page.locator('.content-wrapper')).toHaveCSS('padding-top', '24px');
-  await expect(page.locator('.content-wrapper')).toHaveCSS('padding-left', '48px');
 
   // The results of a search: chips, the status line and the pages stay in view too.
   await page.getByRole('button', { name: 'Advanced search', exact: true }).click();
@@ -60,18 +58,12 @@ test('at 1440×900 the table fits the window: the pages control is in view, with
   expect((await windowScroll(page)).down).toBeLessThanOrEqual(0);
 });
 
-test('other pages keep their padding', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/workflows');
-  await expect(page.locator('.content-wrapper')).toHaveCSS('padding-top', '48px');
-});
-
 test('at 390×800 the table keeps room, the page scrolls down to the pages, and nothing sideways', async ({ page, order }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(order.list);
   await expect(rows(page).first()).toBeVisible();
   // The demo has few orders: their rows are short of the room the table has.
-  expect(await page.locator('.instances-page__table').evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(280);
+  expect(await page.locator('.entities-page__table').evaluate((el) => el.clientHeight)).toBeGreaterThanOrEqual(280);
   const prev = page.getByRole('button', { name: 'Prev', exact: true });
   await prev.scrollIntoViewIfNeeded();
   await expect(prev).toBeInViewport();

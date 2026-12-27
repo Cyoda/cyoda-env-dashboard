@@ -10,7 +10,7 @@ import { axios } from '../../../api';
 import { writeFindRequest, type FindRequest } from '../../../api/instances';
 import { useEntityModelList } from '../../../api/queries';
 import { Unstyled } from '../../../components/__tests__/unstyled';
-import { Instances } from '../Instances';
+import { Entities } from '../Entities';
 
 // With the real search job and a fake cyoda-go behind axios: what the page does reaches cyoda-go.
 
@@ -44,15 +44,17 @@ function Spy() {
   return null;
 }
 
+const MODEL = { entityName: 'shipment', modelVersion: 1 };
+
 function renderRunning() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <App>
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[{ pathname: '/instances', search: '?entityName=shipment&modelVersion=1', state: writeFindRequest(REQUEST) }]}>
+        <MemoryRouter initialEntries={[{ pathname: '/models/shipment/1/entities', search: '', state: writeFindRequest(REQUEST) }]}>
           <Spy />
           <Routes>
-            <Route path="/instances" element={<Instances />} />
+            <Route path="/models/:name/:version/entities" element={<Entities modelRef={MODEL} />} />
             <Route path="*" element={<p>elsewhere</p>} />
           </Routes>
         </MemoryRouter>
@@ -62,7 +64,7 @@ function renderRunning() {
   );
 }
 
-describe('Instances with the real search job', () => {
+describe('Entities with the real search job', () => {
   beforeEach(() => {
     calls = [];
     axios.defaults.adapter = adapter;

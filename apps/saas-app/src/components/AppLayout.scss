@@ -1,46 +1,22 @@
-// Refine.dev Enterprise Theme - App Layout
-// Standard padding: 24px for all pages
+// The bar at the top and the page under it, which has the whole width of the window.
 .saas-app-layout {
-  // The fixed header covers this much of the window.
+  // The bar covers this much of the window.
   --app-header-height: 64px;
-  // The height a page has inside the white container when the container fills the window:
-  // the window less the header, the padding around the container and in it, and its border.
-  --app-page-height: calc(100dvh - 56px - 2 * (24px + 48px + 1px));
+  --app-page-padding: 24px;
+  // The height of a page that fills the window: the window less the bar and the padding around the page.
+  --app-page-height: calc(100dvh - var(--app-header-height) - 2 * var(--app-page-padding));
   min-height: 100vh;
   background: var(--refine-bg-primary);
 
   .saas-app-content {
-    padding: 24px; // Outer spacing - creates gap between sidebar and container
-    min-height: calc(100vh - 56px);
+    margin-top: var(--app-header-height);
+    min-width: 0;
     background: var(--refine-bg-primary);
     overflow: auto; // Content wider than the window scrolls here, not the whole page
+  }
 
-    // Add subtle gradient overlay
-    position: relative;
-
-    &::before {
-      content: '';
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 400px;
-      background: radial-gradient(ellipse at top, rgba(99, 102, 241, 0.15) 0%, transparent 70%);
-      pointer-events: none;
-      z-index: 0;
-    }
-
-    .content-wrapper {
-      background: var(--refine-bg-elevated);
-      padding: 48px; // Padding inside white container (2x standard)
-      border-radius: 8px;
-      min-height: calc(100vh - 104px);
-      border: 1px solid var(--refine-border-primary);
-      box-shadow: var(--refine-shadow-md);
-      position: relative;
-      z-index: 1;
-      transition: box-shadow var(--refine-transition-base), border-color var(--refine-transition-base);
-    }
+  .content-wrapper {
+    padding: var(--app-page-padding);
   }
 
   // A page that fills the window marks its root with .app-page-fill. The content is then no scroll box of
@@ -50,65 +26,15 @@
   }
 }
 
-// A page that fills the window (the entity page, Instances) has less padding above and below in the white
-// container, so that its data gets the room. Narrower windows have 24 px or less already.
-@media (min-width: 1280px) {
-  .saas-app-layout .saas-app-content .content-wrapper:has(.app-page-fill) {
-    padding-top: 24px;
-    padding-bottom: 24px;
-    --app-page-height: calc(100dvh - 56px - 2 * (24px + 24px + 1px));
-  }
-}
-
-// Narrower windows: less padding, so that wide pages keep room for their content.
-@media (max-width: 1279px) {
-  .saas-app-layout {
-    --app-page-height: calc(100dvh - 56px - 2 * (16px + 24px + 1px));
-  }
-
-  .saas-app-layout .saas-app-content {
-    padding: 16px;
-
-    .content-wrapper {
-      padding: 24px;
-    }
-  }
-}
-
-// Narrow screens: the menu is out of the way; the page keeps almost the whole width.
+// Narrow screens: the bar has two rows, and the page keeps almost the whole width.
 @media (max-width: 767.98px) {
   .saas-app-layout {
-    --app-page-height: calc(100dvh - 56px - 2 * (8px + 12px + 1px));
-  }
+    --app-header-height: 104px;
+    --app-page-padding: 12px;
 
-  .saas-app-layout .saas-app-content {
-    padding: 8px;
-
-    .content-wrapper {
-      padding: 12px;
-    }
-  }
-
-  // Tabs a little closer, so that a page's tabs fit before antd folds them into a "more" button.
-  .ant-tabs .ant-tabs-nav .ant-tabs-tab + .ant-tabs-tab {
-    margin-left: 16px;
-  }
-}
-
-// Light theme specific styles
-[data-theme="light"] {
-  .saas-app-layout {
-    .saas-app-content {
-      &::before {
-        background: radial-gradient(ellipse at top, rgba(0, 212, 170, 0.08) 0%, transparent 70%);
-      }
-
-      .content-wrapper {
-        background: #FFFFFF;
-        border: 1px solid rgba(0, 0, 0, 0.08);
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-      }
+    // Tabs a little closer, so that a page's tabs fit before antd folds them into a "more" button.
+    .ant-tabs .ant-tabs-nav .ant-tabs-tab + .ant-tabs-tab {
+      margin-left: 16px;
     }
   }
 }
-

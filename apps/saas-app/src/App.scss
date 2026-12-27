@@ -359,6 +359,11 @@ li a {
   }
 }
 
+// Light theme: antd's green on its light green is 3.3:1; this shade is 5.5:1 (WCAG AA).
+[data-theme="light"] .ant-tag.ant-tag-green {
+  color: #237804;
+}
+
 // Override Ant Design's CSS-in-JS generated classes
 :where(.css-dev-only-do-not-override-vcstrd) a,
 :where(.css-dev-only-do-not-override-vcstrd) a:link,
@@ -722,12 +727,6 @@ div.ant-card.ant-card-borderless > .ant-card-body {
 
 // Global Table Styling - Additional rules
 .ant-table {
-  // Sider - Thin border
-  .ant-layout-sider {
-    border-right: 0.5px solid rgba(0, 212, 170, 0.15) !important;
-    box-shadow: 1px 0 0 0 rgba(0, 212, 170, 0.1) !important;
-  }
-
   // Pagination - Force teal theme
   .ant-pagination {
     .ant-pagination-item {

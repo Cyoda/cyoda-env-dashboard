@@ -204,7 +204,7 @@ export const test = authTest.extend<{ cyoda: Cyoda; model: ModelRef; order: Orde
     const { name, version } = readFixture().model;
     const data = { orderNumber: `E2E-${Date.now()}`, customer: 'Test Ltd', quantity: 1, note: 'From a browser test' };
     const id = await cyoda.createEntity({ entityName: name, modelVersion: version }, data);
-    await use({ id, data, list: `/instances?entityName=${name}&modelVersion=${version}` });
+    await use({ id, data, list: `/models/${name}/${version}/entities` });
     await cyoda.deleteEntity(id);
   },
 });

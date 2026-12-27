@@ -6,12 +6,12 @@ import type { WorkflowEditorProps } from '@cyoda/workflow-react';
 import { parseKeepingNumbers } from '../../api/exactJson';
 import type { WorkflowDoc } from '../../api/workflows/workflowDocTypes';
 
-const editor = { props: undefined as WorkflowEditorProps | undefined, mounted: 0 };
+const editor = { props: undefined as WorkflowEditorProps | undefined, mounted: 0, fitted: 0 };
 vi.mock('@cyoda/workflow-react', () => ({
   WorkflowEditor: (props: WorkflowEditorProps) => {
     editor.props = props;
     React.useEffect(() => { editor.mounted += 1; }, []);
-    return <div data-testid="editor" />;
+    return <div data-testid="editor"><button title="Fit view" onClick={() => { editor.fitted += 1; }} /></div>;
   },
 }));
 
@@ -40,6 +40,14 @@ describe('WorkflowDiagram', () => {
     expect(screen.queryByText(/may round numbers/)).toBeNull();
   });
 
+  it('draws the workflow of a model whatever its name is, and starts anew for another model', () => {
+    const { rerender } = render(<WorkflowDiagram modelRef={{ ...ref, entityName: 'Order 2 (EU)' }} doc={doc} />);
+    expect(screen.queryByText('This workflow cannot be drawn.')).toBeNull();
+    expect(editor.props!.document.session.workflows.map((w) => w.name)).toEqual(['wf']);
+    rerender(<WorkflowDiagram modelRef={ref} doc={doc} />);
+    expect(editor.mounted).toBe(2);
+  });
+
   it('updates the counts without starting the editor again', () => {
     const { rerender } = render(<WorkflowDiagram modelRef={ref} doc={doc} />);
     rerender(<WorkflowDiagram modelRef={{ ...ref }} doc={structuredClone(doc)} counts={{ open: 5 }} />);
@@ -53,6 +61,20 @@ describe('WorkflowDiagram', () => {
     expect(editor.props!.stateOverlays!.wf).toEqual({ open: { label: 'start' } });
     rerender(named('constructor'));
     expect(Object.keys(editor.props!.stateOverlays!)).toEqual(['constructor']);
+  });
+
+  it('fits the workflow into its room again when that changes, and not before', async () => {
+    const frames = () => act(() => new Promise<void>((done) => { setTimeout(done, 100); }));
+    editor.fitted = 0;
+    const { rerender } = render(<WorkflowDiagram modelRef={ref} doc={doc} room="part" />);
+    await frames();
+    rerender(<WorkflowDiagram modelRef={ref} doc={doc} room="part" counts={{ open: 5 }} />);
+    await frames();
+    expect(editor.fitted).toBe(0);
+    rerender(<WorkflowDiagram modelRef={ref} doc={doc} room="all" />);
+    await frames();
+    expect(editor.fitted).toBe(1);
+    expect(editor.mounted).toBe(1);
   });
 
   it('follows the theme of the dashboard without starting the editor again', () => {

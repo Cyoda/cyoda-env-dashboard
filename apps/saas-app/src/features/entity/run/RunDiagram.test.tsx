@@ -45,7 +45,7 @@ describe('RunDiagram', () => {
 
   it('leads from a workflow that is gone to those of the model', () => {
     show({ workflow: { kind: 'gone', name: 'old' } });
-    expect(screen.getByRole('link', { name: 'Workflows of this model' })).toHaveAttribute('href', '/workflows?entityName=Order+%26+Co&modelVersion=2');
+    expect(screen.getByRole('link', { name: 'Workflows of this model' })).toHaveAttribute('href', '/models/Order%20%26%20Co/2/workflows');
   });
 
   it.each([

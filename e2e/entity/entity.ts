@@ -13,10 +13,10 @@ export async function storeEntity(cyoda: Cyoda, model: ModelRef, data: string, s
   return cyoda.createEntity(model, data);
 }
 
-/** The address of the entity's page: the id names it. `more` adds query parameters such as `&v=…`. */
+/** The address of an id alone, which the page puts under its model. `more` adds query parameters such as `&v=…`. */
 export function entityUrl(id: string, more = ''): string {
   const query = more.replace(/^[?&]/, '');
-  return `/instances/${id}${query ? `?${query}` : ''}`;
+  return `/entities/${id}${query ? `?${query}` : ''}`;
 }
 
 /** Opens the entity's page and waits for the tree. */
@@ -36,11 +36,23 @@ export const panel = (page: Page): Locator => page.getByRole('complementary', { 
 
 export const search = (page: Page): Locator => page.getByRole('searchbox', { name: 'Search names, values and paths' });
 
-/** The app's own theme switch, in the menu on the left. */
+/** Opens the menu of the person at the right end of the bar. */
+export async function personMenu(page: Page): Promise<Locator> {
+  await page.locator('.person-menu').click();
+  const menu = page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name: 'Log out' }) });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Chooses the theme in the person's menu. */
 export async function useTheme(page: Page, mode: 'light' | 'dark'): Promise<void> {
-  const toggle = page.getByRole('switch');
-  if ((await toggle.getAttribute('aria-checked')) !== String(mode === 'light')) await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-checked', String(mode === 'light'));
+  const html = page.locator('html');
+  if ((await html.getAttribute('data-theme')) !== mode) {
+    const menu = await personMenu(page);
+    await menu.getByRole('menuitem', { name: mode === 'light' ? 'Light theme' : 'Dark theme' }).click();
+    await expect(menu).toBeHidden();
+  }
+  await expect(html).toHaveAttribute('data-theme', mode);
 }
 
 /** Presses Tab (or Shift+Tab) until the target has the focus. */

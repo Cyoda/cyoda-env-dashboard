@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import userEvent from '@testing-library/user-event';
-import { createMemoryRouter, RouterProvider, useLocation, useNavigate, type Location } from 'react-router-dom';
+import { createMemoryRouter, Route, RouterProvider, Routes, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import { StyleProvider } from '@ant-design/cssinjs';
+import { placeOf } from '../../addresses';
 import { parseExact } from '../../api/exactJson';
 import { redirectToLogin } from '../../api/redirect';
 import { ENTITY_DRAFT_KEY, SESSION_QUERY_KEY } from '../../auth/session';
@@ -52,7 +53,7 @@ const MODEL = {
     '$.legs[*]': { '#': 'ARRAY_ELEMENT', '.code': 'STRING', '.from': 'STRING', '.m': 'STRING', '.to': 'STRING' },
   },
 };
-const BASE = '/instances/e1?entityName=shipment&modelVersion=1&workflowName=wf';
+const BASE = '/models/shipment/1/entities/e1?entityName=shipment&modelVersion=1&workflowName=wf';
 
 const T1 = '2026-12-01T10:00:00Z';
 const T2 = '2026-12-02T11:30:00Z';
@@ -85,6 +86,12 @@ function Spy() {
 }
 const field = () => new URLSearchParams(seen.location!.search).get('field');
 const href = () => `${seen.location!.pathname}${seen.location!.search}${seen.location!.hash}`;
+
+/** The page as the routes show it: its entity comes from the address. */
+function AtEntity() {
+  const { entityId } = placeOf(useLocation().pathname);
+  return <EntityPage key={entityId} entityId={entityId!} />;
+}
 
 const PERSON = 'person-1';
 
@@ -126,19 +133,14 @@ function renderPage(url: string | { pathname: string; search: string; state: unk
   const router = createMemoryRouter(
     [
       {
-        path: '/instances/:instanceId',
-        element: (
-          <>
-            <EntityPage entityId="e1" />
-            <Spy />
-          </>
-        ),
-      },
-      {
         path: '*',
         element: (
           <>
-            <p>somewhere else</p>
+            <Routes>
+              <Route path="/models/:name/:version/entities/:id" element={<AtEntity />} />
+              <Route path="/entities/:id" element={<AtEntity />} />
+              <Route path="*" element={<p>somewhere else</p>} />
+            </Routes>
             <Spy />
           </>
         ),
@@ -198,16 +200,62 @@ describe('EntityPage', () => {
     expect(screen.queryByRole('tree')).toBeNull();
   });
 
-  it('ignores a model in an address from before, and keeps it there', async () => {
-    const old = '/instances/e1?entityName=other&modelVersion=9&workflowName=wf';
-    renderPage(old);
+  it('puts the model of the entity into its address, and stays as it is', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    gateway.load.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    renderPage('/entities/e1?x=1');
+    const box = search();
+    expect(document.title).toBe('Entity e1');
+    expect(screen.getByRole('link', { name: 'All models' })).toHaveAttribute('href', '/models');
+    await act(async () => answer(envelope('b', LATEST)));
+    await loaded();
+    await waitFor(() => expect(href()).toBe('/models/shipment/1/entities/e1?x=1'));
+    expect(document.title).toBe('shipment 1 · e1');
+    // The page was not made anew, and nothing was read twice.
+    expect(search()).toBe(box);
+    await waitFor(() => expect(gateway.loadAuditEvents).toHaveBeenCalled());
+    for (const call of [gateway.load, gateway.loadChanges, gateway.loadAuditEvents, models.loadSimpleView]) expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps what is open when its address is corrected', async () => {
+    renderPage();
+    await loaded();
+    const row = item('$.customer')!;
+    const open = row.getAttribute('aria-expanded');
+    await userEvent.setup().click(within(row).getByTestId('value'));
+    fireEvent.keyDown(screen.getByRole('tree'), { key: open === 'true' ? 'ArrowLeft' : 'ArrowRight' });
+    const now = item('$.customer')!.getAttribute('aria-expanded');
+    expect(now).not.toBe(open);
+    seen.push!('/entities/e1');
+    await waitFor(() => expect(seen.location!.pathname).toBe('/models/shipment/1/entities/e1'));
+    expect(item('$.customer')).toHaveAttribute('aria-expanded', now!);
+  });
+
+  it('goes by the model of the entity, not by the one in the address', async () => {
+    renderPage('/models/other/9/entities/e1?workflowName=wf');
     await loaded();
     await waitFor(() => expect(within(item('$.note')!).getByTestId('types').textContent).toBe('STRING'));
     expect(models.loadSimpleView).toHaveBeenCalledTimes(1);
     expect(models.loadSimpleView).toHaveBeenCalledWith({ entityName: 'shipment', modelVersion: 1 });
-    expect(screen.getByRole('link', { name: 'Back to Instances' })).toHaveAttribute('href', '/instances?entityName=shipment&modelVersion=1');
-    expect(screen.getByRole('heading', { name: 'shipment.1' })).toBeInTheDocument();
-    expect(href()).toBe(old);
+    expect(screen.getByRole('link', { name: 'Back to entities' })).toHaveAttribute('href', '/models/shipment/1/entities');
+    await waitFor(() => expect(href()).toBe('/models/shipment/1/entities/e1?workflowName=wf'));
+  });
+
+  it('opens a deleted entity at its last version, under its model', async () => {
+    gateway.loadChanges.mockResolvedValue([change('c', 'DELETE', '2026-12-03T08:00:00Z'), change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
+    gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
+      if (o?.transactionId === 'b') return envelope('b', LATEST);
+      throw notFound;
+    });
+    renderPage('/entities/e1');
+    await loaded();
+    await waitFor(() => expect(href()).toBe('/models/shipment/1/entities/e1'));
+    expect(screen.getByRole('banner')).toHaveTextContent('DELETED');
+  });
+
+  it('names the browser tab after the first characters of a long id', async () => {
+    renderPage('/entities/3f8a1c52-0000-11f0-8000-000000000001');
+    await waitFor(() => expect(document.title).toBe('shipment 1 · 3f8a1c52'));
   });
 
   it('shows the latest version when the version in the link is unknown', async () => {
@@ -609,27 +657,41 @@ describe('EntityPage tools', () => {
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('says plainly when the entity cannot be found (403), with one way back to all Instances', async () => {
+  it.each([
+    [BASE, 'Back to entities', '/models/shipment/1/entities'],
+    ['/entities/e1?x=1', 'All models', '/models'],
+  ])('says plainly when the entity cannot be found (403), with one way back, at %s', async (url, name, to) => {
     gateway.load.mockRejectedValue({ response: { status: 403 } });
     gateway.loadChanges.mockResolvedValue([]);
-    // The model in an address from before is not the entity's: without the entity, no model is known.
-    renderPage();
+    renderPage(url);
     expect(await screen.findByText('There is no entity with this id, or you may not see it.')).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'Back to Instances' })).toHaveLength(1);
-    expect(screen.getByRole('link', { name: 'Back to Instances' })).toHaveAttribute('href', '/instances');
+    const back = screen.getAllByRole('link').filter((a) => /^(Back to entities|All models)$/.test(a.textContent!));
+    expect(back).toHaveLength(1);
+    expect(back[0]).toHaveTextContent(name);
+    expect(back[0]).toHaveAttribute('href', to);
     expect(screen.queryByText('Loading…')).toBeNull();
+    expect(href()).toBe(url);
   });
 
-  it("has the header: model, id with copy, state; and the way back to the Instances of the entity's model", async () => {
-    renderPage('/instances/e1');
+  it('leaves the address alone when the entity could not be loaded', async () => {
+    gateway.load.mockRejectedValue({ response: { status: 500 } });
+    renderPage('/entities/e1');
+    expect(await screen.findByText('The entity could not be loaded.')).toBeInTheDocument();
+    expect(href()).toBe('/entities/e1');
+  });
+
+  it('has the header: the id as the heading, with copy and state; the model is in the bar', async () => {
+    renderPage('/entities/e1');
     await loaded();
     const header = screen.getByRole('banner');
-    expect(header).toHaveTextContent('shipment.1');
-    expect(header).toHaveTextContent('e1');
+    const heading = within(header).getByRole('heading', { level: 1, name: 'e1' });
+    expect(heading.querySelector('code')).toHaveTextContent('e1');
+    expect(header).not.toHaveTextContent('shipment');
     expect(within(header).getByRole('button', { name: 'Copy id' })).toBeInTheDocument();
     await waitFor(() => expect(header).toHaveTextContent('SENT'));
-    expect(screen.getByRole('link', { name: 'Back to Instances' })).toHaveAttribute('href', '/instances?entityName=shipment&modelVersion=1');
+    expect(screen.getByRole('link', { name: 'Back to entities' })).toHaveAttribute('href', '/models/shipment/1/entities');
   });
+
 describe('EntityPage side panel', () => {
   const panel = () => screen.getByRole('complementary', { name: 'Selected field' });
 
@@ -752,10 +814,27 @@ describe('EntityPage side panel', () => {
     const user = userEvent.setup();
     renderPage();
     await loaded();
-    await user.click(screen.getByRole('button', { name: 'Hide the side panel' }));
+    await user.click(screen.getByRole('button', { name: 'Hide side panel' }));
     await user.click(item('$.note')!);
-    expect(screen.getByRole('button', { name: 'Show the side panel' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Show side panel' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('History of this field')).toBeNull();
+    // Nothing of it is left beside the data.
+    expect(screen.queryByRole('complementary', { name: 'Selected field' })).toBeNull();
+  });
+
+  it('gives the focus to the button that brings the panel back, and the other way round', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    const hide = screen.getByRole('button', { name: 'Hide side panel' });
+    expect(hide).toHaveAttribute('aria-expanded', 'true');
+    expect(hide).not.toHaveFocus();
+    await user.click(hide);
+    expect(screen.getByRole('button', { name: 'Show side panel' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Hide side panel' })).toHaveFocus();
+    expect(panel()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show side panel' })).toBeNull();
   });
 });
 });
@@ -823,7 +902,7 @@ describe('EntityPage timeline', () => {
     await loaded();
     await versionsBox();
     await waitFor(() => expect(version(/^Version 2,/)).toHaveAttribute('aria-selected', 'true'));
-    await user.click(screen.getByRole('button', { name: 'Hide the side panel' }));
+    await user.click(screen.getByRole('button', { name: 'Hide side panel' }));
     screen.getByRole('tree').focus();
     await user.keyboard('[[');
     expect(v()).toBe('a');
@@ -834,7 +913,7 @@ describe('EntityPage timeline', () => {
     release();
     await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
     expect(screen.getByRole('tree')).toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Show the side panel' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Show side panel' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('status')).not.toHaveTextContent('Loading');
     expect(screen.getByRole('status')).toHaveTextContent('This is version 1 of 2');
   });
@@ -1065,8 +1144,8 @@ describe('EntityPage compare', () => {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Compare with' }));
     const listed = [...document.querySelectorAll('.ant-select-item-option')].map((el) => el.textContent);
     expect(listed).toHaveLength(2);
-    expect(listed[0]).toMatch(/^version 2, /);
-    expect(listed[1]).toMatch(/^version 1, Created, /);
+    expect(listed[0]).toMatch(/^version 2, \d+ \w+ [\d: ]+$/);
+    expect(listed[1]).toMatch(/^version 1, \d+ \w+ [\d: ]+$/);
     fireEvent.click(document.querySelector('.ant-select-item-option[title^="version 1,"]')!);
     await waitFor(() => expect(withTx()).toBe('a'));
     await waitFor(() => expect(said()).toHaveTextContent(/^3 changes$/));
@@ -1807,7 +1886,7 @@ describe('EntityPage review', () => {
     expect(redo).toHaveTextContent('"x!"');
     expect(screen.getByRole('button', { name: 'Review changes' })).not.toHaveAttribute('aria-disabled');
     // Leaving with only a change to redo asks too.
-    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
+    await user.click(screen.getByRole('link', { name: 'Back to entities' }));
     const leave = await screen.findByRole('dialog');
     expect(leave).toHaveTextContent('Discard 1 change?');
     await user.click(within(leave).getByRole('button', { name: 'Keep editing' }));
@@ -1867,7 +1946,7 @@ describe('EntityPage review', () => {
     const { user, dialog } = await reviewNote();
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     seen.push!('/elsewhere');
-    await waitFor(() => expect(seen.location!.pathname).toBe('/instances/e1'));
+    await waitFor(() => expect(seen.location!.pathname).toBe('/models/shipment/1/entities/e1'));
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(screen.queryByText('Discard 1 change?')).toBeNull();
   });
@@ -1907,7 +1986,7 @@ describe('EntityPage review', () => {
     const user = await overlapped(LATEST);
     expect(unsavedWork()).toEqual([{ count: 1, json: false, of: 'shipment.1 e1' }]);
     expect(asksOnUnload()).toBe(true);
-    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
+    await user.click(screen.getByRole('link', { name: 'Back to entities' }));
     const ask = await screen.findByRole('dialog');
     expect(ask).toHaveTextContent('Discard 1 change?');
     await user.click(within(ask).getByRole('button', { name: 'Keep editing' }));
@@ -1986,7 +2065,7 @@ describe('EntityPage leaving', () => {
 
   it('asks before a link leads away, and only when there is something to lose', async () => {
     const { user, page } = await edit();
-    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
+    await user.click(screen.getByRole('link', { name: 'Back to entities' }));
     expect(await screen.findByText('somewhere else')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
     page.unmount();
@@ -1996,27 +2075,50 @@ describe('EntityPage leaving', () => {
     await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
     await user.click(editButton());
     await user.type(await screen.findByRole('textbox', { name: 'Value of $.note' }), '!');
-    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
+    await user.click(screen.getByRole('link', { name: 'Back to entities' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Discard 1 change?');
     expect(dialog).toHaveTextContent('Nothing has been saved yet.');
     await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(seen.location!.pathname).toBe('/instances/e1');
+    expect(seen.location!.pathname).toBe('/models/shipment/1/entities/e1');
     expect(box('$.note')).toHaveValue('via JFK!');
 
-    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
+    await user.click(screen.getByRole('link', { name: 'Back to entities' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
     expect(await screen.findByText('somewhere else')).toBeInTheDocument();
-    expect(seen.location!.pathname).toBe('/instances');
+    expect(seen.location!.pathname).toBe('/models/shipment/1/entities');
     expect(stored()).toBeNull();
+  });
+
+  it.each([
+    ['another entity', '/entities/e2'],
+    ['a view of the model', '/models/shipment/1/workflows'],
+    ['the start page', '/models'],
+    ['another version of this entity', '/entities/e1?v=a'],
+  ])('asks before an address leads to %s', async (_, url) => {
+    const { user } = await edit();
+    await user.type(box('$.note'), '!');
+    seen.push!(url);
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Discard 1 change?');
+    expect(seen.location!.pathname).toBe('/models/shipment/1/entities/e1');
+    expect(box('$.note')).toHaveValue('via JFK!');
+  });
+
+  it('does not ask when an address leads to this entity, and keeps the edit when that is corrected', async () => {
+    const { user } = await edit();
+    await user.type(box('$.note'), '!');
+    seen.push!('/entities/e1');
+    await waitFor(() => expect(href()).toBe('/models/shipment/1/entities/e1'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(box('$.note')).toHaveValue('via JFK!');
   });
 
   it('asks before leaving with only a value that has a problem', async () => {
     const { user } = await edit();
     await user.clear(box('$.amount'));
     await user.type(box('$.amount'), 'abc');
-    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
+    await user.click(screen.getByRole('link', { name: 'Back to entities' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Discard 1 change?');
   });
@@ -2028,7 +2130,7 @@ describe('EntityPage leaving', () => {
     const view = EditorView.findFromDOM(json.closest('.cm-editor') as HTMLElement)!;
     act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '{"amount": ' } }));
     await screen.findByText(/^Line 1:/);
-    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
+    await user.click(screen.getByRole('link', { name: 'Back to entities' }));
     expect(await screen.findByRole('dialog')).toHaveTextContent('Discard your changes?');
   });
 
@@ -2283,7 +2385,7 @@ describe('EntityPage finding entities', () => {
     expect(box('$.note')).not.toBeChecked();
   });
 
-  it('shows them in Instances, with the conditions in the tab and not in the address', async () => {
+  it('shows them in the list of entities, with the conditions in the tab and not in the address', async () => {
     const user = userEvent.setup();
     renderPage();
     await loaded();
@@ -2291,8 +2393,8 @@ describe('EntityPage finding entities', () => {
     await user.click(within(tray()!).getByRole('button', { name: 'and state = SENT' }));
     await user.click(within(tray()!).getByRole('button', { name: 'Show them' }));
     await screen.findByText('somewhere else');
-    expect(seen.location!.pathname).toBe('/instances');
-    expect(Object.fromEntries(new URLSearchParams(seen.location!.search))).toEqual({ entityName: 'shipment', modelVersion: '1' });
+    expect(seen.location!.pathname).toBe('/models/shipment/1/entities');
+    expect(seen.location!.search).toBe('');
     // The browser keeps history state as a structured clone: on reload and Back/Forward that is what is read.
     const request = readFindRequest(structuredClone(seen.location!.state))!;
     expect(request.modelRef).toEqual({ entityName: 'shipment', modelVersion: 1 });
@@ -2331,7 +2433,7 @@ describe('EntityPage finding entities', () => {
     expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
   });
 
-  it('Back from Instances brings the picks back, from another version too, and so does a reload', async () => {
+  it('Back from the list brings the picks back, from another version too, and so does a reload', async () => {
     const user = userEvent.setup();
     const view = renderPage();
     await loaded();
@@ -2369,18 +2471,18 @@ describe('EntityPage finding entities', () => {
   });
 
   it('picks in the entry that cannot be read are none', async () => {
-    renderPage({ pathname: '/instances/e1', search: '', state: { picks: '{"ticked":[{"pick":{"path":"amount"}}]}' } });
+    renderPage({ pathname: '/models/shipment/1/entities/e1', search: '', state: { picks: '{"ticked":[{"pick":{"path":"amount"}}]}' } });
     await loaded();
     expect(tray()).toBeNull();
   });
 
-  describe('Back to Instances', () => {
+  describe('Back to entities', () => {
     const FROM = { find: '{"modelRef":{"entityName":"shipment","modelVersion":1},"conditions":[],"columns":[]}', page: 3, job: 'j9' };
-    const backTo = () => screen.getByRole('link', { name: 'Back to Instances' });
+    const backTo = () => screen.getByRole('link', { name: 'Back to entities' });
 
     it('takes the search it came from along, also once the view has changed', async () => {
       const user = userEvent.setup();
-      renderPage({ pathname: '/instances/e1', search: '', state: { from: FROM } });
+      renderPage({ pathname: '/models/shipment/1/entities/e1', search: '', state: { from: FROM } });
       await loaded();
       // A field selected by a click is pushed, by a key replaced: the entries keep where the page came from.
       await user.click(within(item('$.note')!).getByTestId('value'));
@@ -2391,14 +2493,14 @@ describe('EntityPage finding entities', () => {
       expect(seen.location!.state).toEqual({ from: FROM });
       await user.click(backTo());
       await screen.findByText('somewhere else');
-      expect(seen.location!.pathname).toBe('/instances');
-      expect(Object.fromEntries(new URLSearchParams(seen.location!.search))).toEqual({ entityName: 'shipment', modelVersion: '1' });
+      expect(seen.location!.pathname).toBe('/models/shipment/1/entities');
+      expect(seen.location!.search).toBe('');
       expect(seen.location!.state).toEqual(FROM);
     });
 
     it('is the plain list for a page opened directly', async () => {
       const user = userEvent.setup();
-      renderPage('/instances/e1');
+      renderPage('/models/shipment/1/entities/e1');
       await loaded();
       await user.click(backTo());
       await screen.findByText('somewhere else');
@@ -2407,7 +2509,7 @@ describe('EntityPage finding entities', () => {
 
     it('still takes it along after Show them and Back', async () => {
       const user = userEvent.setup();
-      renderPage({ pathname: '/instances/e1', search: '', state: { from: FROM } });
+      renderPage({ pathname: '/models/shipment/1/entities/e1', search: '', state: { from: FROM } });
       await loaded();
       tick('$.note');
       await user.click(within(tray()!).getByRole('button', { name: 'Show them' }));

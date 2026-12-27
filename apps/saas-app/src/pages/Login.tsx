@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { Button, Card, Alert, Spin } from 'antd';
 import { safeReturnTo, startLogin } from '../auth/session';
+import { MODELS } from '../addresses';
 import { useSession } from '../auth/useSession';
 import './Login.scss';
 
@@ -29,7 +30,7 @@ const Login: React.FC = () => {
   const returnTo = safeReturnTo(searchParams.get('returnTo'));
 
   if (!isLoading && session?.person) {
-    return <Navigate to={returnTo ?? '/workflows'} replace />;
+    return <Navigate to={returnTo ?? MODELS} replace />;
   }
 
   // A refused person is still signed in at the provider, so the same button

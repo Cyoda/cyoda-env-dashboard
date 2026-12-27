@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties, type Ref } from 'react';
 import { Button, theme, Typography } from 'antd';
 import { useDarkTheme, useValueColours } from '../../../components/themeMode';
 import { editsOf, misfitShape, onlyNull, type TreeEditor } from '../edit/useDraft';
@@ -28,9 +28,9 @@ export interface SidePanelProps {
   onCopy(text: string): void;
   /** Shows a set object or list by itself. */
   onOpenAlone(row: Row): void;
-  /** Whether the panel is shown; the page keeps it, so it holds while versions change. */
-  shown: boolean;
-  onShown(shown: boolean): void;
+  /** Takes the panel away; the page then offers to show it again. */
+  onHide(): void;
+  hideRef?: Ref<HTMLButtonElement>;
   /** While editing: the row's actions on the draft. */
   editor?: TreeEditor;
   /** After one of them. */
@@ -160,13 +160,12 @@ function Siblings({ row, at, data, onSelect }: { row: Row; at: number; data: Jso
 
 /** The whole entity, or the selected field with its history. Can be hidden. */
 export function SidePanel(props: SidePanelProps) {
-  const { row, data, model, versions, history, otherVersion, onSelect, onOpenVersion, onCopy, onOpenAlone, shown, onShown, editor, onEdited, note } =
+  const { row, data, model, versions, history, otherVersion, onSelect, onOpenVersion, onCopy, onOpenAlone, onHide, hideRef, editor, onEdited, note } =
     props;
   const { picked, onPick, pickOff } = props;
   const { token } = theme.useToken();
   const values = useValueColours();
   const dark = useDarkTheme();
-  const bodyId = useId();
 
   const removed = row?.change === 'removed';
   const hasHistory = hasFieldHistory(row);
@@ -188,19 +187,8 @@ export function SidePanel(props: SidePanelProps) {
     '--entity-side-problem': dark ? token.red9 : token.red7,
   } as CSSProperties;
 
-  const toggle = (
-    <Button
-      size="small"
-      aria-expanded={shown}
-      aria-controls={bodyId}
-      onClick={() => onShown(!shown)}
-    >
-      {shown ? 'Hide the side panel' : 'Show the side panel'}
-    </Button>
-  );
-
   let body: React.ReactNode = null;
-  if (shown && row === undefined && counts) {
+  if (row === undefined && counts) {
     body = (
       <>
         <h2>Whole entity</h2>
@@ -232,7 +220,7 @@ export function SidePanel(props: SidePanelProps) {
         <Shortcuts />
       </>
     );
-  } else if (shown && row !== undefined) {
+  } else if (row !== undefined) {
     // The value as JSON, so that the string "5" does not read as the number 5.
     const value = (row.set || removed) && row.value !== undefined ? row.value : undefined;
     const text = value === undefined ? undefined : row.shape === 'leaf' ? showValue(value) : formatJson(value);
@@ -340,13 +328,13 @@ export function SidePanel(props: SidePanelProps) {
   }
 
   return (
-    <aside
-      className={`entity-side${shown ? '' : ' entity-side--hidden'}`}
-      style={colours}
-      aria-label="Selected field"
-    >
-      <div className="entity-side__top">{toggle}</div>
-      <div id={bodyId}>{body}</div>
+    <aside className="entity-side" style={colours} aria-label="Selected field">
+      <div className="entity-side__top">
+        <Button ref={hideRef} size="small" aria-expanded onClick={onHide}>
+          Hide side panel
+        </Button>
+      </div>
+      {body}
     </aside>
   );
 }

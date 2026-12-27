@@ -1,8 +1,9 @@
 # The dashboard's web pages
 
 `@cyoda/saas-app` is the web part of the dashboard: a Vite and React app with
-the Workflows and Instances screens behind a login page. The backend in [`apps/backend`](../backend/README.md) serves its
-build and everything it calls, from one origin. The
+the models of an environment, their workflows and their entities, behind a login
+page. The backend in [`apps/backend`](../backend/README.md) serves its build and
+everything it calls, from one origin. The
 [repository README](../../README.md) says how to start the whole dashboard.
 
 ## Requirements
@@ -77,16 +78,20 @@ build.
 apps/saas-app/src/
   main.tsx            start-up
   App.tsx             providers, theme, router
-  routes/index.tsx    the routes
+  addresses.ts        every address of the app, written and read in one place
+  routes/             the routes, the check that a model exists, and where the
+                      addresses from before lead
   auth/               session, login state, start-up clean-up
   pages/Login.tsx     the login page
-  stores/             the theme and the folded menu, kept in the browser
-  components/         layout, header, menu, model picker, error page
+  stores/             the theme, kept in the browser
+  components/         layout, the bar at the top and its parts, page heading,
+                      model picker, error page
   api/                calls to cyoda-go: axios, errors, entity models
   api/workflows/      reading and importing the workflows of a model
+  features/models/    the start page: the models and their numbers of entities
   features/workflows/ the Workflows screens: the list, one workflow read-only,
                       and the checked actions
-  features/instances/ the Instances screen: the list of a model's entities
+  features/entities/  the list of a model's entities, and its searches
   features/entity/    one entity: the viewer, editing, transitions, its workflow
   features/graph/     the graph of a workflow, which the screens share
 ```

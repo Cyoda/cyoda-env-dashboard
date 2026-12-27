@@ -32,6 +32,7 @@ var routes = []struct {
 	{http.MethodGet, "/search/async/{id}", false},
 	{http.MethodGet, "/search/async/{id}/status", false},
 	{http.MethodPut, "/search/async/{id}/cancel", false},             // stops a search; it changes no entity
+	{http.MethodGet, "/entity/stats", false},                         // how many entities each model has
 	{http.MethodPost, "/entity/stats/{name}/{version}/query", false}, // a count with a body
 	{http.MethodGet, "/audit/entity/{id}", false},
 }

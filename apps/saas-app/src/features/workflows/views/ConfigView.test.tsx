@@ -1,24 +1,11 @@
-import React from 'react';
 import { describe, it, expect } from 'vitest';
-import { render } from '@testing-library/react';
-import { App } from 'antd';
+import { render, screen } from '@testing-library/react';
 import { ConfigView } from './ConfigView';
-import type { WorkflowDoc } from '../../../api/workflows';
-
-const doc: WorkflowDoc = {
-  version: '1.0', name: 'wf', initialState: 'draft',
-  states: { draft: { transitions: [] } }, active: true,
-};
 
 describe('ConfigView', () => {
-  it('renders pretty-printed JSON of the doc', () => {
-    const { container } = render(
-      <App>
-        <ConfigView doc={doc} />
-      </App>
-    );
-    // The <pre> contains the full JSON; assert text fragments.
-    expect(container.textContent).toContain('"version": "1.0"');
-    expect(container.textContent).toContain('"initialState": "draft"');
+  it('shows the text as it is given', () => {
+    const json = '{\n  "name": "Prize",\n  "limit": 1.0\n}';
+    render(<ConfigView json={json} />);
+    expect(screen.getByTestId('workflow-json').textContent).toBe(json);
   });
 });

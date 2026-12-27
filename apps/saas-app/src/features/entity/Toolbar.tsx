@@ -1,4 +1,4 @@
-import type { KeyboardEvent, RefObject } from 'react';
+import type { KeyboardEvent, Ref, RefObject } from 'react';
 import { Button, Input, type InputRef } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons';
 import type { Path } from './lib/path';
@@ -34,9 +34,12 @@ export interface ToolbarProps {
   searchOff?: string;
   /** A view cannot be entered, with the reason as its title. */
   viewOff?: Partial<Record<'tree' | 'json', string>>;
+  /** Brings the side panel back; only while it is hidden. */
+  onShowPanel?(): void;
+  showPanelRef?: Ref<HTMLButtonElement>;
 }
 
-/** Search; Show unset fields, Compare, Expand all, Collapse all; on the right Copy JSON and Tree | JSON. */
+/** Search; Show unset fields, Compare, Expand all, Collapse all; on the right Copy JSON, Tree | JSON, and Show side panel while it is hidden. */
 export function Toolbar(props: ToolbarProps) {
   const { searchRef, query, onQuery, onStep, view, onView, showUnset, unsetOff, unsetReason } = props;
   const tree = view === 'tree';
@@ -93,6 +96,11 @@ export function Toolbar(props: ToolbarProps) {
             { label: 'JSON', value: 'json', off: props.viewOff?.json },
           ]}
         />
+        {props.onShowPanel && (
+          <Button ref={props.showPanelRef} aria-expanded={false} onClick={props.onShowPanel}>
+            Show side panel
+          </Button>
+        )}
       </span>
     </div>
   );

@@ -25,16 +25,7 @@ const getDarkTheme = (): ThemeConfig => ({
   algorithm: antdTheme.darkAlgorithm, // Use Ant Design's dark algorithm
   components: {
     Layout: {
-      headerBg: '#1E2A3A',
-      siderBg: '#1E2A3A',
       bodyBg: '#1A2332',
-    },
-    Menu: {
-      darkItemBg: '#1E2A3A',
-      darkItemSelectedBg: 'linear-gradient(135deg, #00D4AA 0%, #3B82F6 100%)',
-      darkItemHoverBg: 'rgba(0, 212, 170, 0.1)',
-      darkItemColor: '#D1D5DB',
-      darkItemSelectedColor: '#FFFFFF',
     },
     Button: {
       primaryShadow: '0 4px 6px -1px rgba(0, 212, 170, 0.4)',
@@ -143,16 +134,7 @@ const getLightTheme = (): ThemeConfig => ({
   algorithm: antdTheme.defaultAlgorithm, // Use Ant Design's light algorithm
   components: {
     Layout: {
-      headerBg: '#FFFFFF',
-      siderBg: '#FFFFFF',
       bodyBg: '#F9FAFB',
-    },
-    Menu: {
-      itemBg: '#FFFFFF',
-      itemSelectedBg: 'rgba(0, 212, 170, 0.1)',
-      itemHoverBg: 'rgba(0, 212, 170, 0.05)',
-      itemColor: '#4B5563',
-      itemSelectedColor: '#00D4AA',
     },
     Button: {
       primaryShadow: '0 4px 6px -1px rgba(0, 212, 170, 0.2)',

@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { workflowOf, workflowsOf } from '../fixtures/addresses';
 import { test, expect, workflow, workflowText } from '../fixtures/testModel';
 import { ordersText } from './orders';
 
@@ -21,9 +22,9 @@ test('open a workflow from the list: its graph, and its JSON as cyoda-go exporte
   const stored = workflowText(await cyoda.exportWorkflows(model), 'orders');
   expect(stored).toContain('"limit":1.0');
 
-  await page.goto(`/workflows?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
+  await page.goto(workflowsOf(model));
   await page.getByRole('row', { name: /^orders / }).getByRole('button', { name: 'Open' }).click();
-  await expect(page).toHaveURL(`/workflow/${model.entityName}/${model.modelVersion}/orders`);
+  await expect(page).toHaveURL(workflowOf(model, 'orders'));
   await expect(page.getByRole('heading', { name: 'orders' })).toBeVisible();
   await expect(page.getByTestId('rf-state-open')).toBeVisible();
   await expect(page.getByTestId('rf-state-done')).toBeVisible();
@@ -41,7 +42,7 @@ test('export saves the JSON of the workflow as shown', async ({ page, cyoda, mod
   await cyoda.importWorkflow(model, ordersText);
   const stored = workflowText(await cyoda.exportWorkflows(model), 'orders');
 
-  await page.goto(`/workflow/${model.entityName}/${model.modelVersion}/orders`);
+  await page.goto(workflowOf(model, 'orders'));
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: /Export/ }).click(),
@@ -53,7 +54,7 @@ test('export saves the JSON of the workflow as shown', async ({ page, cyoda, mod
 test('the address of the old new-workflow page leads to the list of the model', async ({ page, cyoda, model }) => {
   await cyoda.importWorkflow(model, workflow('wf', { draft: { transitions: [] } }));
   await page.goto(`/workflow/${model.entityName}/${model.modelVersion}/new`);
-  await expect(page).toHaveURL(`/workflows?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
+  await expect(page).toHaveURL(workflowsOf(model));
   await expect(page.getByRole('row', { name: /^wf / })).toBeVisible();
   await expect(page.getByRole('button', { name: /create new workflow/i })).toHaveCount(0);
 });

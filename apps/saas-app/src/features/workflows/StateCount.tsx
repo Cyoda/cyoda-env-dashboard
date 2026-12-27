@@ -2,6 +2,7 @@
 import React from 'react';
 import { Button, Typography } from 'antd';
 import { Link } from 'react-router-dom';
+import { tabAddress } from '../../addresses';
 import { writeFindRequest } from '../../api/instances/findRequest';
 import type { ModelRef } from '../../api/workflows';
 import { findRequestOf } from '../entity/lib/conditions';
@@ -19,7 +20,6 @@ export interface StateCountProps {
 
 export const StateCount: React.FC<StateCountProps> = ({ modelRef, state, counts }) => {
   const model = `${modelRef.entityName}.${modelRef.modelVersion}`;
-  const instances = `/instances?${new URLSearchParams({ entityName: modelRef.entityName, modelVersion: String(modelRef.modelVersion) })}`;
   const count = counts.data && state !== undefined ? countIn(counts.data, state) : undefined;
   return (
     <div role="status" style={{ minHeight: 24 }}>
@@ -37,7 +37,7 @@ export const StateCount: React.FC<StateCountProps> = ({ modelRef, state, counts 
         </>
       )}
       {state !== undefined && count !== 0 && (
-        <Link to={instances} state={writeFindRequest(findRequestOf(modelRef, [], state))}>{`Show the entities in ${state}`}</Link>
+        <Link to={tabAddress(modelRef, 'entities')} state={writeFindRequest(findRequestOf(modelRef, [], state))}>{`Show the entities in ${state}`}</Link>
       )}
     </div>
   );

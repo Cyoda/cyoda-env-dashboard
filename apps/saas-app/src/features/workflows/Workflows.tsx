@@ -1,9 +1,6 @@
 /**
- * The Workflows screen: the ModelPicker selects a model, and the WorkflowsTable
- * lists its workflows with the actions of each row.
- *
- * The selection is in the address, ?entityName=...&modelVersion=..., so reload
- * and deep links work.
+ * The workflows of a model: the WorkflowsTable lists them with the actions of
+ * each row. The model comes from the address.
  *
  * Open leads to the read-only view. Duplicate, Rename, Activate and Deactivate
  * are checked first and written as one import (spec 13a, ActionCheck); Import
@@ -11,10 +8,11 @@
  */
 
 import React, { useState } from 'react';
-import { Space, Typography, Button, Modal, App as AntApp } from 'antd';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Space, Button, Modal, App as AntApp } from 'antd';
+import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ModelPicker } from '../../components/ModelPicker';
+import { modelName, sameModel, tabAddress, workflowAddress } from '../../addresses';
+import { PageHeading } from '../../components/PageHeading';
 import { WorkflowsTable } from './WorkflowsTable';
 import { NameInputDialog } from './NameInputDialog';
 import { ActionCheck } from './ActionCheck';
@@ -23,15 +21,8 @@ import type { WorkflowAction } from './actions/check';
 import { useWorkflowsList, queryKeys } from '../../api/queries';
 import type { ModelRef } from '../../api/workflows';
 
-const { Title, Paragraph } = Typography;
-
-function readModelRefFromUrl(params: URLSearchParams): ModelRef | null {
-  const entityName = params.get('entityName');
-  const versionStr = params.get('modelVersion');
-  if (!entityName || !versionStr) return null;
-  const v = parseInt(versionStr, 10);
-  if (Number.isNaN(v)) return null;
-  return { entityName, modelVersion: v };
+export interface WorkflowsProps {
+  modelRef: ModelRef;
 }
 
 type DialogState =
@@ -55,24 +46,8 @@ function checked(action: Exclude<WorkflowAction, { kind: 'import' }>): DialogSta
   }
 }
 
-export const Workflows: React.FC = () => {
+export const Workflows: React.FC<WorkflowsProps> = ({ modelRef }) => {
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const modelRef = readModelRefFromUrl(searchParams);
-
-  const setModelRef = (next: ModelRef | null) => {
-    // Picker selection is filter state, not navigation; replace history entries
-    // so the back button isn't polluted with every model switch.
-    if (next === null) {
-      setSearchParams({}, { replace: true });
-    } else {
-      setSearchParams(
-        { entityName: next.entityName, modelVersion: String(next.modelVersion) },
-        { replace: true }
-      );
-    }
-  };
-
   const { message } = AntApp.useApp();
   const queryClient = useQueryClient();
   const workflowsQuery = useWorkflowsList(modelRef);
@@ -83,8 +58,7 @@ export const Workflows: React.FC = () => {
   const closeDialog = () => setDialog({ kind: 'none' });
 
   const handleEdit = (name: string) => {
-    if (!modelRef) return;
-    navigate(`/workflow/${encodeURIComponent(modelRef.entityName)}/${modelRef.modelVersion}/${encodeURIComponent(name)}`);
+    navigate(workflowAddress(modelRef, name));
   };
 
   const handleDuplicateConfirm = (newName: string) => {
@@ -108,29 +82,23 @@ export const Workflows: React.FC = () => {
   const existingNames = workflows.map((w) => w.name);
 
   return (
-    <div style={{ padding: 24 }}>
-      <Title level={2}>Workflows</Title>
+    <>
       <Space direction="vertical" size="large" style={{ width: '100%' }}>
-        <div>
-          <Paragraph>Select an entity model to view its workflows.</Paragraph>
-          <Space>
-            <ModelPicker value={modelRef} onChange={setModelRef} />
-            {/* Workflows are written elsewhere and imported, not made here. */}
-            <Button type="primary" onClick={() => setDialog({ kind: 'import' })}>Import workflow</Button>
-          </Space>
-        </div>
+        <Space size="middle" wrap>
+          <PageHeading title={`${modelName(modelRef)} · Workflows`}>Workflows</PageHeading>
+          {/* Workflows are written elsewhere and imported, not made here. */}
+          <Button type="primary" onClick={() => setDialog({ kind: 'import' })}>Import workflow</Button>
+        </Space>
 
-        {modelRef && (
-          <WorkflowsTable
-            workflows={workflows}
-            loading={workflowsQuery.isLoading}
-            onEdit={handleEdit}
-            onDuplicate={(name) => setDialog({ kind: 'duplicate', sourceName: name })}
-            onRename={(name) => setDialog({ kind: 'rename', oldName: name })}
-            onDeactivate={(name) => setDialog(checked({ kind: 'deactivate', name }))}
-            onActivate={(name) => setDialog(checked({ kind: 'activate', name }))}
-          />
-        )}
+        <WorkflowsTable
+          workflows={workflows}
+          loading={workflowsQuery.isLoading}
+          onEdit={handleEdit}
+          onDuplicate={(name) => setDialog({ kind: 'duplicate', sourceName: name })}
+          onRename={(name) => setDialog({ kind: 'rename', oldName: name })}
+          onDeactivate={(name) => setDialog(checked({ kind: 'deactivate', name }))}
+          onActivate={(name) => setDialog(checked({ kind: 'activate', name }))}
+        />
       </Space>
 
       {dialog.kind === 'duplicate' && (
@@ -155,7 +123,7 @@ export const Workflows: React.FC = () => {
         />
       )}
 
-      {dialog.kind === 'check' && modelRef && (
+      {dialog.kind === 'check' && (
         <Modal title={dialog.title} open onCancel={closeDialog} footer={null} width={640} destroyOnHidden>
           <ActionCheck
             modelRef={modelRef}
@@ -172,12 +140,12 @@ export const Workflows: React.FC = () => {
           open
           initialModel={modelRef}
           onDone={(model, name) => {
-            setModelRef(model);
             written(`Imported "${name}" into ${model.entityName}.${model.modelVersion}`);
+            if (!sameModel(model, modelRef)) navigate(tabAddress(model, 'workflows'));
           }}
           onCancel={closeDialog}
         />
       )}
-    </div>
+    </>
   );
 };

@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test';
+import { useTheme } from '../entity/entity';
+import { entitiesOf, workflowOf } from '../fixtures/addresses';
 import { test, expect, workflow, type Cyoda, type ModelRef } from '../fixtures/testModel';
 
 const flow = workflow('flow', {
@@ -27,7 +29,7 @@ const node = (page: Page, state: string) => page.getByTestId(`rf-state-${state}`
 
 test('the diagram counts the entities in each state and leads to those of a chosen one, by mouse and by keyboard', async ({ page, cyoda, model }) => {
   const ids = await fill(cyoda, model);
-  const address = `/workflow/${model.entityName}/${model.modelVersion}/flow`;
+  const address = workflowOf(model, 'flow');
   await page.goto(address);
   await expect(node(page, 'open')).toHaveAccessibleName(/3 entities/);
   await expect(node(page, 'paid')).toHaveAccessibleName(/2 entities/);
@@ -37,7 +39,7 @@ test('the diagram counts the entities in each state and leads to those of a chos
   const line = page.getByRole('main').getByRole('status').first();
   await expect(line).toContainText('2 entities');
   await line.getByRole('link', { name: 'Show the entities in paid' }).click();
-  await expect(page).toHaveURL(`/instances?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
+  await expect(page).toHaveURL(entitiesOf(model));
   await expect(page.getByText('state = paid')).toBeVisible();
   for (const id of ids.slice(3)) await expect(page.getByRole('row', { name: new RegExp(id) })).toBeVisible();
   await expect(page.getByRole('row', { name: new RegExp(ids[0]) })).toHaveCount(0);
@@ -50,7 +52,7 @@ test('the diagram counts the entities in each state and leads to those of a chos
 
 test('a moved state stays where it was put', async ({ page, cyoda, model }) => {
   await cyoda.importWorkflow(model, flow);
-  await page.goto(`/workflow/${model.entityName}/${model.modelVersion}/flow`);
+  await page.goto(workflowOf(model, 'flow'));
   const place = () => page.locator('.react-flow__node', { has: node(page, 'paid') }).evaluate((el) => (el as HTMLElement).style.transform);
   await expect(node(page, 'paid')).toBeVisible();
   const before = await place();
@@ -68,7 +70,7 @@ test('a moved state stays where it was put', async ({ page, cyoda, model }) => {
 
 test('the diagram, its details and its help follow the theme, and keep the chosen state when it changes', async ({ page, cyoda, model }) => {
   await cyoda.importWorkflow(model, flow);
-  await page.goto(`/workflow/${model.entityName}/${model.modelVersion}/flow`);
+  await page.goto(workflowOf(model, 'flow'));
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   const diagram = page.getByTestId('workflow-diagram');
   const name = diagram.getByRole('textbox').first();
@@ -84,7 +86,7 @@ test('the diagram, its details and its help follow the theme, and keep the chose
   await page.keyboard.press('Escape');
   await expect(help).toHaveCount(0);
 
-  await page.getByRole('switch').click();
+  await useTheme(page, 'light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(name).toHaveValue('open');
   await expect(name).toHaveCSS('color', /^rgb\((\d\d?|1[0-3]\d), (\d\d?|1[0-3]\d), (\d\d?|1[0-3]\d)\)$/);
