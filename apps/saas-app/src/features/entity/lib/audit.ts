@@ -3,7 +3,7 @@
  * that is not known, or data without a field that is needed, falls back to the event's own `details`.
  */
 import type { AuditEvent } from '../../../api/instances';
-import { dataOf, text, type Version } from './versions';
+import { dataOf, text, type Made, type Version } from './versions';
 
 export interface StepText {
   what: string;
@@ -182,6 +182,53 @@ export function runsOf(versions: Version[], events: AuditEvent[]): Run[] {
   }
   for (; next < waiting.length; next++) out.push(waiting[next].run);
   return out;
+}
+
+/** Each transition these steps made, in order. */
+const madeIn = (steps: AuditEvent[]): Made[] =>
+  steps.flatMap((step) => {
+    const transition = step.eventType === 'TRANSITION_MAKE' ? text(dataOf(step).transition) : undefined;
+    return transition === undefined ? [] : [{ transition, workflow: text(dataOf(step).workflowName), from: step.state }];
+  });
+
+/**
+ * The versions of a run that saved the entity on the way, each with its own state and transitions. The events of
+ * its transaction do not say them: the finish of the whole run is with the first version. Each processor that
+ * succeeded names the state the entity was saved in; the last version is where the run stopped.
+ */
+export function continueRuns(versions: Version[], events: AuditEvent[]): Version[] {
+  const changed = new Map<Version, Version>();
+  for (const { versions: saved, steps } of runsOf(versions, events)) {
+    if (saved.length < 2) continue;
+    const saves = steps.flatMap((step, i) => (commits(step) ? [i] : []));
+    if (saves.length === 0) continue;
+    const finish = [...steps].reverse().find((step) => step.eventType === 'STATE_MACHINE_FINISH');
+    const last = steps[steps.length - 1];
+    const end = (finish && text(dataOf(finish).state)) ?? text(dataOf(last).newState) ?? last.state;
+    const all = madeIn(steps);
+    // Without one that was made, the one whose processors were called.
+    const paused = steps.find((step) => step.eventType === 'PAUSE_FOR_PROCESSING');
+    const began = all[0]?.transition ?? (paused && text(dataOf(paused).transition));
+    saved.forEach((version, i) => {
+      if (version.kind === 'deleted' || i > saves.length) return;
+      const state = i < saves.length ? steps[saves[i]].state : end;
+      const before = i === 0 ? 0 : madeIn(steps.slice(0, saves[i - 1])).length;
+      const made = all.slice(before, i < saves.length ? madeIn(steps.slice(0, saves[i])).length : undefined);
+      if (i > 0) {
+        // What the run began with is named once.
+        const followed = before === 0 ? made.slice(1) : made;
+        changed.set(version, {
+          ...version, state, made, transitions: followed.map((m) => m.transition), continues: { number: saved[0].number, transition: began },
+        });
+        return;
+      }
+      // Saved before its first transition was made: that one is under way.
+      const named = made.length > 0 ? made : all.slice(0, 1);
+      const transitions = named.length > 0 ? named.map((m) => m.transition) : began === undefined ? [] : [began];
+      changed.set(version, { ...version, state, made: named, transitions });
+    });
+  }
+  return changed.size === 0 ? versions : versions.map((version) => changed.get(version) ?? version);
 }
 
 /** The runs without a version after `run` and before the next one with a version. */
