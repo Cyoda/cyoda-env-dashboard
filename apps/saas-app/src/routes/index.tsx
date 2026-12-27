@@ -1,11 +1,18 @@
 import React from 'react';
-import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Spin } from 'antd';
 import { AppLayout } from '../components/AppLayout';
+import { MODELS, placeOf, readModel, segment, tabAddress, workflowAddress } from '../addresses';
+import { useWorkflowDoc } from '../api/queries';
+import { WorkflowNotFoundError } from '../api/workflows/errors';
+import type { ModelRef } from '../api/workflows/workflowDocTypes';
+import { ModelScreen } from './ModelScreen';
+import { newAddress } from './oldAddresses';
 
 type Screens = typeof import('../features');
 
 // The screens are loaded together, after the login page.
-const screen = (pick: (m: Screens) => React.ComponentType) =>
+const screen = <P extends object>(pick: (m: Screens) => React.ComponentType<P>) =>
   React.lazy(async () => {
     const m = await import('../features');
     return { default: pick(m) };
@@ -14,44 +21,77 @@ const screen = (pick: (m: Screens) => React.ComponentType) =>
 const Models = screen((m) => m.Models);
 const Workflows = screen((m) => m.Workflows);
 const WorkflowReadOnly = screen((m) => m.WorkflowReadOnly);
-const Instances = screen((m) => m.Instances);
+const Entities = screen((m) => m.Entities);
+const EntityPage = screen((m) => m.EntityPage);
+
+const usePlace = () => placeOf(useLocation().pathname);
+
+function OneWorkflow() {
+  const { workflow } = usePlace();
+  return <ModelScreen>{(modelRef) => <WorkflowReadOnly modelRef={modelRef} name={workflow ?? ''} />}</ModelScreen>;
+}
 
 // One entity. The id names it, and the entity names its model: any other part of the address is the viewer's.
-const Entity = screen(({ EntityPage }) =>
-  function EntityScreen() {
-    const { instanceId } = useParams<{ instanceId: string }>();
-    return instanceId ? <EntityPage key={instanceId} entityId={instanceId} /> : null;
-  },
-);
+function Entity() {
+  const { entityId } = usePlace();
+  return entityId ? <EntityPage key={entityId} entityId={entityId} /> : <Navigate to={MODELS} replace />;
+}
 
-// The address the workflow of one entity had: it is a view of the entity's page now.
-function EntityWorkflow() {
-  const { instanceId = '' } = useParams<{ instanceId: string }>();
-  const { search, state } = useLocation();
-  const params = new URLSearchParams(search);
-  params.set('show', 'workflow');
-  return <Navigate to={{ pathname: `/instances/${encodeURIComponent(instanceId)}`, search: `?${params.toString()}` }} replace state={state} />;
+/** To another address in the place of this one, with the state. */
+function Instead({ to }: { to: string }) {
+  return <Navigate to={to} replace state={useLocation().state} />;
+}
+
+/** A model alone leads to its entities. */
+function ModelAlone() {
+  const { search } = useLocation();
+  const { model } = usePlace();
+  return <Instead to={model ? `${tabAddress(model, 'entities')}${search}` : MODELS} />;
+}
+
+/** An address from before, or none that the dashboard knows. */
+function Elsewhere() {
+  const { pathname, search } = useLocation();
+  return <Instead to={newAddress(pathname, search) ?? MODELS} />;
+}
+
+/** The address of the former new-workflow page: a workflow may be called `new`, otherwise it leads to the list. */
+function OldNewWorkflow() {
+  const [, , name, version] = useLocation().pathname.split('/');
+  const model = readModel(segment(name), version);
+  return model ? <NewWorkflowOf model={model} /> : <Instead to={MODELS} />;
+}
+
+function NewWorkflowOf({ model }: { model: ModelRef }) {
+  const { search } = useLocation();
+  const { isLoading, error } = useWorkflowDoc(model, 'new');
+  if (isLoading) return <Spin />;
+  const to = error instanceof WorkflowNotFoundError ? tabAddress(model, 'workflows') : workflowAddress(model, 'new');
+  return <Instead to={`${to}${search}`} />;
 }
 
 // Login page - not lazy-loaded to avoid flash on initial load
 import Login from '../pages/Login';
 
-const defaultRoute = '/workflows';
-
+/**
+ * The pages of a model are side by side and not nested in a route of the model: the page of an entity then
+ * stays as it is when its address gets the model it belongs to.
+ */
 export const AppRoutes: React.FC = () => (
   <Routes>
     <Route path="/login" element={<Login />} />
 
     <Route path="/" element={<AppLayout />}>
-      <Route index element={<Navigate to={defaultRoute} replace />} />
       <Route path="models" element={<Models />} />
-      <Route path="workflows" element={<Workflows />} />
-      <Route path="workflow/:entityName/:modelVersion/new" element={<WorkflowReadOnly />} />
-      <Route path="workflow/:entityName/:modelVersion/:workflowName" element={<WorkflowReadOnly />} />
-      <Route path="instances" element={<Instances />} />
-      <Route path="instances/:instanceId" element={<Entity />} />
-      <Route path="instances/:instanceId/workflow" element={<EntityWorkflow />} />
-      <Route path="*" element={<Navigate to={defaultRoute} replace />} />
+      <Route path="models/:name/:version" element={<ModelAlone />} />
+      <Route path="models/:name/:version/workflows" element={<ModelScreen>{(modelRef) => <Workflows modelRef={modelRef} />}</ModelScreen>} />
+      <Route path="models/:name/:version/workflows/:workflow" element={<OneWorkflow />} />
+      <Route path="models/:name/:version/entities" element={<ModelScreen>{(modelRef) => <Entities modelRef={modelRef} />}</ModelScreen>} />
+      <Route path="models/:name/:version/entities/:id" element={<Entity />} />
+      <Route path="entities/:id" element={<Entity />} />
+      <Route path="workflow/:name/:version/new" element={<OldNewWorkflow />} />
+      <Route index element={<Elsewhere />} />
+      <Route path="*" element={<Elsewhere />} />
     </Route>
   </Routes>
 );

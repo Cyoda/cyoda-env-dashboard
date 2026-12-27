@@ -1,5 +1,5 @@
 /**
- * Instances — the list of a model's entities, or the entities a search with conditions finds.
+ * Entities — the list of a model's entities, or the entities a search with conditions finds.
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.6;
  * docs/superpowers/specs/2026-12-16-entity-viewer-design.md §7 (the results of a search, page by page)
@@ -10,7 +10,8 @@ import { Alert, Button, ConfigProvider, Input, Space, Table, Tooltip, Typography
 import type { SorterResult } from 'antd/es/table/interface';
 import { CloseOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { ModelPicker } from '../../components/ModelPicker';
+import { entityAddress, modelName, sameModel } from '../../addresses';
+import { PageHeading } from '../../components/PageHeading';
 import { LocalTime } from '../../components/LocalTime';
 import type { ModelRef } from '../../api/workflows';
 import type { QueryCondition } from '../../api/workflows/workflowDocTypes';
@@ -30,9 +31,9 @@ import {
 import { isExpired, useSearchJob, useSearchPage, type SearchJob } from '../../api/instances/searchJob';
 import { AdvancedSearchDrawer } from './AdvancedSearchDrawer';
 import { cellText, columnTitle } from './columns';
-import './Instances.css';
+import './Entities.css';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const PAGE_SIZE = 20;
 /** The chip of the search typed in the Advanced drawer. */
 const ADVANCED = 'Advanced search';
@@ -106,8 +107,6 @@ function Chip({ text, whole, onRemove }: { text: string; whole: string; onRemove
 }
 
 const timeCell = (value: string | undefined) => (value ? <LocalTime value={value} /> : null);
-
-const sameModel = (a: ModelRef, b: ModelRef) => a.entityName === b.entityName && a.modelVersion === b.modelVersion;
 
 /** How far the search has come: running, cancelled, done, expired or failed. The page puts it in a live region. */
 function SearchState({ job, cancelled, onCancel, onAgain }: {
@@ -242,15 +241,15 @@ function useBodyHeight(box: HTMLDivElement | null): number | undefined {
   return height;
 }
 
-export const Instances: React.FC = () => {
+export interface EntitiesProps {
+  modelRef: ModelRef;
+}
+
+export const Entities: React.FC<EntitiesProps> = ({ modelRef }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const entityName = searchParams.get('entityName') ?? '';
-  const modelVersion = Number(searchParams.get('modelVersion'));
   const page = Number(searchParams.get('page') ?? '1');
-  const modelRef: ModelRef | null = entityName && !Number.isNaN(modelVersion)
-    ? { entityName, modelVersion } : null;
 
   const [idsRaw, setIdsRaw] = useState('');
   const [idsError, setIdsError] = useState<string | null>(null);
@@ -263,7 +262,7 @@ export const Instances: React.FC = () => {
   const stored = useMemo(() => readFindRequest(location.state), [location.state]);
   const entry = useMemo(() => entryOf(location.state), [location.state]);
   const find: FindRequest | undefined =
-    stored && modelRef && sameModel(stored.modelRef, modelRef) && (stored.conditions.length > 0 || entry.sort) ? stored : undefined;
+    stored && sameModel(stored.modelRef, modelRef) && (stored.conditions.length > 0 || entry.sort) ? stored : undefined;
   const sorted = find ? entry.sort : undefined;
   const sorts = useMemo(() => (sorted ? [sortParam(sorted)] : []), [sorted]);
   // No condition is the empty AND group, which every entity meets.
@@ -288,9 +287,9 @@ export const Instances: React.FC = () => {
     queryKey: ['instances', 'list', modelRef, page, filteredIds],
     // URL `page` is 1-indexed for humans; the API of cyoda-go is 0-indexed.
     queryFn: () => filteredIds
-      ? getInstancesGateway().list(modelRef!, { entityIds: filteredIds })
-      : getInstancesGateway().list(modelRef!, { pageSize: PAGE_SIZE, pageNumber: page - 1 }),
-    enabled: modelRef !== null && find === undefined,
+      ? getInstancesGateway().list(modelRef, { entityIds: filteredIds })
+      : getInstancesGateway().list(modelRef, { pageSize: PAGE_SIZE, pageNumber: page - 1 }),
+    enabled: find === undefined,
   });
 
   /**
@@ -308,7 +307,6 @@ export const Instances: React.FC = () => {
 
   // A sort starts the search again, from its first page.
   const setSort = (next: Sort | null) => {
-    if (!modelRef) return;
     setFind(find ?? { modelRef, conditions: [], columns: [] }, { sort: next });
   };
 
@@ -322,15 +320,6 @@ export const Instances: React.FC = () => {
       );
     }
   }, [find, doneJob, entry, sorted, navigate, location.pathname, location.search]);
-
-  // A new address has no state: another model drops the conditions.
-  const setModel = (next: { entityName: string; modelVersion: number } | null) => {
-    if (next === null) {
-      setSearchParams({}, { replace: true });
-    } else {
-      setSearchParams({ entityName: next.entityName, modelVersion: String(next.modelVersion) }, { replace: true });
-    }
-  };
 
   const setPage = (next: number) => {
     setSearchParams((prev) => {
@@ -355,7 +344,6 @@ export const Instances: React.FC = () => {
 
   // The typed search becomes one more chip, in place of an earlier typed one.
   const onAdvancedSearch = (criterion: QueryCondition) => {
-    if (!modelRef) return;
     const kept = find?.conditions.filter((c) => c.text !== ADVANCED) ?? [];
     setFilteredIds(null);
     setDrawerOpen(false);
@@ -417,9 +405,9 @@ export const Instances: React.FC = () => {
     });
   };
 
-  // The id names the entity, and the entity names its model. From a result, the entity gets this entry's
-  // state: its Back to Instances comes to this page of this result.
-  const entityPath = (id: string) => `/instances/${encodeURIComponent(id)}`;
+  // From a result, the entity gets this entry's
+  // state: its Back to entities comes to this page of this result.
+  const entityPath = (id: string) => entityAddress(id, modelRef);
   const opened = find ? { state: { from: entryState(find, resultPage, doneJob, sorted) } } : undefined;
   /**
    * A click anywhere on a row opens its entity, as its link does. A click with a modifier, or one that ends
@@ -495,7 +483,6 @@ export const Instances: React.FC = () => {
   const [tableBox, setTableBox] = useState<HTMLDivElement | null>(null);
   const bodyHeight = useBodyHeight(tableBox);
 
-  const currentValue = modelRef ? { entityName: modelRef.entityName, modelVersion: modelRef.modelVersion } : null;
   const shown = find !== undefined && !cancelled && job.state === 'done';
   // While a search runs the table stays, empty: a header that was used to sort keeps the focus.
   const running = find !== undefined && !cancelled && job.state === 'running';
@@ -508,11 +495,8 @@ export const Instances: React.FC = () => {
   return (
     // Not antd's Space: it keys its items by their place, so a part that comes or goes would make the
     // table anew, and the focus of its header would be lost.
-    <div className="app-page-fill instances-page">
-      <Title level={1}>Instances</Title>
-      <Space wrap>
-        <ModelPicker value={currentValue} onChange={setModel} />
-      </Space>
+    <div className="app-page-fill entities-page">
+      <PageHeading title={`${modelName(modelRef)} · Entities`}>Entities</PageHeading>
       <div style={ID_SEARCH}>
         <Input
           ref={idInput}
@@ -554,7 +538,7 @@ export const Instances: React.FC = () => {
         </>
       )}
       {(find === undefined || shown || running) && (
-        <div ref={setTableBox} className="instances-page__table">
+        <div ref={setTableBox} className="entities-page__table">
           <Table
             rowKey="entityId"
             onRow={onRow}

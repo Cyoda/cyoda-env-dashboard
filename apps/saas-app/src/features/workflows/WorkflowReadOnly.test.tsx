@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
 import userEvent from '@testing-library/user-event';
 import type { WorkflowDiagramProps } from '../graph/WorkflowDiagram';
+import { placeOf } from '../../addresses';
 import { countByState } from '../../api/entityStats';
 import { readFindRequest } from '../../api/instances/findRequest';
 import { WorkflowReadOnly } from './WorkflowReadOnly';
@@ -36,6 +37,10 @@ const Location: React.FC = () => {
   return <div data-testid="location">{pathname + search}</div>;
 };
 
+const ORDERS = { entityName: 'Orders', modelVersion: 1 };
+/** The page as the routes show it: the name of the workflow comes from the address. */
+const AtWorkflow = () => <WorkflowReadOnly modelRef={ORDERS} name={placeOf(useLocation().pathname).workflow!} />;
+
 function renderAt(url: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -43,10 +48,8 @@ function renderAt(url: string) {
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[url]}>
           <Routes>
-            <Route path="/workflows" element={<Location />} />
-            <Route path="/instances" element={<Location />} />
-            <Route path="/workflow/:entityName/:modelVersion/new" element={<WorkflowReadOnly />} />
-            <Route path="/workflow/:entityName/:modelVersion/:workflowName" element={<WorkflowReadOnly />} />
+            <Route path="/models/:name/:version/workflows/:workflow" element={<AtWorkflow />} />
+            <Route path="*" element={<Location />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>
@@ -108,7 +111,7 @@ describe('WorkflowReadOnly: a workflow is shown, not edited', () => {
   });
 
   it('shows the graph of the workflow it opens', async () => {
-    renderAt('/workflow/Orders/1/wf');
+    renderAt('/models/Orders/1/workflows/wf');
     expect(await screen.findByTestId('graph')).toHaveTextContent('done -open -');
     expect(gw.loadWorkflow).toHaveBeenCalledWith({ entityName: 'Orders', modelVersion: 1 }, 'wf');
     expect(screen.getByRole('heading', { name: 'wf' })).toBeInTheDocument();
@@ -116,13 +119,13 @@ describe('WorkflowReadOnly: a workflow is shown, not edited', () => {
 
   it('shows how many entities are in each state, and leads to those of the chosen one', async () => {
     vi.mocked(countByState).mockResolvedValue({ open: 640 });
-    renderAt('/workflow/Orders/1/wf');
+    renderAt('/models/Orders/1/workflows/wf');
     expect(await screen.findByText(/all entities of Orders\.1 in each state, whichever workflow/)).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: 'open 640' }));
     expect(countByState).toHaveBeenCalledWith({ entityName: 'Orders', modelVersion: 1 }, undefined);
     expect(screen.getByRole('status')).toHaveTextContent('open 640 entities.');
     await userEvent.click(screen.getByRole('link', { name: 'Show the entities in open' }));
-    expect(screen.getByTestId('location')).toHaveTextContent('/instances?entityName=Orders&modelVersion=1');
+    expect(screen.getByTestId('location')).toHaveTextContent('/models/Orders/1/entities');
     expect(readFindRequest(arrivedWith)?.conditions).toEqual([
       { text: 'state = open', condition: { type: 'lifecycle', field: 'state', operatorType: 'EQUALS', value: 'open' } },
     ]);
@@ -130,7 +133,7 @@ describe('WorkflowReadOnly: a workflow is shown, not edited', () => {
 
   it('offers no entities of a state that has none, nor after a transition is chosen', async () => {
     vi.mocked(countByState).mockResolvedValue({ open: 1 });
-    renderAt('/workflow/Orders/1/wf');
+    renderAt('/models/Orders/1/workflows/wf');
     await screen.findByRole('button', { name: 'open 1' });
     await userEvent.click(screen.getByRole('button', { name: /^done/ }));
     expect(screen.getByRole('status')).toHaveTextContent('done 0 entities.');
@@ -143,7 +146,7 @@ describe('WorkflowReadOnly: a workflow is shown, not edited', () => {
 
   it('still shows the diagram when the entities cannot be counted, and tries again', async () => {
     vi.mocked(countByState).mockRejectedValueOnce(new Error('down')).mockResolvedValue({ open: 2 });
-    renderAt('/workflow/Orders/1/wf');
+    renderAt('/models/Orders/1/workflows/wf');
     expect(await screen.findByText(/could not be counted/)).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'open -' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -152,7 +155,7 @@ describe('WorkflowReadOnly: a workflow is shown, not edited', () => {
 
   it('shows the JSON as cyoda-go exported it, with the attachEntity false it leaves out written out', async () => {
     expect(shownJson).not.toBe(exported);
-    renderAt('/workflow/Orders/1/wf');
+    renderAt('/models/Orders/1/workflows/wf');
     await userEvent.click(await screen.findByText('JSON'));
     const shown = screen.getByTestId('workflow-json').textContent!;
     expect(compact(shown)).toBe(shownJson);
@@ -161,7 +164,7 @@ describe('WorkflowReadOnly: a workflow is shown, not edited', () => {
   });
 
   it('has no form, no Save and nothing to add or discard', async () => {
-    renderAt('/workflow/Orders/1/wf');
+    renderAt('/models/Orders/1/workflows/wf');
     await screen.findByTestId('graph');
     await userEvent.click(screen.getByText('JSON'));
     expect(screen.queryAllByRole('textbox')).toHaveLength(0);
@@ -181,7 +184,7 @@ describe('WorkflowReadOnly: a workflow is shown, not edited', () => {
       downloads.push({ href: this.href, download: this.download });
     });
 
-    renderAt('/workflow/Orders/1/wf');
+    renderAt('/models/Orders/1/workflows/wf');
     await userEvent.click(await screen.findByRole('button', { name: /Export/ }));
 
     expect(downloads).toEqual([{ href: 'blob:workflow', download: 'wf.json' }]);
@@ -197,48 +200,23 @@ describe('WorkflowReadOnly: a workflow is shown, not edited', () => {
     URL.createObjectURL = vi.fn(() => 'blob:workflow');
     URL.revokeObjectURL = vi.fn(() => { order.push('revoke'); });
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => { order.push('click'); });
-    renderAt('/workflow/Orders/1/wf');
+    renderAt('/models/Orders/1/workflows/wf');
     // fireEvent, unlike userEvent, gives timers no turn before the next line.
     fireEvent.click(await screen.findByRole('button', { name: /Export/ }));
     expect(order).toEqual(['click']);
     await waitFor(() => expect(order).toEqual(['click', 'revoke']));
   });
 
-  it('leads from the address of the old "new workflow" page to the list of the model', async () => {
+  it('names the browser tab after the model and the workflow', async () => {
+    renderAt('/models/Orders/1/workflows/wf');
+    await screen.findByTestId('graph');
+    expect(document.title).toBe('Orders 1 · wf');
+  });
+
+  it('says so when the model has no such workflow, with the way to its workflows', async () => {
     gw.loadWorkflow.mockRejectedValue(new WorkflowNotFoundError('Orders', 1, 'new'));
-    renderAt('/workflow/Orders/1/new');
-    expect(await screen.findByTestId('location')).toHaveTextContent('/workflows?entityName=Orders&modelVersion=1');
-  });
-
-  it('says so when the version in the address is not a number, and asks cyoda-go nothing', async () => {
-    renderAt('/workflow/Orders/abc/wf');
-    expect(await screen.findByText('Bad workflow URL')).toBeInTheDocument();
-    expect(gw.loadWorkflow).not.toHaveBeenCalled();
-  });
-
-  it('opens a workflow named "new", at the old address too', async () => {
-    gw.loadWorkflow.mockImplementation(async () => ({ ...(parseKeepingNumbers(exported) as object), name: 'new' }));
-    renderAt('/workflow/Orders/1/new');
-    expect(await screen.findByRole('heading', { name: 'new' })).toBeInTheDocument();
-    expect(gw.loadWorkflow).toHaveBeenCalledWith({ entityName: 'Orders', modelVersion: 1 }, 'new');
-  });
-
-  it('opens a workflow named "new" at an address of a workflow, and never leads away from it', async () => {
-    gw.loadWorkflow.mockRejectedValue(new WorkflowNotFoundError('Orders', 1, 'new'));
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <App>
-        <QueryClientProvider client={client}>
-          <MemoryRouter initialEntries={['/workflow/Orders/1/new']}>
-            <Routes>
-              <Route path="/workflows" element={<Location />} />
-              <Route path="/workflow/:entityName/:modelVersion/:workflowName" element={<WorkflowReadOnly />} />
-            </Routes>
-          </MemoryRouter>
-        </QueryClientProvider>
-      </App>,
-    );
+    renderAt('/models/Orders/1/workflows/new');
     expect(await screen.findByText('Workflow "new" not found in model Orders v1')).toBeInTheDocument();
-    expect(screen.queryByTestId('location')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to workflows' })).toHaveAttribute('href', '/models/Orders/1/workflows');
   });
 });

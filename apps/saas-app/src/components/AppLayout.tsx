@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Layout, Spin } from 'antd';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { AppHeader, MENU_BUTTON_ID } from './AppHeader';
@@ -91,7 +91,10 @@ export const AppLayout: React.FC = () => {
         >
           <Content className="saas-app-content">
             <div className="content-wrapper">
-              <Outlet />
+              {/* The first screen loads on its own: the frame stays. */}
+              <Suspense fallback={<Spin />}>
+                <Outlet />
+              </Suspense>
             </div>
           </Content>
         </Layout>

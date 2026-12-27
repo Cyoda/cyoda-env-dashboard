@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Button, Typography } from 'antd';
 import { Link } from 'react-router-dom';
+import { tabAddress } from '../../../addresses';
 import type { ModelRef, WorkflowDoc } from '../../../api/workflows/workflowDocTypes';
 import { WorkflowDiagram } from '../../graph/LazyWorkflowDiagram';
 import type { RunPath } from '../lib/audit';
@@ -58,15 +59,13 @@ export function RunDiagram({ modelRef, workflow, path, mark, named }: RunDiagram
       return <Text>This entity's model has no workflow.</Text>;
     case 'no model':
       return <Text>The entity names no model, so its workflow is not known.</Text>;
-    case 'gone': {
-      const params = modelRef && new URLSearchParams({ entityName: modelRef.entityName, modelVersion: String(modelRef.modelVersion) });
+    case 'gone':
       return (
         <div>
           <Text>{`The workflow ${workflow.name} is no longer in this model. It may have been renamed or replaced.`}</Text>{' '}
-          {params && <Link to={`/workflows?${params.toString()}`}>Workflows of this model</Link>}
+          {modelRef && <Link to={tabAddress(modelRef, 'workflows')}>Workflows of this model</Link>}
         </div>
       );
-    }
     case 'failed':
       return (
         <div>

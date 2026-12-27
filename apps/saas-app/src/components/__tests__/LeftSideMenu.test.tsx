@@ -63,7 +63,7 @@ describe('LeftSideMenu', () => {
       expect(sidebar).toBeInTheDocument();
     });
 
-    it('lists exactly Workflow, Instances, Logout, Version App and Theme', () => {
+    it('lists exactly Models, Logout, Version App and Theme', () => {
       const { container } = renderWithRouter(
         <LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} />
       );
@@ -71,7 +71,7 @@ describe('LeftSideMenu', () => {
       const labels = Array.from(container.querySelectorAll('li.ant-menu-item')).map((li) =>
         li.textContent?.replace(/LightDark$/, '').trim(), // the Theme row holds a switch
       );
-      expect(labels).toEqual(['Workflow', 'Instances', 'Logout', 'Version App', 'Theme']);
+      expect(labels).toEqual(['Models', 'Logout', 'Version App', 'Theme']);
       expect(container.querySelector('.ant-menu-submenu')).toBeNull();
     });
 
@@ -143,9 +143,9 @@ describe('LeftSideMenu', () => {
 
   describe('Active Menu Item', () => {
     it.each([
-      ['/workflows', 'Workflow'],
-      ['/workflow/Order/1/main', 'Workflow'],
-      ['/instances/abc', 'Instances'],
+      ['/models', 'Models'],
+      ['/models/Order/1/workflows', 'Models'],
+      ['/entities/abc', 'Models'],
     ])('highlights the item for %s', (route, label) => {
       const { container } = renderWithRouter(
         <LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} />,
@@ -160,8 +160,8 @@ describe('LeftSideMenu', () => {
       navigateMock.mockClear();
       const user = userEvent.setup();
       renderWithRouter(<LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} />);
-      await user.click(screen.getByText('Instances'));
-      expect(navigateMock).toHaveBeenCalledWith('/instances');
+      await user.click(screen.getByText('Models'));
+      expect(navigateMock).toHaveBeenCalledWith('/models');
     });
   });
 
@@ -297,7 +297,7 @@ describe('LeftSideMenu', () => {
         <LeftSideMenu collapsed={false} onCollapse={mockOnCollapse} narrow open={false} onClose={vi.fn()} />,
       );
       expect(container.querySelector('.ant-layout-sider')).not.toBeVisible();
-      expect(screen.queryByRole('menuitem', { name: /Instances/ })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: /Models/ })).toBeNull();
     });
 
     it('opens over the page with full names and no fold button; Escape and the backdrop close it', async () => {
@@ -309,7 +309,7 @@ describe('LeftSideMenu', () => {
       expect(sider).toBeVisible();
       expect(sider).toHaveStyle({ width: '250px' });
       expect(container.querySelector('.sidebar-collapse-trigger')).toBeNull();
-      expect(screen.getByText('Instances')).toBeVisible();
+      expect(screen.getByText('Models')).toBeVisible();
       // The menu has the focus, so that the keyboard goes on from there.
       await waitFor(() => expect(sider).toContainElement(document.activeElement as HTMLElement));
 
@@ -386,8 +386,8 @@ describe('LeftSideMenu', () => {
       it('closes after going to another screen, so that the focus goes back to its button', async () => {
         const onClose = vi.fn();
         renderOpen(onClose);
-        await userEvent.click(screen.getByRole('menuitem', { name: /Instances/ }));
-        expect(navigateMock).toHaveBeenCalledWith('/instances');
+        await userEvent.click(screen.getByRole('menuitem', { name: /Models/ }));
+        expect(navigateMock).toHaveBeenCalledWith('/models');
         expect(onClose).toHaveBeenCalledTimes(1);
       });
 

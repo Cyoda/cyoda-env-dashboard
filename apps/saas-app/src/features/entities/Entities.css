@@ -1,8 +1,8 @@
 /*
- * Instances fills the window: the controls, then the table, whose body scrolls inside, then the pages.
+ * The list of entities fills the window: the controls, then the table, whose body scrolls inside, then the pages.
  * In a window too low for that the page scrolls, and the table keeps 280 px.
  */
-.instances-page {
+.entities-page {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -14,7 +14,7 @@
 }
 
 /* What is left of the page, at least 280 px. Its rows do not make it taller: they scroll in the table. */
-.instances-page__table {
+.entities-page__table {
   flex: 1 1 0;
   min-height: 280px;
   min-width: 0;
@@ -23,7 +23,7 @@
 
 /* On a narrow screen the width goes to the table, as on the entity page. */
 @media (max-width: 767.98px) {
-  .instances-page {
+  .entities-page {
     padding: 16px 0;
   }
 }

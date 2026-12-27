@@ -6,7 +6,6 @@ import {
   InfoCircleOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
-  ProjectOutlined,
   AppstoreOutlined,
   BulbOutlined,
 } from '@ant-design/icons';
@@ -196,16 +195,10 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed: folded, o
 
   const menuItems: MenuItem[] = [
     {
-      key: '/workflows',
-      icon: <ProjectOutlined />,
-      label: <span data-path="/workflows">Workflow</span>,
-      title: 'Workflow',
-    },
-    {
-      key: '/instances',
+      key: '/models',
       icon: <AppstoreOutlined />,
-      label: <span data-path="/instances">Instances</span>,
-      title: 'Instances',
+      label: <span data-path="/models">Models</span>,
+      title: 'Models',
     },
     {
       type: 'divider',
@@ -269,10 +262,7 @@ export const LeftSideMenu: React.FC<LeftSideMenuProps> = ({ collapsed: folded, o
   ];
 
   const getSelectedKey = (): string[] => {
-    const path = location.pathname;
-    if (path.startsWith('/workflows') || path.startsWith('/workflow/')) return ['/workflows'];
-    if (path.startsWith('/instances')) return ['/instances'];
-    return [];
+    return /^\/(models|entities)(\/|$)/.test(location.pathname) ? ['/models'] : [];
   };
 
   return (

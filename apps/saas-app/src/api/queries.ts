@@ -1,5 +1,6 @@
 /** React Query hooks that read the workflows and the entity models. */
 
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getEntityModelList } from './index';
 import type { EntityModelListItem } from './index';
@@ -46,6 +47,23 @@ export function useEntityModelList() {
       return response.data ?? [];
     },
   });
+}
+
+/**
+ * Whether the environment has a model. A list read before it was asked may be older than the model, so it is
+ * read once more before the answer is `missing`. `unknown`: the list could not be read.
+ */
+export function useModelKnown(ref: ModelRef): 'loading' | 'known' | 'missing' | 'unknown' {
+  const [askedAt] = useState(() => Date.now());
+  const { data, dataUpdatedAt, isError, isFetching, refetch } = useEntityModelList();
+  const has = data?.some((m) => m.modelName === ref.entityName && m.modelVersion === ref.modelVersion) ?? false;
+  const old = data !== undefined && !has && !isError && dataUpdatedAt < askedAt;
+  useEffect(() => {
+    if (old && !isFetching) void refetch();
+  }, [old, isFetching, refetch]);
+  if (has) return 'known';
+  if (isError) return 'unknown';
+  return data === undefined || old ? 'loading' : 'missing';
 }
 
 /** The number of entities of every model, read afresh. */

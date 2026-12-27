@@ -7,19 +7,20 @@
  * true. So the file imports back to what is stored.
  */
 import React, { useMemo, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Button, Radio, Result, Space, Spin, Tag, Typography } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
-import type { WorkflowDoc } from '../../api/workflows';
-import { WorkflowNotFoundError } from '../../api/workflows/errors';
+import { modelName, tabAddress } from '../../addresses';
+import type { ModelRef, WorkflowDoc } from '../../api/workflows';
 import { withAttachEntity } from '../../api/workflows/HttpWorkflowGateway';
 import { useWorkflowDoc } from '../../api/queries';
+import { PageHeading } from '../../components/PageHeading';
 import { WorkflowDiagram } from '../graph/LazyWorkflowDiagram';
 import { StateCount } from './StateCount';
 import { useStateCounts } from './useStateCounts';
 import { ConfigView } from './views/ConfigView';
 
-const { Title, Paragraph } = Typography;
+const { Paragraph } = Typography;
 
 /** Saves the JSON the JSON view shows. */
 function download(doc: WorkflowDoc) {
@@ -34,28 +35,20 @@ function download(doc: WorkflowDoc) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-export const WorkflowReadOnly: React.FC = () => {
-  const params = useParams<{ entityName: string; modelVersion: string; workflowName?: string }>();
+export interface WorkflowReadOnlyProps {
+  modelRef: ModelRef;
+  name: string;
+}
+
+export const WorkflowReadOnly: React.FC<WorkflowReadOnlyProps> = ({ modelRef, name }) => {
   const [view, setView] = useState<'graph' | 'json'>('graph');
   const [chosen, setChosen] = useState<string>();
-  const isBadRef = !params.entityName || Number.isNaN(Number(params.modelVersion));
-  const modelRef = { entityName: params.entityName ?? '', modelVersion: Number(params.modelVersion) };
-  // The route of the old new-workflow page, .../new, has no name in it. It
-  // still shows a workflow named "new" if the model has one.
-  const isOldNewAddress = params.workflowName === undefined;
-
-  const query = useWorkflowDoc(modelRef, params.workflowName ?? 'new', !isBadRef);
+  const query = useWorkflowDoc(modelRef, name);
   const doc = useMemo(() => (query.data ? withAttachEntity(query.data) : undefined), [query.data]);
   const counts = useStateCounts(modelRef, doc !== undefined);
 
-  if (isBadRef) {
-    return <Result status="404" title="Bad workflow URL" subTitle="entityName or modelVersion missing or invalid." extra={<a href="/workflows">Back to workflows</a>} />;
-  }
-  const list = `/workflows?${new URLSearchParams({ entityName: modelRef.entityName, modelVersion: String(modelRef.modelVersion) })}`;
-  // There are no new workflows here: an old link or bookmark leads to the model's list.
-  if (isOldNewAddress && query.error instanceof WorkflowNotFoundError) return <Navigate to={list} replace />;
   if (query.isError) {
-    return <Result status="warning" title={(query.error as Error).message} extra={<Link to={list}>Back to workflows</Link>} />;
+    return <Result status="warning" title={(query.error as Error).message} extra={<Link to={tabAddress(modelRef, 'workflows')}>Back to workflows</Link>} />;
   }
   if (!doc) return <Spin style={{ margin: 24 }} />;
 
@@ -63,7 +56,7 @@ export const WorkflowReadOnly: React.FC = () => {
     <div style={{ padding: 16 }}>
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
         <Space align="center" wrap>
-          <Title level={3} style={{ margin: 0 }}>{doc.name}</Title>
+          <PageHeading title={`${modelName(modelRef)} · ${doc.name}`}>{doc.name}</PageHeading>
           {doc.active ? <Tag color="green">Active</Tag> : <Tag>Inactive</Tag>}
         </Space>
         {doc.desc && <Paragraph style={{ margin: 0 }}>{doc.desc}</Paragraph>}
