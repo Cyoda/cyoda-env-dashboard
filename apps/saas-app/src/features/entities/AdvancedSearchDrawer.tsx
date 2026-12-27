@@ -1,5 +1,5 @@
 /**
- * AdvancedSearchDrawer — JSON textarea whose search Instances runs in the background. Numbers keep every digit;
+ * AdvancedSearchDrawer — JSON textarea whose search the list of entities runs in the background. Numbers keep every digit;
  * a browser that would round one refuses the search, as the entity page refuses to tick a number there.
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.7

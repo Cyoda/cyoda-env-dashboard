@@ -1,7 +1,7 @@
 # Cyoda Env Dashboard
 
 A web dashboard for people with privileged access to a cyoda-go environment.
-It lists a model's workflows and changes whole workflows after a safety check,
+It starts with the environment's models. It lists a model's workflows and changes whole workflows after a safety check,
 and it lists, searches, opens and updates entities.
 
 A Go backend signs people in through the environment's OIDC provider, decides

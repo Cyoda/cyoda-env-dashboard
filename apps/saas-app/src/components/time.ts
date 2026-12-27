@@ -1,6 +1,6 @@
 /**
  * Times as the dashboard shows them: in the browser's zone, short, with UTC for the tooltip. The entity
- * viewer and Instances write them the same way.
+ * viewer and the list of entities write them the same way.
  */
 
 /** The zone to write times in, and the moment that tells what "this year" is. Both are for tests. */
