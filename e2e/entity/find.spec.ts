@@ -1,10 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
+import { entitiesOf, entityOf } from '../fixtures/addresses';
 import { test, expect } from '../fixtures/testModel';
 import { axeFindings, openEntity, panel, row, storeEntity, tabTo, tree, useTheme, versions } from './entity';
 
 /**
  * Finding entities with the same values (section 7 of the design): tick values in the viewer, read the
- * number in the tray, and see them in Instances, page by page. Every test has a model of its own.
+ * number in the tray, and see them in the list of entities, page by page. Every test has a model of its own.
  */
 
 const AIM = '{"code":"A1","legs":[{"from":"LHR","to":"JFK"},{"from":"JFK","to":"SFO"}],"note":"aim"}';
@@ -20,7 +21,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 const tray = (page: Page): Locator => page.getByRole('region', { name: 'Find entities' });
 const count = (page: Page): Locator => tray(page).getByRole('status');
 const chips = (page: Page): Locator => page.getByRole('list', { name: 'Conditions' });
-/** The line of Instances that says how far the search has come. */
+/** The line of the list that says how far the search has come. */
 const found = (page: Page): Locator => page.locator('main').getByRole('status').filter({ hasText: /found$|Search/ });
 
 /** Ticks a row with the mouse, by its box. */
@@ -33,7 +34,7 @@ async function fourEntities(cyoda: Parameters<typeof storeEntity>[0], model: Par
   return { aim, also, otherCode, noJfk };
 }
 
-test('ticks a value and a field in a list, counts, shows them in Instances and opens one', async ({ page, cyoda, model }) => {
+test('ticks a value and a field in a list, counts, shows them in the list and opens one', async ({ page, cyoda, model }) => {
   const ids = await fourEntities(cyoda, model);
   await openEntity(page, ids.aim);
   await page.getByRole('button', { name: 'Expand all' }).click();
@@ -60,7 +61,7 @@ test('ticks a value and a field in a list, counts, shows them in Instances and o
   await expect(count(page)).toHaveText('2 entities match');
 
   await tray(page).getByRole('button', { name: 'Show them' }).click();
-  await expect(page).toHaveURL(new RegExp(`/instances\\?entityName=${model.entityName}&modelVersion=1$`));
+  await expect(page).toHaveURL(entitiesOf(model));
   // No value in the address.
   expect(page.url()).not.toContain('A1');
   await expect(chips(page).getByRole('listitem')).toHaveText(['$.code = "A1"', '$.legs[*].from = "JFK"']);
@@ -76,12 +77,12 @@ test('ticks a value and a field in a list, counts, shows them in Instances and o
 
   // A click on the row opens the entity.
   await also.getByRole('cell').nth(2).click();
-  await expect(page).toHaveURL(`/instances/${ids.also}`);
+  await expect(page).toHaveURL(entityOf(model, ids.also));
   await expect(row(page, '$.note').getByTestId('value')).toHaveText('"also"');
 
   // The page's own way back comes to the same result, chips and all.
-  await page.getByRole('link', { name: 'Back to Instances' }).click();
-  await expect(page).toHaveURL(new RegExp(`/instances\\?entityName=${model.entityName}&modelVersion=1$`));
+  await page.getByRole('link', { name: 'Back to entities' }).click();
+  await expect(page).toHaveURL(entitiesOf(model));
   await expect(chips(page).getByRole('listitem')).toHaveText(['$.code = "A1"', '$.legs[*].from = "JFK"']);
   await expect(found(page)).toHaveText('2 found');
   await expect(results).toHaveCount(2);
@@ -165,7 +166,7 @@ test('the tray works by keyboard alone, and the focus never gets lost', async ({
   await page.keyboard.press('Enter');
   await expect(found(page)).toHaveText('2 found');
 
-  // In Instances too: the focus goes to the chip in place of a removed one, after the last to the id search.
+  // In the list too: the focus goes to the chip in place of a removed one, after the last to the id search.
   await tabTo(page, page.getByRole('button', { name: 'Remove $.legs[*].from = "LHR"' }));
   await page.keyboard.press('Enter');
   const removeState = page.getByRole('button', { name: 'Remove state = open' });
@@ -208,9 +209,9 @@ const MANY = JSON.stringify({
   ...Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`f${String(i).padStart(2, '0')}`, `v${i}`])),
 });
 
-/** The bottom of the window's header, which stays at the top. */
+/** The bottom of the bar, which stays at the top. */
 async function headerBottom(page: Page): Promise<number> {
-  const box = (await page.locator('.saas-app-header').boundingBox())!;
+  const box = (await page.locator('.app-bar').boundingBox())!;
   return box.y + box.height;
 }
 
@@ -345,13 +346,13 @@ test('at 390 px the tray and the results stay in the page, and a long value is c
 
   await tray(page).getByRole('button', { name: 'Show them' }).click();
   await expect(found(page)).toHaveText('1 found');
-  const sidewaysInInstances = () => page.locator('.saas-app-content').evaluate((el) => el.scrollWidth - el.clientWidth);
-  await expect.poll(sidewaysInInstances).toBeLessThanOrEqual(0);
+  const sidewaysInList = () => page.locator('.saas-app-content').evaluate((el) => el.scrollWidth - el.clientWidth);
+  await expect.poll(sidewaysInList).toBeLessThanOrEqual(0);
   // The long chip is cut short; its button shows it whole, by keyboard.
   const text = `$.ref = "${LONG}"`;
   const longChip = chips(page).getByRole('listitem').filter({ hasText: LONG });
   await expect.poll(() => longChip.locator('code').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   await tabTo(page, page.getByRole('button', { name: `Remove ${text}` }));
   await expect(page.getByRole('tooltip')).toHaveText(text);
-  await expect.poll(sidewaysInInstances).toBeLessThanOrEqual(0);
+  await expect.poll(sidewaysInList).toBeLessThanOrEqual(0);
 });

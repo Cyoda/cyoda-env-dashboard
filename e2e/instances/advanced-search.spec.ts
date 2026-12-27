@@ -1,3 +1,4 @@
+import { entitiesOf } from '../fixtures/addresses';
 import { test, expect, workflow } from '../fixtures/testModel';
 import { axeFindings } from '../entity/entity';
 
@@ -39,7 +40,7 @@ test('an advanced search with 1,090 matches comes page by page, to the last', as
   const entities = Array.from({ length: MATCHES }, (_, n) => `{"batch":"b","n":${n}}`);
   await cyoda.createEntities(model, [...entities, '{"batch":"c","n":-1}']);
 
-  await page.goto(`/instances?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
+  await page.goto(entitiesOf(model));
   await page.getByRole('button', { name: 'Advanced search', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Advanced search' });
   await drawer.getByRole('textbox').fill(
@@ -107,7 +108,7 @@ test('Advanced search opens again with the search in force, every digit', async 
   await cyoda.importWorkflow(model, workflow('wf', { open: { transitions: [] } }));
   await cyoda.lockModel(model);
   await cyoda.createEntities(model, ['{"amount":12345678901234567890,"code":"own"}', '{"amount":12345678901234567000,"code":"rounded"}']);
-  await page.goto(`/instances?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
+  await page.goto(entitiesOf(model));
 
   const open = page.getByRole('button', { name: 'Advanced search', exact: true });
   await open.click();

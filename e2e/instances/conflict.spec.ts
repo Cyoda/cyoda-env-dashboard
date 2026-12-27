@@ -25,7 +25,7 @@ test('a long number keeps its digits through a transition', async ({ page, cyoda
   await cyoda.lockModel(model);
   const id = await cyoda.createEntity(model, `{"quantity":${big}}`);
 
-  await page.goto(`/instances/${id}`);
+  await page.goto(`/entities/${id}`);
   await page.getByRole('button', { name: 'Transitions' }).click();
   await page.getByRole('menuitem', { name: 'close', exact: true }).click();
   await page.getByRole('dialog', { name: 'Fire close?' }).getByRole('button', { name: 'Fire close' }).click();

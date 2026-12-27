@@ -13,7 +13,7 @@ export const test = base.extend<object, { signedIn: StorageState }>({
       await page.goto('/');
       await page.getByRole('button', { name: /^Login with / }).click();
       await testProvider(fixture).signIn(page, 'ada', fixture.users.ada.password);
-      await page.getByRole('heading', { name: 'Workflows' }).waitFor();
+      await page.getByRole('heading', { name: 'Models' }).waitFor();
       // Kept in memory: it holds a session.
       const state = await context.storageState();
       await context.close();

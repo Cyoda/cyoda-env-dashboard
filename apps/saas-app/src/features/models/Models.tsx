@@ -1,5 +1,5 @@
 /** The start page: the models of the environment, with the ways into each. */
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { Alert, Button, Input, Space, Spin, Table, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { Link } from 'react-router-dom';
@@ -11,6 +11,9 @@ import { modelGroups } from '../../components/modelGroups';
 import { PageHeading } from '../../components/PageHeading';
 
 const { Text } = Typography;
+
+/** In a narrow window a long name breaks, so that the ways into the model stay in view. */
+const LONG_NAME: CSSProperties = { display: 'inline-block', minWidth: 90, overflowWrap: 'anywhere' };
 
 /** One version of a model. `span` is the number of rows its name covers; 0 when a row above has it. */
 interface VersionRow {
@@ -31,7 +34,7 @@ export function Models() {
   );
 
   const columns: ColumnsType<VersionRow> = [
-    { title: 'Model', key: 'name', onCell: ({ span }) => ({ rowSpan: span }), render: (_, { ref }) => <Text strong>{ref.entityName}</Text> },
+    { title: 'Model', key: 'name', onCell: ({ span }) => ({ rowSpan: span }), render: (_, { ref }) => <Text strong style={LONG_NAME}>{ref.entityName}</Text> },
     { title: 'Version', key: 'version', render: (_, { ref }) => ref.modelVersion },
     ...(counts.isError
       ? []
@@ -47,7 +50,7 @@ export function Models() {
       title: 'Go to',
       key: 'views',
       render: (_, { ref }) => (
-        <Space size="middle">
+        <Space size={[16, 4]} wrap>
           <Link to={tabAddress(ref, 'workflows')} aria-label={`Workflows of ${modelName(ref)}`}>Workflows</Link>
           <Link to={tabAddress(ref, 'entities')} aria-label={`Entities of ${modelName(ref)}`}>Entities</Link>
         </Space>
@@ -91,7 +94,6 @@ export function Models() {
             dataSource={rows}
             pagination={false}
             size="small"
-            scroll={{ x: 'max-content' }}
           />
         )}
       </>

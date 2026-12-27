@@ -1,14 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { readFixture } from '../dashboard/providers';
+import { workflowOf, workflowsOf } from '../fixtures/addresses';
 import { test, expect, workflow, workflowText, type ModelRef } from '../fixtures/testModel';
 import { ordersText } from './orders';
 
-const listOf = (model: ModelRef) => `/workflows?entityName=${model.entityName}&modelVersion=${model.modelVersion}`;
-
 /** Chooses a file in the import dialog of the model's list, and gives the dialog. */
 async function importFile(page: Page, model: ModelRef, doc: object | string | Buffer) {
-  await page.goto(listOf(model));
+  await page.goto(workflowsOf(model));
   await page.getByRole('button', { name: 'Import workflow' }).click();
   const dialog = page.getByRole('dialog', { name: 'Import a workflow' });
   await dialog.getByLabel('Workflow file').setInputFiles({
@@ -41,7 +40,7 @@ test('deactivating the only active workflow is refused, with the reason', async 
   await cyoda.importWorkflow(model, { ...workflow('spare', { draft: {} }), active: false });
   const before = await cyoda.exportWorkflows(model);
 
-  await page.goto(listOf(model));
+  await page.goto(workflowsOf(model));
   await page.getByRole('row', { name: /^only / }).getByRole('button', { name: 'Deactivate' }).click();
   const dialog = page.getByRole('dialog', { name: 'Deactivate workflow "only"' });
   await expect(dialog.getByText('This cannot be done')).toBeVisible();
@@ -58,7 +57,7 @@ test('in a model whose only workflow is inactive, copying it is allowed: the def
   await cyoda.importWorkflow(model, off);
   const before = await cyoda.exportWorkflows(model);
 
-  await page.goto(listOf(model));
+  await page.goto(workflowsOf(model));
   await page.getByRole('row', { name: /^off / }).getByRole('button', { name: 'Duplicate' }).click();
   await page.getByLabel('new name').fill('off again');
   await page.getByRole('button', { name: 'OK' }).click();
@@ -125,7 +124,7 @@ test('copy and rename keep the order of the workflows, next to a polling one', a
   await cyoda.importWorkflow(model, workflow('last', { draft: {} }), { allowCycles: true });
   const before = await cyoda.exportWorkflows(model);
   const first = workflowText(before, 'first');
-  await page.goto(listOf(model));
+  await page.goto(workflowsOf(model));
 
   await page.getByRole('row', { name: /^first / }).getByRole('button', { name: 'Duplicate' }).click();
   await page.getByLabel('new name').fill('copy of first');
@@ -156,7 +155,7 @@ test('a workflow exported from the dashboard imports back unchanged, its process
   expect(ordersText).toContain('"attachEntity":false');
   expect(workflowText(before, 'orders')).not.toContain('attachEntity');
 
-  await page.goto(`/workflow/${model.entityName}/${model.modelVersion}/orders`);
+  await page.goto(workflowOf(model, 'orders'));
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Export/ }).click()]);
   const dialog = await importFile(page, model, await readFile(await download.path()));
 

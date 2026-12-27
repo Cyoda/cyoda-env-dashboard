@@ -1,7 +1,8 @@
 import type { Locator, Page } from '@playwright/test';
 import { readFixture } from '../dashboard/providers';
+import { entitiesOf, entityOf } from '../fixtures/addresses';
 import { test, expect, workflow, type ChangeLevel, type Cyoda, type ModelRef } from '../fixtures/testModel';
-import { axeFindings, openEntity, panel, row, settled, storeEntity, tabTo, tree, useTheme, versions } from './entity';
+import { axeFindings, openEntity, panel, personMenu, row, settled, storeEntity, tabTo, tree, useTheme, versions } from './entity';
 
 /**
  * Editing, the review, saving and transitions, against a real cyoda-go. Each
@@ -72,11 +73,10 @@ test('edits, reviews and saves; the new version is shown compared with the one b
   await page.keyboard.insertText('by the browser');
   const dialog = await review(page);
   await expect(dialog).toHaveAccessibleName('1 change to save');
-  // Nothing behind the review can be used or read: the page, the menu and the header.
+  // Nothing behind the review can be used or read: the page and the bar.
   const behind = page.locator('body > *').filter({ has: page.locator('.entity-page') });
   await expect(behind).toHaveAttribute('inert', '');
-  await expect(behind.locator('.saas-left-side-menu')).toBeAttached();
-  await expect(behind.locator('.saas-app-header')).toBeAttached();
+  await expect(behind.locator('.app-bar')).toBeAttached();
   await expect(dialog.getByRole('list', { name: 'Changes' })).toContainText('"via JFK" → now "by the browser"');
   await expect(dialog.getByText('The data fits the model.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Save' }).click();
@@ -284,7 +284,7 @@ for (const mode of ['light', 'dark'] as const) {
     expect(await axeFindings(page), 'a wrong value').toEqual([]);
 
     // The logout question names what would be lost.
-    await page.getByRole('menuitem', { name: 'Logout' }).click();
+    await (await personMenu(page)).getByRole('menuitem', { name: 'Log out' }).click();
     const logout = page.getByRole('dialog').filter({ hasText: /Logging out discards (it|them)\./ });
     await expect(logout).toBeVisible();
     expect(await axeFindings(page), 'the logout question').toEqual([]);
@@ -330,20 +330,20 @@ test('at 1100 px with the list and the side panel open, the editing tree keeps 4
   }
 });
 
-test('the address names the entity alone, and an old address with another model shows the entity\'s own', async ({ page, cyoda, model }) => {
+test('the entity is at an address under its model, and an old address with another model leads there', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, '{"code":"A1","note":"via JFK"}');
-  const own = `/instances?entityName=${model.entityName}&modelVersion=${model.modelVersion}`;
+  const own = entitiesOf(model);
 
   await page.goto(own);
   await page.getByRole('row', { name: new RegExp(id) }).getByRole('link', { name: id }).click();
-  await expect(page).toHaveURL(`/instances/${id}`);
+  await expect(page).toHaveURL(entityOf(model, id));
   await expect(tree(page)).toBeVisible();
 
   // A bookmark from before: the model it names is the demo's, which has no field `code`.
   const other = readFixture().model;
   await page.goto(`/instances/${id}?entityName=${other.name}&modelVersion=${other.version}&workflowName=demo-order`);
   await expect(row(page, '$.code').getByTestId('types')).toHaveText('STRING');
-  await expect(page.getByRole('heading', { name: `${model.entityName}.${model.modelVersion}` })).toBeVisible();
-  await page.getByRole('link', { name: 'Back to Instances' }).click();
+  await expect(page).toHaveURL(`${entityOf(model, id)}?entityName=${other.name}&modelVersion=${other.version}&workflowName=demo-order`);
+  await page.getByRole('link', { name: 'Back to entities' }).click();
   await expect(page).toHaveURL(own);
 });

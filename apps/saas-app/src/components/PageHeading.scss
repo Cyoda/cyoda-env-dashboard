@@ -5,4 +5,12 @@ h1.ant-typography.page-heading {
   line-height: 1.3;
   scroll-margin-top: calc(var(--app-header-height, 64px) + 16px);
   overflow-wrap: anywhere;
+
+  // An entity's id: the letters of code, without its box.
+  code {
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+  }
 }

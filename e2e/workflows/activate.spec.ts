@@ -1,3 +1,4 @@
+import { workflowsOf } from '../fixtures/addresses';
 import { test, expect, workflow, workflowText } from '../fixtures/testModel';
 import { ordersText } from './orders';
 
@@ -8,7 +9,7 @@ test('deactivate and activate again, each checked first: only active changes, an
   const before = await cyoda.exportWorkflows(model);
   const orders = workflowText(before, 'orders');
 
-  await page.goto(`/workflows?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
+  await page.goto(workflowsOf(model));
   const row = page.getByRole('row', { name: /^orders / });
   await row.getByRole('button', { name: 'Deactivate' }).click();
   const deactivate = page.getByRole('dialog', { name: 'Deactivate workflow "orders"' });

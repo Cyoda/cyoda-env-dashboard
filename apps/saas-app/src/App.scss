@@ -359,6 +359,11 @@ li a {
   }
 }
 
+// Light theme: antd's green on its light green is 3.3:1; this shade is 5.5:1 (WCAG AA).
+[data-theme="light"] .ant-tag.ant-tag-green {
+  color: #237804;
+}
+
 // Override Ant Design's CSS-in-JS generated classes
 :where(.css-dev-only-do-not-override-vcstrd) a,
 :where(.css-dev-only-do-not-override-vcstrd) a:link,

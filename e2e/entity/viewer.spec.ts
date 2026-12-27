@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures/testModel';
-import { axeFindings, entityUrl, openEntity, panel, row, search, storeEntity, tabTo, tree, useTheme, versions } from './entity';
+import { axeFindings, entityUrl, openEntity, panel, personMenu, row, search, storeEntity, tabTo, tree, useTheme, versions } from './entity';
 
 /**
  * The viewer for reading, against a real cyoda-go: each point of section 2
@@ -237,19 +237,19 @@ test('a deleted entity opens at its last version', async ({ page, cyoda, model }
   await expect(entries.nth(1)).toHaveAttribute('aria-selected', 'true');
 });
 
-test('an unknown entity says so plainly and leads back to Instances', async ({ page, model }) => {
-  // A model in the address is not the entity's: without the entity, no model is known.
-  await page.goto(`${entityUrl(randomUUID())}?entityName=${model.entityName}&modelVersion=${model.modelVersion}`);
+test('an unknown entity says so plainly and leads to all models', async ({ page }) => {
+  // The address of an id alone names no model.
+  await page.goto(entityUrl(randomUUID()));
   await expect(page.getByText('There is no entity with this id, or you may not see it.')).toBeVisible();
-  await page.getByRole('link', { name: 'Back to Instances' }).click();
-  await expect(page).toHaveURL('/instances');
+  await page.getByRole('main').getByRole('link', { name: 'All models' }).click();
+  await expect(page).toHaveURL('/models');
 });
 
 test('a link in the light theme is underlined while hovered or focused, in its readable teal', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
   await openEntity(page, id);
   await useTheme(page, 'light');
-  const back = page.getByRole('link', { name: 'Back to Instances' });
+  const back = page.getByRole('link', { name: 'Back to entities' });
   const look = () => back.evaluate((el) => ({ color: getComputedStyle(el).color, line: getComputedStyle(el).textDecorationLine }));
   await page.mouse.move(0, 0);
   // #007A66, 5:1 on white.
@@ -427,16 +427,13 @@ test('at 1100 px the data keeps 480 px and its types beside the list and the sid
   await page.locator('label').filter({ has: page.getByRole('radio', { name: 'List' }) }).click();
   await expect(versions(page)).toHaveAttribute('aria-orientation', 'vertical');
   await expect(panel(page).getByRole('heading', { name: 'Field', exact: true })).toBeVisible();
-  // The menu stays beside the page.
-  await expect(page.getByRole('button', { name: 'Menu', exact: true })).toHaveCount(0);
-  await expect(page.locator('.saas-left-side-menu')).toBeVisible();
   expect((await page.locator('.entity-page__data').boundingBox())!.width).toBeGreaterThanOrEqual(480);
   await expect(row(page, '$.note').getByTestId('types')).toBeVisible();
   await expect(row(page, '$.note').getByTestId('types')).toHaveText('STRING');
   await expectNoSideways(page);
 });
 
-test('at 390 px nothing scrolls sideways, the types are in the side panel, and the menu opens by keyboard', async ({ page, cyoda, model }) => {
+test('at 390 px nothing scrolls sideways, and the types are in the side panel', async ({ page, cyoda, model }) => {
   const id = await storeEntity(cyoda, model, DATA);
   await cyoda.updateEntity(id, withNote('second'));
   await page.setViewportSize({ width: 390, height: 800 });
@@ -445,56 +442,21 @@ test('at 390 px nothing scrolls sideways, the types are in the side panel, and t
   await expect(row(page, '$.note').getByTestId('types')).toBeHidden();
   await expect(page.locator('.entity-tree__head > :nth-child(3)')).toBeHidden();
   await expect(panel(page)).toContainText('STRING');
-
-  // The menu is out of the way until its button opens it.
-  const menuButton = page.getByRole('button', { name: 'Menu', exact: true });
-  const menu = page.locator('#app-menu');
-  await expect(menu).toBeHidden();
-  await tabTo(page, menuButton);
-  await page.keyboard.press('Enter');
-  await expect(menuButton).toHaveAttribute('aria-expanded', 'true');
-  await expect(menu.getByRole('menuitem', { name: /Instances/ })).toBeVisible();
-  await expect.poll(() => menu.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-  // A modal: the page under it is out of reach, and Tab stays with the menu and its button.
-  await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveAttribute('aria-modal', 'true');
-  await expect(page.locator('.saas-app-content').locator('..')).toHaveAttribute('inert', '');
-  const inMenu = () =>
-    page.evaluate(() => {
-      const at = document.activeElement;
-      return at?.id === 'app-menu-button' || !!document.getElementById('app-menu')?.contains(at);
-    });
-  for (let i = 0; i < 12; i++) {
-    await page.keyboard.press('Tab');
-    expect(await inMenu(), `after Tab ${i + 1}`).toBe(true);
-  }
-  for (let i = 0; i < 4; i++) {
-    await page.keyboard.press('Shift+Tab');
-    expect(await inMenu(), `after Shift+Tab ${i + 1}`).toBe(true);
-  }
-  await page.keyboard.press('Escape');
-  await expect(menu).toBeHidden();
-  await expect(menuButton).toBeFocused();
-  await expect(page.locator('.saas-app-content').locator('..')).not.toHaveAttribute('inert');
-  // The Escape that closed the menu did not also let go of the selected field.
-  await expect(row(page, '$.note')).toHaveAttribute('aria-selected', 'true');
 });
 
 for (const mode of ['light', 'dark'] as const) {
-  test(`axe finds nothing at 390 px in the ${mode} theme, with the menu shut and open`, async ({ page, cyoda, model }) => {
+  test(`axe finds nothing at 390 px in the ${mode} theme, with the person's menu shut and open`, async ({ page, cyoda, model }) => {
     const id = await storeEntity(cyoda, model, DATA, [DATA, OTHER_SAMPLE]);
     await cyoda.updateEntity(id, withNote('second'));
     await openEntity(page, id, `&field=${encodeURIComponent('$.note')}`);
-    // The theme switch is in the menu, which is beside the page at this width.
     await useTheme(page, mode);
     await page.setViewportSize({ width: 390, height: 800 });
     // The app's colours change over 300 ms after the switch: axe must see where they end.
     await page.waitForTimeout(600);
-    await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
     await expect(versions(page).getByRole('option', { name: /^Version 1,/ })).toHaveAccessibleName(/, changed this field$/);
     expect(await axeFindings(page), 'menu shut').toEqual([]);
 
-    await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await expect(page.locator('#app-menu').getByRole('menuitem', { name: /Instances/ })).toBeVisible();
+    await personMenu(page);
     expect(await axeFindings(page), 'menu open').toEqual([]);
   });
 }

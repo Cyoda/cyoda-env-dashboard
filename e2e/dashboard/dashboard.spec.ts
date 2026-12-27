@@ -1,5 +1,6 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { personMenu } from '../entity/entity';
 import { BrowserWatch } from './browserWatch';
 import { readFixture, testProvider } from './providers';
 
@@ -10,7 +11,6 @@ const RECHECK_SECONDS = 5;
 const fixture = readFixture();
 const provider = testProvider(fixture);
 const { ada, bob } = fixture.users;
-const order = `${fixture.model.name}.${fixture.model.version}`;
 
 async function signIn(page: Page, user: 'ada' | 'bob'): Promise<void> {
   await page.getByRole('button', { name: /^Login with / }).click();
@@ -61,7 +61,7 @@ test.describe.serial('a person with the role', () => {
     requireShortRecheck();
     test.setTimeout(60_000); // it waits for two rechecks
     watch = await BrowserWatch.start(page, DASHBOARD, fixture.providerUrl);
-    const list = `/instances?entityName=${fixture.model.name}&modelVersion=${fixture.model.version}`;
+    const list = `/models/${fixture.model.name}/${fixture.model.version}/entities`;
 
     await test.step('signing in leads back to the address that was opened', async () => {
       await page.goto(list);
@@ -73,10 +73,8 @@ test.describe.serial('a person with the role', () => {
     });
 
     await test.step('the Workflows screen lists the workflow of the model', async () => {
-      await page.getByRole('menuitem', { name: 'Workflow' }).click();
+      await page.getByRole('link', { name: 'Workflows' }).click();
       await expect(page.getByRole('heading', { name: 'Workflows' })).toBeVisible();
-      await page.getByRole('combobox').fill(fixture.model.name);
-      await page.getByTitle(order, { exact: true }).click();
       await expect(page.getByRole('row', { name: /demo-order/ })).toContainText('Active');
     });
 
@@ -105,7 +103,7 @@ test.describe.serial('a person with the role', () => {
 
     await test.step('a changed field is there after a reload', async () => {
       await page.goto(list);
-      await expect(page.getByRole('heading', { name: 'Instances' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Entities' })).toBeVisible();
       await page.getByRole('row', { name: new RegExp(fixture.entityId) }).getByRole('cell').nth(2).click();
       const changed = await change();
       await saveAndSucceed();
@@ -172,14 +170,14 @@ test('after a refusal somebody else can sign in', async ({ page }) => {
   await signIn(page, 'bob');
   await page.getByRole('button', { name: 'Sign in as someone else' }).click();
   await provider.signIn(page, 'ada', ada.password);
-  await expect(page.getByRole('heading', { name: 'Workflows' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Models' })).toBeVisible();
   expect((await session(page)).person?.id).toBe(ada.id);
 });
 
 test('logging out ends the session', async ({ page, context, playwright }) => {
   await page.goto('/');
   await signIn(page, 'ada');
-  await expect(page.getByRole('heading', { name: 'Workflows' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Models' })).toBeVisible();
 
   const cookie = await sessionCookie(context);
   expect(cookie?.httpOnly).toBe(true);
@@ -193,8 +191,8 @@ test('logging out ends the session', async ({ page, context, playwright }) => {
   const endSession = page.waitForRequest(
     (r) => r.url().startsWith(fixture.providerUrl) && new URL(r.url()).searchParams.has('post_logout_redirect_uri'),
   );
-  await page.getByRole('menuitem', { name: 'Logout' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Logout', exact: true }).click();
+  await (await personMenu(page)).getByRole('menuitem', { name: 'Log out' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Log out', exact: true }).click();
   await endSession;
   await expect(page).toHaveURL('/login');
   await expect(page.getByRole('button', { name: /^Login with / })).toBeVisible();
@@ -205,5 +203,5 @@ test('logging out ends the session', async ({ page, context, playwright }) => {
 
   // Still signed in at the provider, the person would come back without being asked for the password.
   await signIn(page, 'ada');
-  await expect(page.getByRole('heading', { name: 'Workflows' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Models' })).toBeVisible();
 });

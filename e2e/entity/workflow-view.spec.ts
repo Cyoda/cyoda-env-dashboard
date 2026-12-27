@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { entityOf } from '../fixtures/addresses';
 import { test, expect, workflow, type Cyoda, type ModelRef } from '../fixtures/testModel';
 import { axeFindings, entityUrl, openEntity, tabTo, tree, useTheme, versions } from './entity';
 
@@ -54,7 +55,7 @@ test('shows the path of a version, and what did not run', async ({ page, cyoda, 
   const id = await validated(cyoda, model);
   await openEntity(page, id);
   await choose(page, 'Workflow');
-  await expect(page).toHaveURL(entityUrl(id, 'show=workflow'));
+  await expect(page).toHaveURL(`${entityOf(model, id)}?show=workflow`);
   await expect(audit(page).getByRole('heading', { name: 'Version 1' })).toBeVisible();
   await expect(step(page, /^validate: NEW → VALIDATED/)).toBeVisible();
   await expect(step(page, /^auto_approve did not run/)).toBeVisible();
@@ -94,7 +95,7 @@ test('leads to the events that made no new version', async ({ page, cyoda, model
 test('the old address of the workflow leads here; the diagram marks the state and offers nothing to edit', async ({ page, cyoda, model }) => {
   const id = await shipped(cyoda, model);
   await page.goto(`/instances/${id}/workflow`);
-  await expect(page).toHaveURL(entityUrl(id, 'show=workflow'));
+  await expect(page).toHaveURL(`${entityOf(model, id)}?show=workflow`);
   await expect(node(page, 'IN_TRANSIT')).toHaveAccessibleName(/Where this version left the entity/);
   await expect(node(page, 'NEW')).not.toHaveAccessibleName(/Where this version left the entity/);
   const diagram = page.getByTestId('workflow-diagram');

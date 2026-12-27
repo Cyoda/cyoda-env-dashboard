@@ -41,9 +41,11 @@
   position: relative;
   flex: 0 1 auto;
   min-width: 0;
+  // Here and not on the button, or the views stand off by the rest of a long name.
+  max-width: 320px;
 
   &__button.ant-btn {
-    max-width: min(320px, 100%);
+    max-width: 100%;
   }
 
   &__label {
