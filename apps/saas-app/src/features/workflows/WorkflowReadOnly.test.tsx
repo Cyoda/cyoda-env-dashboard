@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -218,5 +218,87 @@ describe('WorkflowReadOnly: a workflow is shown, not edited', () => {
     renderAt('/models/Orders/1/workflows/new');
     expect(await screen.findByText('Workflow "new" not found in model Orders v1')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to workflows' })).toHaveAttribute('href', '/models/Orders/1/workflows');
+  });
+
+  describe('the other workflows of the model', () => {
+    const summary = (name: string, active = true) => ({ name, active, initialState: 'open' });
+    const nav = () => screen.queryByRole('navigation', { name: 'Workflows of this model' });
+
+    beforeEach(() => {
+      gw.listWorkflows.mockResolvedValue([summary('wf'), summary('returns', false), summary('a/b')]);
+      gw.loadWorkflow.mockImplementation(async (_ref: unknown, name: string) => ({ ...(parseKeepingNumbers(exported) as object), name }));
+    });
+
+    it('links to each, in their order, and says which one is shown and which are inactive', async () => {
+      renderAt('/models/Orders/1/workflows/wf');
+      await screen.findByRole('navigation', { name: 'Workflows of this model' });
+      const links = within(nav()!).getAllByRole('link');
+      expect(links.map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')])).toEqual([
+        ['wf', '/models/Orders/1/workflows/wf', 'page'],
+        ['returns (inactive)', '/models/Orders/1/workflows/returns', null],
+        ['a/b', '/models/Orders/1/workflows/a%2Fb', null],
+      ]);
+    });
+
+    it.each([
+      ['there is only one', () => gw.listWorkflows.mockResolvedValue([summary('wf')])],
+      ['they cannot be loaded', () => gw.listWorkflows.mockRejectedValue(new Error('down'))],
+    ])('has no links when %s', async (_, given) => {
+      given();
+      renderAt('/models/Orders/1/workflows/wf');
+      await screen.findByTestId('graph');
+      await waitFor(() => expect(gw.listWorkflows).toHaveBeenCalled());
+      expect(nav()).toBeNull();
+    });
+
+    it('stays while another one loads, which has the heading and the focus', async () => {
+      vi.mocked(countByState).mockResolvedValue({ open: 640 });
+      renderAt('/models/Orders/1/workflows/wf');
+      await userEvent.click(await screen.findByRole('button', { name: 'open 640' }));
+      expect(screen.getByRole('link', { name: 'Show the entities in open' })).toBeInTheDocument();
+      let answer: (doc: unknown) => void = () => undefined;
+      gw.loadWorkflow.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+      await userEvent.click(await screen.findByRole('link', { name: 'returns (inactive)' }));
+      expect(nav()).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'returns' })).toHaveFocus();
+      expect(document.title).toBe('Orders 1 · returns');
+      await act(async () => answer({ ...(parseKeepingNumbers(exported) as object), name: 'returns' }));
+      await screen.findByTestId('graph');
+      // The state chosen was one of the workflow before.
+      expect(screen.queryByRole('link', { name: /Show the entities/ })).toBeNull();
+    });
+
+    it('keeps the JSON shown', async () => {
+      renderAt('/models/Orders/1/workflows/wf');
+      await userEvent.click(await screen.findByText('JSON'));
+      await userEvent.click(await screen.findByRole('link', { name: 'a/b' }));
+      await waitFor(() => expect(screen.getByTestId('workflow-json')).toHaveTextContent('"name": "a/b"'));
+    });
+  });
+
+  describe('Copy', () => {
+    const copy = async (writeText: (text: string) => Promise<void>) => {
+      renderAt('/models/Orders/1/workflows/wf');
+      const button = await screen.findByRole('button', { name: 'Copy' });
+      vi.spyOn(navigator.clipboard, 'writeText').mockImplementation(writeText);
+      fireEvent.click(button);
+    };
+    beforeEach(() => {
+      if (!navigator.clipboard) Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } });
+    });
+
+    it('puts the JSON shown on the clipboard, as Export saves it', async () => {
+      const texts: string[] = [];
+      await copy(async (text) => void texts.push(text));
+      expect(await screen.findByText('Copied')).toBeInTheDocument();
+      expect(texts.map(compact)).toEqual([shownJson]);
+      await userEvent.click(screen.getByText('JSON'));
+      expect(screen.getByTestId('workflow-json').textContent).toBe(texts[0]);
+    });
+
+    it('says when the browser refuses', async () => {
+      await copy(async () => Promise.reject(new Error('no')));
+      expect(await screen.findByText('Could not copy')).toBeInTheDocument();
+    });
   });
 });

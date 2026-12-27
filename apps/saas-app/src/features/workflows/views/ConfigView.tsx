@@ -1,13 +1,11 @@
 /**
- * ConfigView — read-only pretty-printed JSON of a workflow. Numbers kept as
- * their text (api/exactJson.ts) are written as they were read.
+ * ConfigView — the JSON of a workflow, read-only.
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-workflow-editor-layout-pivot.md §3.8
  */
 import React from 'react';
-import type { WorkflowDoc } from '../../../api/workflows';
 
-export const ConfigView: React.FC<{ doc: WorkflowDoc }> = ({ doc }) => (
+export const ConfigView: React.FC<{ json: string }> = ({ json }) => (
   <pre data-testid="workflow-json" style={{
     background: 'transparent',
     padding: 12,
@@ -17,6 +15,6 @@ export const ConfigView: React.FC<{ doc: WorkflowDoc }> = ({ doc }) => (
     fontSize: 12,
     lineHeight: 1.4,
   }}>
-    {JSON.stringify(doc, null, 2)}
+    {json}
   </pre>
 );
