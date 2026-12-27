@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { axeFindings, personMenu, row, storeEntity, tabTo, tree, useTheme } from '../entity/entity';
-import { entitiesOf, entityOf, workflowOf, workflowsOf } from '../fixtures/addresses';
+import { entitiesOf, entityOf, schemaOf, workflowOf, workflowsOf } from '../fixtures/addresses';
 import { test, expect, workflow, type Cyoda, type ModelRef } from '../fixtures/testModel';
 import { readFixture } from './providers';
 
@@ -211,7 +211,7 @@ test('pages that fill the window fit it, and with a long name nothing scrolls si
     const long = 'LongWorkflow'.repeat(7);
     await cyoda.importWorkflow(model, workflow(long, { open: {} }));
     const down = () => page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
-    for (const address of [entitiesOf(model), entityOf(model, id), workflowOf(model, 'wf')]) {
+    for (const address of [`${schemaOf(model)}?view=json`, entitiesOf(model), entityOf(model, id), workflowOf(model, 'wf')]) {
       await page.goto(address);
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible();
       await expect(page.locator('.ant-spin-spinning')).toHaveCount(0);
@@ -231,7 +231,7 @@ test('pages that fill the window fit it, and with a long name nothing scrolls si
     expect(await page.evaluate(() => document.querySelector('.app-bar')!.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
     await page.setViewportSize({ width: 390, height: 800 });
-    for (const address of ['/models', workflowsOf(model), workflowOf(model, 'wf'), workflowOf(model, long), entitiesOf(model), entityOf(model, id)]) {
+    for (const address of ['/models', schemaOf(model), `${schemaOf(model)}?view=json`, workflowsOf(model), workflowOf(model, 'wf'), workflowOf(model, long), entitiesOf(model), entityOf(model, id)]) {
       await page.goto(address);
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible();
       const sideways = () =>
@@ -250,7 +250,7 @@ test('pages that fill the window fit it, and with a long name nothing scrolls si
     }
     // On the start page the ways into the model are in view beside the long name.
     await page.goto('/models');
-    for (const view of ['Workflows', 'Entities']) {
+    for (const view of ['Schema', 'Workflows', 'Entities']) {
       await expect(page.getByRole('link', { name: `${view} of ${nameOf(model)}` })).toBeInViewport({ ratio: 1 });
     }
     await page.goto(entitiesOf(model));
@@ -268,7 +268,7 @@ for (const mode of ['light', 'dark'] as const) {
     await cyoda.importWorkflow(model, { ...workflow('spare', { open: {} }), active: false });
     await page.goto('/models');
     await useTheme(page, mode);
-    for (const address of ['/models', workflowsOf(model), workflowOf(model, 'wf'), entitiesOf(model), entityOf(model, id)]) {
+    for (const address of ['/models', schemaOf(model), `${schemaOf(model)}?view=json`, workflowsOf(model), workflowOf(model, 'wf'), entitiesOf(model), entityOf(model, id)]) {
       await page.goto(address);
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible();
       await expect(page.locator('.ant-spin-spinning')).toHaveCount(0);
