@@ -140,6 +140,8 @@ up() {
   cyoda_access
   step "Adding the model DemoOrder with one entity ..."
   cyoda_seed
+  step "Adding the sample models of a small shop ..."
+  cyoda_samples
   write_fixture "$provider"
 
   step "Checking the result ..."

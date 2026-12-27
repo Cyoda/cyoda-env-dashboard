@@ -25,8 +25,7 @@ scripts/dashboard.sh up demo
 ```
 
 This starts cyoda-go, a sign-in provider (Zitadel) with two people, ada and
-bob, a model `DemoOrder` with one entity, and the dashboard at
-<http://localhost:5180>. ada may use the dashboard and bob may not. Their
+bob, sample data, and the dashboard at <http://localhost:5180>. ada may use the dashboard and bob may not. Their
 passwords:
 
 ```bash
@@ -43,6 +42,16 @@ To use Keycloak instead of Zitadel:
 ```bash
 scripts/dashboard.sh up demo --provider keycloak
 ```
+
+The sample data is a small shop (`deploy/local/demo/samples.jq`):
+
+| Model | What there is to see |
+| --- | --- |
+| Customer 1 | A unique key, and a workflow that goes back and forth |
+| Invoice 1 | An automatic step that follows from a change of the data, and a scheduled one |
+| Order 1, Order 2 | Two versions of a model. Order 2 has three workflows, one of them inactive, automatic steps, entities with several versions, and more than one page of them |
+| Product 1 | No workflow of its own |
+| DemoOrder 1 | One order and a workflow of two states. The browser tests need it as it is |
 
 To remove the demo with all its data, passwords and keys:
 

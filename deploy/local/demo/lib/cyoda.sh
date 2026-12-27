@@ -77,6 +77,39 @@ cyoda_seed() {
     jq -ej '.[0].entityIds[0]' | write "$STACK/entity-id"
 }
 
+# cyoda_samples adds the models of samples.jq with their workflows and entities, with the token of cyoda_seed.
+cyoda_samples() {
+  local models model url ids plan id transition body level
+  models=$(jq -nc -f "$DEMO/samples.jq") || die "samples.jq cannot be read"
+  while IFS= read -r model; do
+    url="$CYODA_URL/api/$(jq -r '"model/\(.name)/\(.version)"' <<<"$model")"
+    # The saves of each entity after the first, in order: its place, the transition or "-", and the whole data.
+    plan=$(jq -c '
+      [.entities | to_entries[] | .key as $index
+        | foreach .value.steps[] as $step ({data: .value.data};
+            if ($step | type) == "string" then .transition = $step else .transition = "-" | .data += $step end;
+            {index: $index, transition, data})]' <<<"$model")
+    # The model gets its fields from all the data that will be saved.
+    call POST "${url/model/model/import/JSON/SAMPLE_DATA}" \
+      "$(jq -c --argjson plan "$plan" '[.entities[].data] + [$plan[].data] | unique' <<<"$model")" >/dev/null
+    level=$(jq -r '.changeLevel // empty' <<<"$model")
+    [ -z "$level" ] || call POST "$url/changeLevel/$level" >/dev/null
+    body=$(jq -c 'select(.uniqueKeys) | {uniqueKeys}' <<<"$model")
+    [ -z "$body" ] || call PUT "$url/unique-keys" "$body" >/dev/null
+    body=$(jq -c 'select(.workflows) | {importMode: "REPLACE", workflows}' <<<"$model")
+    [ -z "$body" ] || call POST "$url/workflow/import" "$body" >/dev/null
+    call PUT "$url/lock" >/dev/null
+
+    ids=$(call POST "${url/model/entity/JSON}" "$(jq -c '[.entities[].data]' <<<"$model")" | jq -c '[.[].entityIds[]]')
+    while IFS=$'\t' read -r id transition body; do
+      [ -n "$id" ] || continue
+      transition="/$transition"
+      [ "$transition" != /- ] || transition=""
+      call PUT "$CYODA_URL/api/entity/JSON/$id$transition" "$body" >/dev/null
+    done <<<"$(jq -r --argjson ids "$ids" '.[] | "\($ids[.index])\t\(.transition)\t\(.data | tojson)"' <<<"$plan")"
+  done <<<"$models"
+}
+
 # cyoda_check acts for ada with the credentials of the dashboard.
 cyoda_check() {
   local credentials="$HANDOVER/cyoda-credentials.json" ada unsigned assertion entity
