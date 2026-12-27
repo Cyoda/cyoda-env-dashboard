@@ -143,7 +143,8 @@ export class HttpInstancesGateway implements InstancesGateway {
     if (opts.severity !== undefined) params.severity = opts.severity;
     if (opts.transactionId !== undefined) params.transactionId = opts.transactionId;
     const response = await axios.get<{ items: AuditEvent[]; pagination?: { hasNext?: boolean; nextCursor?: string } }>(
-      url, requestConfig(params, opts.muteErrors),
+      // The data of an event may hold numbers of the entity: as cyoda-go wrote them.
+      url, { ...exactResponse, ...requestConfig(params, opts.muteErrors) } as Parameters<typeof axios.get>[1],
     );
     return {
       items: response.data?.items ?? [],

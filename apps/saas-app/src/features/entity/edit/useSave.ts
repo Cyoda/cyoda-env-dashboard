@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { getInstancesGateway, type AuditEvent } from '../../../api/instances';
+import { getInstancesGateway } from '../../../api/instances';
 import { isStale, problemOf, type CyodaProblem } from '../../../api/cyodaProblem';
 import type { ModelRef } from '../../../api/workflows/workflowDocTypes';
 import { SESSION_QUERY_KEY, type SessionInfo } from '../../../auth/session';
@@ -10,7 +10,7 @@ import type { Json } from '../lib/json';
 import { parseFieldPath, parseMisfits } from '../lib/misfits';
 import type { Path } from '../lib/path';
 import { buildVersions, type Version } from '../lib/versions';
-import { versionQuery } from '../useEntity';
+import { loadedEvents, versionQuery } from '../useEntity';
 
 export type SaveResult =
   | { kind: 'saved'; transactionId: string }
@@ -91,7 +91,7 @@ async function newerThan(client: QueryClient, entityId: string, loaded: string):
     queryFn: () => getInstancesGateway().loadChanges(entityId, { muteErrors: true }),
     staleTime: 0,
   });
-  const events = client.getQueryData<AuditEvent[]>(['entity', entityId, 'events']) ?? [];
+  const events = loadedEvents(client, entityId);
   const versions = buildVersions(changes, events);
   const at = versions.findIndex((v) => v.transactionId === loaded);
   if (at === -1) throw new Error('The version the edit started from is not among the versions.');

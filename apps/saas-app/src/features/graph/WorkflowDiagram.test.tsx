@@ -47,6 +47,14 @@ describe('WorkflowDiagram', () => {
     expect(editor.mounted).toBe(1);
   });
 
+  it('shows the overlays it is given instead of the counts', () => {
+    const named = (name: string) => <WorkflowDiagram modelRef={ref} doc={{ ...doc, name }} counts={{ open: 5 }} overlays={{ open: { label: 'start' } }} />;
+    const { rerender } = render(named('wf'));
+    expect(editor.props!.stateOverlays!.wf).toEqual({ open: { label: 'start' } });
+    rerender(named('constructor'));
+    expect(Object.keys(editor.props!.stateOverlays!)).toEqual(['constructor']);
+  });
+
   it('follows the theme of the dashboard without starting the editor again', () => {
     const inTheme = (algorithm: typeof theme.darkAlgorithm) => (
       <ConfigProvider theme={{ algorithm }}><WorkflowDiagram modelRef={ref} doc={doc} /></ConfigProvider>

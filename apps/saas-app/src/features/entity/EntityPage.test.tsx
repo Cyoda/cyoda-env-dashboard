@@ -775,7 +775,7 @@ describe('EntityPage timeline', () => {
     expect(notices.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(box.compareDocumentPosition(search()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(version(/^Version 2,/)).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('button', { name: 'Workflow events' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Workflow events' })).toBeNull();
 
     await user.click(version(/^Version 1,/));
     expect(v()).toBe('a');
@@ -1330,7 +1330,7 @@ describe('EntityPage editing', () => {
     await editOff('Editing works on the latest version.');
   });
 
-  it('is off on a deleted entity, and so are Transitions and Workflow, each with its reason', async () => {
+  it('is off on a deleted entity, and so are Transitions, each with its reason', async () => {
     gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
       if (o?.transactionId === undefined) throw notFound;
       return envelope(o.transactionId, LATEST);
@@ -1341,10 +1341,6 @@ describe('EntityPage editing', () => {
     renderPage();
     await loaded();
     await transitionsOff('A deleted entity cannot be changed.');
-    const workflow = await screen.findByRole('button', { name: 'Workflow' });
-    await waitFor(() => expect(workflow).toHaveAccessibleDescription('A deleted entity is in no workflow.'));
-    expect(workflow).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.queryByRole('link', { name: 'Workflow' })).toBeNull();
     await editOff('A deleted entity cannot be changed.');
   });
 
@@ -1811,7 +1807,7 @@ describe('EntityPage review', () => {
     expect(redo).toHaveTextContent('"x!"');
     expect(screen.getByRole('button', { name: 'Review changes' })).not.toHaveAttribute('aria-disabled');
     // Leaving with only a change to redo asks too.
-    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
     const leave = await screen.findByRole('dialog');
     expect(leave).toHaveTextContent('Discard 1 change?');
     await user.click(within(leave).getByRole('button', { name: 'Keep editing' }));
@@ -1911,7 +1907,7 @@ describe('EntityPage review', () => {
     const user = await overlapped(LATEST);
     expect(unsavedWork()).toEqual([{ count: 1, json: false, of: 'shipment.1 e1' }]);
     expect(asksOnUnload()).toBe(true);
-    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
     const ask = await screen.findByRole('dialog');
     expect(ask).toHaveTextContent('Discard 1 change?');
     await user.click(within(ask).getByRole('button', { name: 'Keep editing' }));
@@ -1990,7 +1986,7 @@ describe('EntityPage leaving', () => {
 
   it('asks before a link leads away, and only when there is something to lose', async () => {
     const { user, page } = await edit();
-    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
     expect(await screen.findByText('somewhere else')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
     page.unmount();
@@ -2000,7 +1996,7 @@ describe('EntityPage leaving', () => {
     await waitFor(() => expect(editButton()).not.toHaveAttribute('aria-disabled'));
     await user.click(editButton());
     await user.type(await screen.findByRole('textbox', { name: 'Value of $.note' }), '!');
-    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Discard 1 change?');
     expect(dialog).toHaveTextContent('Nothing has been saved yet.');
@@ -2009,10 +2005,10 @@ describe('EntityPage leaving', () => {
     expect(seen.location!.pathname).toBe('/instances/e1');
     expect(box('$.note')).toHaveValue('via JFK!');
 
-    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
     expect(await screen.findByText('somewhere else')).toBeInTheDocument();
-    expect(seen.location!.pathname).toBe('/instances/e1/workflow');
+    expect(seen.location!.pathname).toBe('/instances');
     expect(stored()).toBeNull();
   });
 
@@ -2020,7 +2016,7 @@ describe('EntityPage leaving', () => {
     const { user } = await edit();
     await user.clear(box('$.amount'));
     await user.type(box('$.amount'), 'abc');
-    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Discard 1 change?');
   });
@@ -2032,7 +2028,7 @@ describe('EntityPage leaving', () => {
     const view = EditorView.findFromDOM(json.closest('.cm-editor') as HTMLElement)!;
     act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '{"amount": ' } }));
     await screen.findByText(/^Line 1:/);
-    await user.click(screen.getByRole('link', { name: 'Workflow' }));
+    await user.click(screen.getByRole('link', { name: 'Back to Instances' }));
     expect(await screen.findByRole('dialog')).toHaveTextContent('Discard your changes?');
   });
 
@@ -2210,7 +2206,7 @@ describe('EntityPage workflow', () => {
     await user.click(transitions());
     await user.click(await screen.findByRole('menuitem', { name: 'Cancel' }));
     const dialog = await screen.findByRole('dialog', { name: 'Fire Cancel?' });
-    expect(dialog).toHaveTextContent('The state goes from SENT to CANCELLED.');
+    expect(dialog).toHaveTextContent('Cancel leads from SENT to CANCELLED.');
     gateway.loadChanges.mockResolvedValue([change('c', 'UPDATE', T3), change('b', 'UPDATE', T2), change('a', 'CREATE', T1)]);
     gateway.load.mockImplementation(async (_id: string, o?: { transactionId?: string }) => {
       if (o?.transactionId === 'a') return envelope('a', OLDER, 'NEW');
@@ -2223,19 +2219,6 @@ describe('EntityPage workflow', () => {
     expect(String(gateway.save.mock.calls[0][1].amount)).toBe('12345678901234567890');
     await waitFor(() => expect(screen.getAllByRole('status')[0]).toHaveTextContent('Saved as version 3.'));
     await waitFor(() => expect(new URLSearchParams(seen.location!.search).get('with')).toBe('b'));
-  });
-
-  it('opens the workflow events of the shown version, with a switch to the whole entity', async () => {
-    const user = userEvent.setup();
-    renderPage(`${BASE}&v=a`);
-    await waitFor(() => expect(within(item('$.note')!).getByTestId('value').textContent).toBe('"old"'));
-    await user.click(screen.getByRole('button', { name: 'Workflow events' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Workflow events of version 1' });
-    expect(within(dialog).getByText('cyoda-go does not keep the events of most failed attempts.')).toBeInTheDocument();
-    await waitFor(() =>
-      expect(gateway.loadAuditEvents).toHaveBeenCalledWith('e1', expect.objectContaining({ transactionId: 'a', eventType: 'StateMachine' })),
-    );
-    expect(within(dialog).getByRole('radio', { name: 'The whole entity' })).toBeInTheDocument();
   });
 });
 

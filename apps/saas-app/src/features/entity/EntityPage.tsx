@@ -32,7 +32,8 @@ import { Notice } from './Notice';
 import { EditLine, PathBack, SearchLine, Toolbar } from './Toolbar';
 import { isNotFound, statusOf, useEntity, useVersion, useVersionData } from './useEntity';
 import { useViewState } from './useViewState';
-import { WorkflowEvents } from './WorkflowEvents';
+import { ChoiceSwitch } from './ChoiceSwitch';
+import { WorkflowView } from './run/WorkflowView';
 import './EntityPage.css';
 
 const CodeView = lazy(() => import('../../components/CodeView').then((m) => ({ default: m.CodeView })));
@@ -136,6 +137,11 @@ export function EntityPage({ entityId }: EntityPageProps) {
   );
   const draft = useDraft(latestData, model, latestTx);
   const editing = draft.editing;
+  // An edit is never running unseen: Edit, an edit given back and an address that leads there all go to Data.
+  const inWorkflow = view.show === 'workflow' && !editing;
+  useEffect(() => {
+    if (editing && view.show === 'workflow') setView({ show: 'data' }, 'replace');
+  }, [editing, view.show, setView]);
   // What the page shows: the draft while editing.
   const data = editing ? draft.data : viewed;
   let editOff: EditActionsProps['editOff'];
@@ -178,7 +184,8 @@ export function EntityPage({ entityId }: EntityPageProps) {
   const part = useMemo(() => (data === undefined ? undefined : getAt(data, root)), [data, root]);
   // A part the shown version lacks leaves the address, and a notice says so until another version or part is shown.
   const [missingPart, setMissingPart] = useState<{ path: string; tx?: string }>();
-  const goneAlone = partGone && !loadingVersion ? view.alone : undefined;
+  // In Workflow nothing leaves the address, so that Data is found again as it was.
+  const goneAlone = partGone && !loadingVersion && !inWorkflow ? view.alone : undefined;
   useEffect(() => {
     if (goneAlone === undefined) return;
     setMissingPart({ path: goneAlone, tx: shownTx });
@@ -197,9 +204,9 @@ export function EntityPage({ entityId }: EntityPageProps) {
   const withVersion = view.compareWith === undefined ? undefined : comparable.find((v) => v.transactionId === view.compareWith);
   const listKnown = versions.length > 0;
   useEffect(() => {
-    if (view.compareWith === undefined || !listKnown) return;
+    if (view.compareWith === undefined || !listKnown || inWorkflow) return;
     if (withVersion === undefined || view.compareWith === shownTx) setView({ compareWith: undefined }, 'replace');
-  }, [view.compareWith, listKnown, withVersion, shownTx, setView]);
+  }, [view.compareWith, listKnown, withVersion, shownTx, inWorkflow, setView]);
   // After a save: once the latest is a newer version, it is compared with the one the edit started from.
   useEffect(() => {
     if (saved === undefined || saved.shown || latestTx === undefined || latestTx === saved.before) return;
@@ -620,7 +627,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
 
   // The tray stays at the bottom of the window. The data leaves room for it, and so does the scrolling
   // that brings an element into view.
-  const trayShown = ticked.length > 0 && !editing && data !== undefined;
+  const trayShown = ticked.length > 0 && !editing && !inWorkflow && data !== undefined;
   const trayRef = useRef<HTMLDivElement>(null);
   const [trayHeight, setTrayHeight] = useState(0);
   useLayoutEffect(() => {
@@ -647,12 +654,13 @@ export function EntityPage({ entityId }: EntityPageProps) {
   // Focus goes somewhere sensible when the control that had it goes away.
   const searchRef = useRef<InputRef>(null);
   const dataRef = useRef<HTMLDivElement>(null);
-  const [focusTo, setFocusTo] = useState<'search' | 'data' | 'review'>();
+  const [focusTo, setFocusTo] = useState<'search' | 'data' | 'review' | 'audit'>();
   // The control that opened the review gets the focus back when it closes.
   const reviewFrom = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (focusTo === 'search') searchRef.current?.focus();
     else if (focusTo === 'data') dataRef.current?.querySelector<HTMLElement>('[role="tree"], .cm-content')?.focus();
+    else if (focusTo === 'audit') pageRef.current?.querySelector<HTMLElement>('.entity-audit h2')?.focus();
     else if (focusTo === 'review') {
       const from = reviewFrom.current;
       if (from?.isConnected) from.focus();
@@ -686,7 +694,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
   // Escape clears the selected field, unless the focus is in a text field or a dialog.
   const fieldSelected = view.field !== undefined;
   useEffect(() => {
-    if (!fieldSelected) return undefined;
+    if (!fieldSelected || inWorkflow) return undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (inTextField(event.target) || inDialog(event.target)) return;
@@ -696,7 +704,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [fieldSelected, deselect]);
+  }, [fieldSelected, inWorkflow, deselect]);
 
   // A copy is said politely in the notices' live region too: the toast is in none. Emptied first, so that
   // a second copy is said again, and after a while, so that it is not read out later as a notice.
@@ -973,7 +981,6 @@ export function EntityPage({ entityId }: EntityPageProps) {
     off: transitionsOff,
     onFired,
   };
-  const [eventsOpen, setEventsOpen] = useState(false);
 
   // The edit can be on a version older than the latest: restored onto it, or a newer one arrived meanwhile.
   const loadedNumber = versions.find((v) => v.transactionId !== undefined && v.transactionId === draft.loadedTx)?.number;
@@ -1106,6 +1113,10 @@ export function EntityPage({ entityId }: EntityPageProps) {
     '--entity-page-edge': token.colorTextTertiary,
     '--entity-page-radius': `${token.borderRadius}px`,
     '--entity-page-mono': token.fontFamilyCode,
+    '--entity-page-text': token.colorText,
+    '--entity-page-bg': token.colorBgContainer,
+    '--entity-page-accent': token.colorPrimary,
+    '--entity-page-hover': token.controlItemBgHover,
   } as CSSProperties;
 
   return (
@@ -1146,7 +1157,7 @@ export function EntityPage({ entityId }: EntityPageProps) {
           restored={restored && editing}
           onLatest={() => {
             setView({ version: undefined });
-            setFocusTo('data');
+            setFocusTo(inWorkflow ? 'audit' : 'data');
           }}
         />
         {redo.length > 0 && <RedoList changes={redo} onSelect={selectRedo} />}
@@ -1159,118 +1170,154 @@ export function EntityPage({ entityId }: EntityPageProps) {
           onRetry={entity.retryVersions}
           onOpen={onOpenVersion}
           onCopy={(text) => void copy(text)}
-          onOpenEvents={shownTx !== undefined ? () => setEventsOpen(true) : undefined}
           layout={timelineLayout}
           onLayout={setTimelineLayout}
         />
-        <Toolbar
-          searchRef={searchRef}
-          query={query}
-          onQuery={setQuery}
-          onStep={step}
-          view={view.view}
-          searchOff={searchOff}
-          viewOff={
-            editing && !tree && reviewOff !== undefined
-              ? { tree: reviewOff }
-              : editing && tree && draft.problems.size > 0
-                ? { json: fixValues(draft.problems.size) }
-                : undefined
-          }
-          onView={(next) => {
-            if (editing && next !== view.view) {
-              if (next === 'tree' && !takeJson()) return;
-              if (next === 'json' && draft.problems.size > 0) {
-                review();
-                return;
-              }
+        <ChoiceSwitch
+          label="Show"
+          value={inWorkflow ? 'workflow' : 'data'}
+          choices={[
+            { label: 'Data', value: 'data' },
+            { label: 'Workflow', value: 'workflow', off: editing ? FINISH_FIRST : undefined },
+          ]}
+          onChange={(show) => {
+            if (editing) {
+              if (show === 'workflow') void message.info(FINISH_FIRST);
+              return;
             }
-            setHit(-1);
-            setView({ view: next }, 'replace');
-          }}
-          showUnset={showUnset}
-          unsetOff={model === undefined}
-          unsetReason={model === undefined && modelFailed ? NO_MODEL : undefined}
-          onShowUnset={() => setUnsetWanted((on) => !on)}
-          comparing={comparing}
-          compareOff={editing || (!comparing && defaultOther === undefined)}
-          compareReason={editing ? FINISH_FIRST : comparing ? undefined : compareReason}
-          onCompare={toggleCompare}
-          onExpandAll={expandAll}
-          onCollapseAll={() => setOpen(NONE)}
-          onCopyJson={() => {
-            if (jsonEditing) void copy(typedJson ?? draftText);
-            else if (part !== undefined) void copy(formatJson(part));
+            // The tree asks for the focus of its row again when it comes back: not for an edit that is over.
+            setFocusRequest(undefined);
+            setView({ show });
           }}
         />
-        <CompareWith
-          active={comparing && tree}
-          versions={versions}
-          shown={shownTx}
-          other={withVersion}
-          onChoose={(transactionId) => setView({ compareWith: transactionId, ...removedField })}
-          state={compareState}
-          onRetry={() => void otherQuery.refetch()}
-          at={changeAt}
-          count={changes?.top.length ?? 0}
-          onStep={stepChange}
-          only={onlyChanges}
-          onOnly={() => setOnlyChanges((on) => !on)}
-        />
-        <EditLine
-          active={editing && tree}
-          at={changeAt}
-          count={changes?.top.length ?? 0}
-          onStep={stepChange}
-          only={onlyChanges}
-          onOnly={() => setOnlyChanges((on) => !on)}
-        />
-        <SearchLine
-          active={query.trim() !== '' && searchOff === undefined}
-          hit={hit}
-          count={count}
-          onStep={step}
-          offerOnly={tree}
-          only={only}
-          onOnly={() => setOnly((on) => !on)}
-          unset={tree ? found.unset : 0}
-          onUnset={showUnsetMatches}
-          outside={tree ? found.outside : 0}
-          onOutside={showOutside}
-        />
-        {root.length > 0 && !jsonEditing && <PathBack root={root} onOpen={openLevel} />}
-      </div>
-      <div className="entity-page__main">
-        <div ref={dataRef} className="entity-page__data" onBlur={onDataBlur}>
-          {body}
-          {/* Only an attempt that failed, or a value left with its problem, is announced: not every keystroke. */}
-          <div role="alert" className="entity-page__sr">
-            {announced}
-          </div>
-        </div>
-        {data !== undefined && (
-          <SidePanel
-            row={selectedRow}
-            data={data}
-            model={model}
-            versions={versions}
-            history={history}
-            otherVersion={otherName}
-            onSelect={onPick}
-            onOpenVersion={onOpenVersion}
-            onCopy={(text) => void copy(text)}
-            onOpenAlone={onOpenAlone}
-            shown={panelShown}
-            onShown={setPanelShown}
-            editor={editing && tree ? draft.tree : undefined}
-            note={jsonEditing && selectedRow !== undefined ? 'Edit this in the JSON, or go back to the tree.' : undefined}
-            onEdited={(row) => setFocusRequest({ id: row.id })}
-            picked={selectedRow !== undefined && pickKeys.has(pickKey(selectedRow.path))}
-            onPick={editing ? undefined : tickRow}
-            pickOff={selectedRow === undefined ? undefined : pickOff(selectedRow)}
-          />
+        {!inWorkflow && (
+          <>
+            <Toolbar
+              searchRef={searchRef}
+              query={query}
+              onQuery={setQuery}
+              onStep={step}
+              view={view.view}
+              searchOff={searchOff}
+              viewOff={
+                editing && !tree && reviewOff !== undefined
+                  ? { tree: reviewOff }
+                  : editing && tree && draft.problems.size > 0
+                    ? { json: fixValues(draft.problems.size) }
+                    : undefined
+              }
+              onView={(next) => {
+                if (editing && next !== view.view) {
+                  if (next === 'tree' && !takeJson()) return;
+                  if (next === 'json' && draft.problems.size > 0) {
+                    review();
+                    return;
+                  }
+                }
+                setHit(-1);
+                setView({ view: next }, 'replace');
+              }}
+              showUnset={showUnset}
+              unsetOff={model === undefined}
+              unsetReason={model === undefined && modelFailed ? NO_MODEL : undefined}
+              onShowUnset={() => setUnsetWanted((on) => !on)}
+              comparing={comparing}
+              compareOff={editing || (!comparing && defaultOther === undefined)}
+              compareReason={editing ? FINISH_FIRST : comparing ? undefined : compareReason}
+              onCompare={toggleCompare}
+              onExpandAll={expandAll}
+              onCollapseAll={() => setOpen(NONE)}
+              onCopyJson={() => {
+                if (jsonEditing) void copy(typedJson ?? draftText);
+                else if (part !== undefined) void copy(formatJson(part));
+              }}
+            />
+            <CompareWith
+              active={comparing && tree}
+              versions={versions}
+              shown={shownTx}
+              other={withVersion}
+              onChoose={(transactionId) => setView({ compareWith: transactionId, ...removedField })}
+              state={compareState}
+              onRetry={() => void otherQuery.refetch()}
+              at={changeAt}
+              count={changes?.top.length ?? 0}
+              onStep={stepChange}
+              only={onlyChanges}
+              onOnly={() => setOnlyChanges((on) => !on)}
+            />
+            <EditLine
+              active={editing && tree}
+              at={changeAt}
+              count={changes?.top.length ?? 0}
+              onStep={stepChange}
+              only={onlyChanges}
+              onOnly={() => setOnlyChanges((on) => !on)}
+            />
+            <SearchLine
+              active={query.trim() !== '' && searchOff === undefined}
+              hit={hit}
+              count={count}
+              onStep={step}
+              offerOnly={tree}
+              only={only}
+              onOnly={() => setOnly((on) => !on)}
+              unset={tree ? found.unset : 0}
+              onUnset={showUnsetMatches}
+              outside={tree ? found.outside : 0}
+              onOutside={showOutside}
+            />
+            {root.length > 0 && !jsonEditing && <PathBack root={root} onOpen={openLevel} />}
+          </>
         )}
       </div>
+      {inWorkflow && data !== undefined ? (
+        <WorkflowView
+          entityId={entityId}
+          modelRef={entity.ref}
+          refKnown={latest.isSuccess}
+          versions={versions}
+          shown={shownTx}
+          state={shownState}
+          deleted={deleted !== undefined && !earlier}
+          events={entity.events}
+          cut={entity.eventsCut}
+          onOpenVersion={onOpenVersion}
+          onCopy={(text) => void copy(text)}
+        />
+      ) : (
+        <div className="entity-page__main">
+          <div ref={dataRef} className="entity-page__data" onBlur={onDataBlur}>
+            {body}
+            {/* Only an attempt that failed, or a value left with its problem, is announced: not every keystroke. */}
+            <div role="alert" className="entity-page__sr">
+              {announced}
+            </div>
+          </div>
+          {data !== undefined && (
+            <SidePanel
+              row={selectedRow}
+              data={data}
+              model={model}
+              versions={versions}
+              history={history}
+              otherVersion={otherName}
+              onSelect={onPick}
+              onOpenVersion={onOpenVersion}
+              onCopy={(text) => void copy(text)}
+              onOpenAlone={onOpenAlone}
+              shown={panelShown}
+              onShown={setPanelShown}
+              editor={editing && tree ? draft.tree : undefined}
+              note={jsonEditing && selectedRow !== undefined ? 'Edit this in the JSON, or go back to the tree.' : undefined}
+              onEdited={(row) => setFocusRequest({ id: row.id })}
+              picked={selectedRow !== undefined && pickKeys.has(pickKey(selectedRow.path))}
+              onPick={editing ? undefined : tickRow}
+              pickOff={selectedRow === undefined ? undefined : pickOff(selectedRow)}
+            />
+          )}
+        </div>
+      )}
       {/* Finding entities is off while editing; the ticks stay for after. */}
       {trayShown && (
         <div ref={trayRef} className="entity-page__tray">
@@ -1300,13 +1347,6 @@ export function EntityPage({ entityId }: EntityPageProps) {
           />
         </div>
       )}
-      <WorkflowEvents
-        open={eventsOpen}
-        onClose={() => setEventsOpen(false)}
-        entityId={entityId}
-        transactionId={shownTx}
-        versionName={shownNumber === undefined ? undefined : `version ${shownNumber}`}
-      />
       {reviewOpen && draft.loaded !== undefined && loadedVersion !== undefined && model !== undefined && entity.ref !== undefined && (
         <Review
           entityId={entityId}

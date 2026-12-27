@@ -54,12 +54,22 @@ async function likeABrowser(run: (tools: { urgent: (f: () => void) => void; micr
 describe('useViewState', () => {
   it('reads v, field, with, view and alone', () => {
     const { hook } = setup('/instances/e1?v=tx1&field=%24.a.b&with=tx0&view=json&alone=%24.a');
-    expect(hook.result.current[0]).toEqual({ version: 'tx1', field: '$.a.b', compareWith: 'tx0', view: 'json', alone: '$.a' });
+    expect(hook.result.current[0]).toEqual({ version: 'tx1', field: '$.a.b', compareWith: 'tx0', view: 'json', alone: '$.a', show: 'data' });
   });
 
   it('takes the tree when view is absent or unknown', () => {
-    expect(setup('/instances/e1').hook.result.current[0]).toEqual({ view: 'tree' });
+    expect(setup('/instances/e1').hook.result.current[0]).toEqual({ view: 'tree', show: 'data' });
     expect(setup('/instances/e1?view=other').hook.result.current[0].view).toBe('tree');
+  });
+
+  it('reads and writes show=workflow; Data has no parameter', () => {
+    const { hook, params } = setup('/instances/e1?v=tx1&field=%24.a&view=json&with=tx0&alone=%24.a');
+    act(() => hook.result.current[1]({ show: 'workflow' }));
+    expect(hook.result.current[0].show).toBe('workflow');
+    expect(params().get('show')).toBe('workflow');
+    act(() => hook.result.current[1]({ show: 'data' }));
+    expect(params().toString()).toBe('v=tx1&field=%24.a&view=json&with=tx0&alone=%24.a');
+    expect(setup('/instances/e1?show=other').hook.result.current[0].show).toBe('data');
   });
 
   it('keeps every other parameter and pushes by default', async () => {
@@ -82,7 +92,7 @@ describe('useViewState', () => {
     expect(hook.result.current[0]).toMatchObject({ field: '$.a', view: 'json' });
     await act(async () => back());
     // The replaced entry is gone: back leads to the one before the field was chosen.
-    expect(hook.result.current[0]).toEqual({ view: 'tree' });
+    expect(hook.result.current[0]).toEqual({ view: 'tree', show: 'data' });
   });
 
   it('removes a parameter set to undefined and writes the tree as no view', () => {

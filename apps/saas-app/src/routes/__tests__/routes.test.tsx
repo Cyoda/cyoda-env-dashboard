@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router-dom';
 import { allowRouterRequests } from '../../components/__tests__/dataRouter';
 
@@ -10,9 +10,8 @@ vi.mock('../../features', () => {
   const Workflows = () => <div>workflows screen</div>;
   const WorkflowReadOnly = () => <div>workflow screen</div>;
   const Instances = () => <div>instances screen</div>;
-  const WorkflowPage = (p: { entityId: string }) => <div>{`workflow page ${p.entityId}`}</div>;
   const EntityPage = (p: Record<string, unknown>) => <div>{`entity page ${JSON.stringify(p)}`}</div>;
-  return { Workflows, WorkflowReadOnly, Instances, EntityPage, WorkflowPage };
+  return { Workflows, WorkflowReadOnly, Instances, EntityPage };
 });
 
 import { AppRoutes } from '../index';
@@ -59,8 +58,17 @@ describe('routes', () => {
     expect(await screen.findByText('entity page {"entityId":"abc"}')).toBeInTheDocument();
   });
 
-  it('shows the workflow of an entity on its own page', async () => {
-    at('/instances/abc/workflow');
-    expect(await screen.findByText('workflow page abc')).toBeInTheDocument();
+  it('leads from the old address of an entity\'s workflow to the view, in its place, with its state', async () => {
+    const state = { from: { find: '{}' }, picks: '{}' };
+    const router = createMemoryRouter([{ path: '*', element: <AppRoutes /> }], {
+      initialEntries: ['/instances', { pathname: '/instances/a%2Fb/workflow', search: '?v=t1&show=x', state }],
+    });
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByText('entity page {"entityId":"a/b"}')).toBeInTheDocument();
+    const { pathname, search } = router.state.location;
+    expect(`${pathname}${search}`).toBe('/instances/a%2Fb?v=t1&show=workflow');
+    expect(router.state.location.state).toEqual(state);
+    await act(async () => router.navigate(-1));
+    expect(router.state.location.pathname).toBe('/instances');
   });
 });

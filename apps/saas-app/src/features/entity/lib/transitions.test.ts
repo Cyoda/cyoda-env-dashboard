@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkflowDoc } from '../../../api/workflows/workflowDocTypes';
-import { offersOf } from './transitions';
+import type { TransitionDefinition, WorkflowDoc } from '../../../api/workflows/workflowDocTypes';
+import { goesOn, offersOf } from './transitions';
 
 const workflow = (name: string, states: WorkflowDoc['states'], active?: boolean): WorkflowDoc => ({
   version: '1.0', name, initialState: 'NEW', states, ...(active === undefined ? {} : { active }),
@@ -66,5 +66,33 @@ describe('offersOf', () => {
       },
     });
     expect(offersOf(['Book', 'Odd'], 'NEW', [a, d])).toEqual([{ name: 'Book', to: 'BOOKED' }, { name: 'Odd', to: 'X' }]);
+  });
+});
+
+describe('goesOn', () => {
+  const from = (transition: Partial<TransitionDefinition>, active?: boolean) =>
+    [workflow('w', { NEW: { transitions: [{ name: 'Go', next: 'DONE', manual: false, ...transition }] } }, active)];
+
+  it('is true for an automated transition, with or without a criterion', () => {
+    expect(goesOn('NEW', from({}))).toBe(true);
+    expect(goesOn('NEW', from({ criterion: { type: 'simple', jsonPath: '$.a', operatorType: 'EQUALS', value: 1 } }))).toBe(true);
+  });
+
+  it.each([
+    ['manual', { manual: true }],
+    ['disabled', { disabled: true }],
+    ['scheduled', { schedule: { delayMs: 10 } }],
+  ])('is false for one that is %s', (_, transition) => {
+    expect(goesOn('NEW', from(transition))).toBe(false);
+  });
+
+  it('is false for an inactive workflow, and for a state without transitions', () => {
+    expect(goesOn('NEW', from({}, false))).toBe(false);
+    expect(goesOn('DONE', from({}))).toBe(false);
+    expect(goesOn('constructor', from({}))).toBe(false);
+  });
+
+  it('is true when one of several active workflows has one', () => {
+    expect(goesOn('NEW', [b, ...from({})])).toBe(true);
   });
 });

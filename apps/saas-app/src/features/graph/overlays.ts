@@ -1,4 +1,4 @@
-/** What the workflow diagram shows on its states: how many entities are there, and where one entity is. */
+/** What the workflow diagram shows on its states: how many entities are there. */
 import type { StateOverlay, StateOverlays } from '@cyoda/workflow-react';
 
 export type StateCounts = Readonly<Record<string, number>>;
@@ -25,7 +25,7 @@ export function countIn(counts: StateCounts, state: string): number {
 export function overlaysOf(
   workflowName: string,
   states: readonly string[],
-  { counts, currentState }: { counts?: StateCounts; currentState?: string },
+  counts: StateCounts | undefined,
 ): StateOverlays {
   const overlays: Record<string, StateOverlay> = Object.create(null);
   for (const state of states) {
@@ -34,10 +34,6 @@ export function overlaysOf(
       const count = countIn(counts, state);
       overlay.label = showCount(count);
       overlay.labelDescription = entitiesText(count);
-    }
-    if (state === currentState) {
-      overlay.marked = true;
-      overlay.markedLabel = 'The entity is in this state now';
     }
     overlays[state] = overlay;
   }

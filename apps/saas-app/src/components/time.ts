@@ -22,6 +22,7 @@ interface Parts {
   day: number;
   hour: string;
   minute: string;
+  second: string;
   weekday: string;
 }
 
@@ -39,6 +40,7 @@ function formatFor(timeZone: string | undefined): Intl.DateTimeFormat {
       day: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
+      second: '2-digit',
       hourCycle: 'h23',
     });
     formats.set(key, format);
@@ -55,6 +57,7 @@ function partsOf(date: Date, timeZone: string | undefined): Parts {
     day: Number(read.day),
     hour: read.hour,
     minute: read.minute,
+    second: read.second,
     weekday: read.weekday,
   };
 }
@@ -80,6 +83,14 @@ export function whenText(time: string, options: TimeOptions = {}): string {
   if (!date) return time;
   const p = partsOf(date, options.timeZone);
   return `${dayText(p, thisYear(options))} ${p.hour}:${p.minute}`;
+}
+
+/** "26 Dec 14:29:38" in the browser's zone; the year only when it is not this year. */
+export function secondText(time: string, options: TimeOptions = {}): string {
+  const date = read(time);
+  if (!date) return time;
+  const p = partsOf(date, options.timeZone);
+  return `${dayText(p, thisYear(options))} ${p.hour}:${p.minute}:${p.second}`;
 }
 
 /** "09:12" in the browser's zone. */

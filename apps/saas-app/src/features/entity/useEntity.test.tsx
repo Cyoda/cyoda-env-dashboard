@@ -68,6 +68,20 @@ describe('useEntity', () => {
     expect(gateway.loadAuditEvents).toHaveBeenCalledTimes(10);
   });
 
+  it('says whether there are more events than it loads', async () => {
+    gateway.loadAuditEvents.mockImplementation(async () => ({ items: [event('b', 'X', {})], hasNext: true, nextCursor: 'next' }));
+    const { result } = renderHook(() => useEntity('e1'), { wrapper });
+    await waitFor(() => expect(result.current.events.data).toHaveLength(10));
+    expect(result.current.eventsCut).toBe(true);
+    // Not when the last page it loads is the last there is.
+    let page = 0;
+    gateway.loadAuditEvents.mockImplementation(async () => ({ items: [], hasNext: ++page < 10, nextCursor: 'next' }));
+    const { result: whole } = renderHook(() => useEntity('e2'), { wrapper });
+    await waitFor(() => expect(whole.current.events.isSuccess).toBe(true));
+    expect(page).toBe(10);
+    expect(whole.current.eventsCut).toBe(false);
+  });
+
   it('takes states from the audit', async () => {
     gateway.loadAuditEvents.mockResolvedValue({ items: [event('b', 'STATE_MACHINE_FINISH', { state: 'DONE' })], hasNext: false });
     const { result } = renderHook(() => useEntity('e1'), { wrapper });

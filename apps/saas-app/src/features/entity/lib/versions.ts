@@ -8,6 +8,8 @@ export interface Version {
   number: number;
   /** None for a deletion. */
   transactionId?: string;
+  /** The transaction of a deletion: its events are there, but no version to load. */
+  deletedIn?: string;
   time: string;
   /** Who the change is for. */
   person?: string;
@@ -33,12 +35,13 @@ export interface Made {
   from?: string;
 }
 
-function dataOf(event: AuditEvent): Record<string, unknown> {
+/** The data of an event; empty when it is not an object. */
+export function dataOf(event: AuditEvent): Record<string, unknown> {
   const data = event.data;
   return typeof data === 'object' && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
 }
 
-function text(value: unknown): string | undefined {
+export function text(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
@@ -103,7 +106,7 @@ export function buildVersions(changes: EntityChange[], events: AuditEvent[]): Ve
   return oldestFirst.map((group, i): Version => {
     const newest = group.changes[0];
     const base = { number: i + 1, time: newest.timestamp, person: newest.user, executedBy: newest.executedBy?.id };
-    if (group.deleted) return { ...base, kind: 'deleted', transactionId: undefined, transitions: [] };
+    if (group.deleted) return { ...base, kind: 'deleted', transactionId: undefined, deletedIn: newest.transactionId || undefined, transitions: [] };
     const created = group.changes.some((c) => c.changeType === 'CREATE' || c.changeType === 'CREATED');
     const read = group.id === undefined ? undefined : readEvents(byTransaction.get(group.id) ?? []);
     return {

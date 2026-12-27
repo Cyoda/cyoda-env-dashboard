@@ -65,6 +65,11 @@ describe('buildVersions', () => {
   it('ends with the deletion, which has no transaction', () => {
     expect(buildVersions([del(), upd('b')], []).at(-1)).toMatchObject({ kind: 'deleted', transactionId: undefined, number: 2 });
   });
+  it('keeps the transaction of a deletion apart: there is no version to load in it', () => {
+    const [, gone] = buildVersions([{ ...del(), transactionId: 'd' }, upd('b')], []);
+    expect(gone).toMatchObject({ kind: 'deleted', transactionId: undefined, deletedIn: 'd' });
+    expect(buildVersions([del()], [])[0].deletedIn).toBeUndefined();
+  });
   it('keeps who executed the newest change of a transaction', () => {
     const obo: EntityChange = { ...upd('b', 'alice'), executedBy: { id: 'obo-client', kind: 'service' } };
     const [created, saved] = buildVersions([obo, create('a')], []);

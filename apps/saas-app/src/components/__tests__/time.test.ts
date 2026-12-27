@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { dayHeading, dayKey, dayWithYear, utcText, whenText, zoneName } from '../time';
+import { dayHeading, dayKey, dayWithYear, secondText, utcText, whenText, zoneName } from '../time';
 
 const BERLIN = { timeZone: 'Europe/Berlin', now: new Date('2026-12-22T12:00:00Z') };
 
 describe('times', () => {
   it('writes a time of this year in the given zone, without the year', () => {
     expect(whenText('2026-12-14T08:12:00Z', BERLIN)).toBe('14 Dec 09:12');
+  });
+
+  it('writes a time to the second', () => {
+    expect(secondText('2026-12-26T13:29:38.940512Z', BERLIN)).toBe('26 Dec 14:29:38');
+    expect(secondText('2025-12-26T13:29:08Z', BERLIN)).toBe('26 Dec 2025 14:29:08');
+    expect(secondText('soon', BERLIN)).toBe('soon');
   });
 
   it('adds the year when it is not this year', () => {
