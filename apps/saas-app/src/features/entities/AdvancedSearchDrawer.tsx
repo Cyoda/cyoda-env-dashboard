@@ -4,8 +4,9 @@
  *
  * Spec: docs/superpowers/specs/2026-04-17-cloud-instances-design.md §3.7
  */
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Alert, Button, Drawer, Input, Space, Typography } from 'antd';
+import type { TextAreaRef } from 'antd/es/input/TextArea';
 import { changesNumbers, keepsNumbers, parseExact } from '../../api/exactJson';
 import { NUMBERS_OFF } from '../../api/instances/findRequest';
 import type { QueryCondition } from '../../api/workflows/workflowDocTypes';
@@ -26,11 +27,15 @@ export interface AdvancedSearchDrawerProps {
   onSearch: (criterion: QueryCondition) => void;
   /** The typed search in force, shown when the drawer opens; the example when there is none. */
   initial?: QueryCondition;
+  /** A search that lacks its value, shown instead, with the cursor at `at`, where the value goes. */
+  draft?: { text: string; at: number };
 }
 
-export const AdvancedSearchDrawer: React.FC<AdvancedSearchDrawerProps> = ({ open, onClose, onSearch, initial }) => {
+export const AdvancedSearchDrawer: React.FC<AdvancedSearchDrawerProps> = ({ open, onClose, onSearch, initial, draft }) => {
   // JSON.stringify is the exact writer: an ExactNumber writes its own text, every digit.
-  const [text, setText] = useState(() => (initial === undefined ? TEMPLATE : JSON.stringify(initial, null, 2)));
+  const [text, setText] = useState(() => draft?.text ?? (initial === undefined ? TEMPLATE : JSON.stringify(initial, null, 2)));
+  const box = useRef<TextAreaRef>(null);
+  const waiting = draft !== undefined && text === draft.text;
   const parsed = useMemo(() => {
     let value: unknown;
     try {
@@ -50,12 +55,18 @@ export const AdvancedSearchDrawer: React.FC<AdvancedSearchDrawerProps> = ({ open
       title="Advanced search"
       open={open}
       onClose={onClose}
+      afterOpenChange={(shown) => {
+        const area = box.current?.resizableTextArea?.textArea;
+        if (!shown || !draft || !area) return;
+        area.focus();
+        area.setSelectionRange(draft.at, draft.at);
+      }}
       width={720}
       footer={
         <div style={{ textAlign: 'right' }}>
           <Space>
             <Button onClick={onClose}>Cancel</Button>
-            <Button type="primary" disabled={!parsed.ok} onClick={() => parsed.ok && onSearch(parsed.value)}>Search</Button>
+            <Button type="primary" disabled={waiting || !parsed.ok} onClick={() => parsed.ok && onSearch(parsed.value)}>Search</Button>
           </Space>
         </div>
       }
@@ -66,12 +77,14 @@ export const AdvancedSearchDrawer: React.FC<AdvancedSearchDrawerProps> = ({ open
           <a href="https://docs.cyoda.net/guides/query-api/" target="_blank" rel="noreferrer">Documentation</a>
         </Text>
         <Input.TextArea
+          ref={box}
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={20}
           style={{ fontFamily: 'monospace', fontSize: 12 }}
         />
-        {!parsed.ok && <Alert type="error" message={parsed.error} />}
+        {waiting && <Text>Fill in the value.</Text>}
+        {!waiting && !parsed.ok && <Alert type="error" message={parsed.error} />}
       </Space>
     </Drawer>
   );

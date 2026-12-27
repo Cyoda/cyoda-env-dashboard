@@ -2,7 +2,7 @@ import { HttpInstancesGateway } from './HttpInstancesGateway';
 import type { InstancesGateway } from './InstancesGateway';
 
 export type { EntitySummary, EntityChange, AuditEvent } from './InstancesGateway';
-export type { AskedField } from './askedField';
+export { draftOf, readAskedField, writeAskedField, type AskedField } from './askedField';
 export { allOf, readFindRequest, writeFindRequest, type FindRequest, type GroupCondition } from './findRequest';
 
 /** A factory, like getWorkflowGateway(), so that tests can replace the gateway. */
