@@ -108,12 +108,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # Seven characters, whatever git would choose, so that a repeated run
-      # expects the same.
+      # Seven characters for people, whatever git would choose, so that a repeated
+      # run expects the same. The label of the image holds the full commit.
       - name: Read the commit
         id: commit
         run: |
-          echo "commit=$(git rev-parse HEAD | cut -c1-7)" >>"$GITHUB_OUTPUT"
+          revision=$(git rev-parse HEAD)
+          echo "revision=$revision" >>"$GITHUB_OUTPUT"
+          echo "commit=${revision:0:7}" >>"$GITHUB_OUTPUT"
           echo "time=$(git show -s --format=%cI HEAD)" >>"$GITHUB_OUTPUT"
 
       # An earlier run may have failed after it set the version tag. Then its image
@@ -167,6 +169,7 @@ jobs:
           build-args: |
             VERSION=${{ needs.check.outputs.version }}
             COMMIT=${{ steps.commit.outputs.commit }}
+            REVISION=${{ steps.commit.outputs.revision }}
             BUILD_TIME=${{ steps.commit.outputs.time }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           provenance: false
@@ -239,8 +242,12 @@ jobs:
           REF: ${{ steps.image.outputs.ref }}
         run: cosign attest --yes --type spdxjson --predicate "$RUNNER_TEMP/sbom.spdx.json" "$REF"
 
-      # A report for the maintainer. Findings do not stop the release.
+      # A report for the maintainer. Neither findings nor a failure of the scan, such
+      # as a database that cannot be downloaded, stop the release. Without the cache,
+      # because this job can publish and sign: it takes no files from other runs.
       - name: Look for known vulnerabilities
+        id: scan
+        continue-on-error: true
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ steps.image.outputs.ref }}
@@ -249,16 +256,24 @@ jobs:
           exit-code: '0'
           ignore-unfixed: true
           output: trivy-report.txt
+          cache: 'false'
 
       - name: Show the report in the summary
         env:
           REF: ${{ steps.image.outputs.ref }}
+          SCAN: ${{ steps.scan.outcome }}
         run: |
           {
-            printf '## Trivy: `%s`\n\n```\n' "$REF"
-            cat trivy-report.txt
-            printf '\n```\n'
-          } >>"$GITHUB_STEP_SUMMARY"
+            printf '## Trivy: `%s`\n\n' "$REF"
+            if [ "$SCAN" = success ] && [ -s trivy-report.txt ]; then
+              printf '```\n'
+              cat trivy-report.txt
+              printf '\n```\n'
+            else
+              printf 'There is no report. The log of the step before this one says why.\n'
+              echo "::warning::Trivy made no report, so nobody has looked for known vulnerabilities." >&3
+            fi
+          } 3>&1 >>"$GITHUB_STEP_SUMMARY"
 
       # Everything passed. From here on the version can be downloaded.
       - name: Give it the version tag
@@ -361,3 +376,14 @@ jobs:
           fi
           options+=(--notes "$notes")
           gh release create "$TAG" "${options[@]}" "$RUNNER_TEMP"/files/*
+
+      # GitHub can make a new package private. This job has not signed in to ghcr.io,
+      # and the folder of its own makes sure that Docker finds no login.
+      - name: Everybody can download the image
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/no-login
+        run: |
+          docker buildx imagetools inspect "$IMAGE:$VERSION" ||
+            echo "::warning::$IMAGE:$VERSION cannot be downloaded without signing in, so the package is probably not public. RELEASING.md, One-time set-up, says how to change that."

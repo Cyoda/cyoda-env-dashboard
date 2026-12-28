@@ -1,7 +1,9 @@
 # Built from the repository root: docker build -f apps/backend/Dockerfile .
-# A release also gives --build-arg VERSION, COMMIT and BUILD_TIME. The build
-# stages run on the machine that builds, also for another platform: the web pages
-# are the same everywhere, and Go compiles for the target itself.
+# It needs BuildKit, which "docker build" uses since Docker 23.
+# A release also gives --build-arg VERSION, COMMIT, REVISION and BUILD_TIME.
+# COMMIT is the short commit that people see, REVISION the full one for the label.
+# The build stages run on the machine that builds, also for another platform: the
+# web pages are the same everywhere, and Go compiles for the target itself.
 
 FROM --platform=$BUILDPLATFORM node:22@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31 AS web
 WORKDIR /src
@@ -33,10 +35,10 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
 FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=backend /dashboard /dashboard
 COPY --from=web /src/apps/saas-app/dist /web
-ARG VERSION COMMIT BUILD_TIME
+ARG VERSION REVISION BUILD_TIME
 LABEL org.opencontainers.image.source="https://github.com/Cyoda/cyoda-env-dashboard" \
       org.opencontainers.image.version="$VERSION" \
-      org.opencontainers.image.revision="$COMMIT" \
+      org.opencontainers.image.revision="$REVISION" \
       org.opencontainers.image.created="$BUILD_TIME" \
       org.opencontainers.image.licenses="Apache-2.0"
 ENTRYPOINT ["/dashboard"]
