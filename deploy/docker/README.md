@@ -27,8 +27,11 @@ cp example.env .env
 ## 2. Settings
 
 Fill in the first part of `.env`; each setting is explained there. In the
-files of a release, `DASHBOARD_VERSION` is filled in already. If a required
-setting is missing, the start stops with a message that names it.
+files of a release, `DASHBOARD_VERSION` is filled in already. The environment
+[hands over three files](https://github.com/Cyoda/cyoda-env-dashboard/blob/main/docs/connecting-an-environment.md#3-the-files-to-hand-over);
+copy the values of `dashboard.env` into `.env`. The other two are secrets (step
+3). If a required setting is missing, the start stops with a message that names
+it.
 
 To try it on your own machine, use
 `DASHBOARD_PUBLIC_URL=http://localhost:5180`. If you change `DASHBOARD_PORT`,
@@ -41,13 +44,16 @@ their owner may read. If that is you:
 printf 'DASHBOARD_UID=%s\nDASHBOARD_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
 ```
 
+With rootless Docker, set both to `0` instead: there, user 0 in a container is
+you on the machine, with no more rights than you have.
+
 ## 3. Secrets
 
 Secrets are files in the folder `secrets`:
 
 | File | Where it comes from |
 | --- | --- |
-| `oidc-client-secret` | [Handed over by the environment](https://github.com/Cyoda/cyoda-env-dashboard/blob/main/docs/connecting-an-environment.md#3-the-files-to-hand-over) |
+| `oidc-client-secret` | Handed over by the environment |
 | `cyoda-credentials.json` | Handed over by the environment, too |
 | `session-key` | Made below |
 | `postgres-password` | Made below |
@@ -64,8 +70,8 @@ mkdir -m 700 secrets
 )
 ```
 
-Copy the two files of the environment into the folder as well, and give them the
-same mode:
+Copy `oidc-client-secret` and `cyoda-credentials.json` into the folder as well,
+and give them the same mode:
 
 ```bash
 chmod 600 secrets/*
@@ -78,7 +84,7 @@ docker compose up -d --wait
 ```
 
 The command ends when the dashboard is healthy. If it does not become healthy,
-`docker compose logs dashboard` names the setting at fault. Healthy does not
+`docker compose logs cyoda-env-dashboard` names the setting at fault. Healthy does not
 mean that cyoda-go and the provider can be reached; signing in shows that.
 
 The dashboard listens on `127.0.0.1` only, and starts again with Docker.
@@ -92,7 +98,7 @@ file `compose.override.yaml` next to `compose.yaml`, here for the network
 
 ```yaml
 services:
-  dashboard:
+  cyoda-env-dashboard:
     networks:
       cyoda: {}
 networks:
@@ -109,9 +115,14 @@ provider runs in Docker too, read
 ## HTTPS
 
 For anyone but yourself, put your own reverse proxy with HTTPS in front of the
-dashboard. It runs on the same machine and passes requests on to
-`http://127.0.0.1:5180`. Set `DASHBOARD_PUBLIC_URL` to its address, such as
-`https://dashboard.acme.example`.
+dashboard, and set `DASHBOARD_PUBLIC_URL` to its address, such as
+`https://dashboard.acme.example`. Where it passes requests on to depends on
+where it runs:
+
+- Directly on the same machine: `http://127.0.0.1:5180`.
+- In a container: `127.0.0.1` is then the proxy's own container. Let the
+  dashboard join the proxy's network, with an override file as above, and use
+  `http://cyoda-env-dashboard:8080`.
 
 The proxy must allow requests that take 60 seconds and bodies of 10 MiB. Many
 allow less unless told otherwise.
@@ -122,7 +133,7 @@ After a change to `.env`, or after replacing any file in `secrets`, the
 credentials file included:
 
 ```bash
-docker compose up -d --wait --force-recreate dashboard
+docker compose up -d --wait --force-recreate cyoda-env-dashboard
 ```
 
 The database keeps the password with which it was first started. To replace that

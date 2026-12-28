@@ -163,7 +163,7 @@ docker run -d --name "$OTHER" --network "$OTHER" --network-alias postgres --entr
   "$(docker compose config --images | grep '^postgres:')" 600 >/dev/null
 cat >compose.override.yaml <<YAML
 services:
-  dashboard:
+  cyoda-env-dashboard:
     networks:
       cyoda: {}
 networks:
@@ -176,11 +176,22 @@ after=$(table_id)
 [ "$before" = "$after" ] || fail "the session table was made again: $before, then $after"
 ok "the sessions survive a restart, also next to another postgres"
 
+# What the other project sees on its network: one container of ours, and only
+# under a name that nobody else uses.
+address_of() { docker exec "$OTHER" getent hosts "$1" | awk '{print $1}' || true; }
+ours=$(address_of cyoda-env-dashboard)
+[ -n "$ours" ] || fail "cyoda-env-dashboard is not known on the other network"
+[ "$(address_of dashboard)" != "$ours" ] || fail "the dashboard answers to the name \"dashboard\" on the other network"
+members=$(docker network inspect --format '{{range .Containers}}{{println .Name}}{{end}}' "$OTHER" | grep . | sort)
+wanted=$(printf '%s\n' "$OTHER" "$COMPOSE_PROJECT_NAME-cyoda-env-dashboard-1" | sort)
+[ "$members" = "$wanted" ] || fail "unexpected containers on the other network" "$members"
+ok "it takes no generic name on the other network"
+
 # Docker Desktop gives every user access to the files, so this shows on Linux only.
 if [ "$(uname)" = Linux ]; then
   DASHBOARD_UID=$(($(id -u) + 1)) DASHBOARD_GID=$(($(id -g) + 1)) docker compose up -d
   for _ in 1 2 3 4 5 6 7 8 9 10; do
-    log=$(docker compose logs --no-color dashboard 2>&1)
+    log=$(docker compose logs --no-color cyoda-env-dashboard 2>&1)
     case "$log" in *DASHBOARD_OIDC_CLIENT_SECRET_FILE*) break ;; esac
     sleep 1
   done

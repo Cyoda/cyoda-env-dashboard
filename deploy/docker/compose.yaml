@@ -10,7 +10,9 @@
 name: cyoda-env-dashboard
 
 services:
-  dashboard:
+  # The service's name is a DNS name on every network it joins. A plain
+  # "dashboard" could take the calls meant for a service of cyoda-go's project.
+  cyoda-env-dashboard:
     image: "${DASHBOARD_IMAGE:-ghcr.io/cyoda/cyoda-env-dashboard}:${DASHBOARD_VERSION:?set it in .env}"
     restart: unless-stopped
     # The secret files are mode 0600, so the program must run as the person who
