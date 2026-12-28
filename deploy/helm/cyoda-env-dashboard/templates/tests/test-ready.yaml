@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "cyoda-env-dashboard.fullname" . }}-test-ready
+  labels:
+    helm.sh/chart: {{ include "cyoda-env-dashboard.chart" . }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    # Not the labels that the Service selects, or this pod would get requests.
+    app.kubernetes.io/name: {{ include "cyoda-env-dashboard.name" . | trunc 58 | trimSuffix "-" }}-test
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  securityContext:
+    {{- include "cyoda-env-dashboard.podSecurityContext" . | nindent 4 }}
+  containers:
+    - name: curl
+      image: curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40
+      securityContext:
+        {{- include "cyoda-env-dashboard.containerSecurityContext" . | nindent 8 }}
+      command:
+        - curl
+        - -fsS
+        - --max-time
+        - "10"
+        - http://{{ include "cyoda-env-dashboard.fullname" . }}/health/ready

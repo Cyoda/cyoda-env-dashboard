@@ -1,5 +1,5 @@
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
@@ -124,6 +124,7 @@ describe('EntityIdBox', () => {
 
 describe('PersonMenu in the bar', () => {
   beforeEach(() => useThemeStore.setState({ mode: 'dark' }));
+  afterEach(() => vi.unstubAllEnvs());
   const open = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(screen.getByRole('button', { name: 'Ada' }));
     return screen.findByRole('menu');
@@ -154,14 +155,30 @@ describe('PersonMenu in the bar', () => {
     expect(taken).toEqual([true, false]);
   });
 
-  it('shows the version of the web pages, and no other', async () => {
+  const versionRows = async () => {
     const user = setup(<AppBar />);
     await open(user);
     await user.click(screen.getByRole('menuitem', { name: 'Version' }));
     const dialog = await screen.findByRole('dialog');
     const texts = (selector: string) => Array.from(dialog.querySelectorAll(selector)).map((element) => element.textContent);
-    expect(texts('.name')).toEqual(['Version:', 'Build Time:', 'Branch Name:']);
-    expect(texts('.value')).toEqual(['1.0.0', expect.stringMatching(/^\d{4}-\d\d-\d\dT/), 'main']);
+    return { names: texts('.name'), values: texts('.value') };
+  };
+
+  it('says it is a development build when the build gave no version', async () => {
+    vi.stubEnv('VITE_APP_UI_VERSION', '');
+    vi.stubEnv('VITE_APP_UI_BUILD_TIME', '');
+    vi.stubEnv('VITE_APP_UI_COMMIT', '');
+    expect(await versionRows()).toEqual({ names: ['Version:'], values: ['development build'] });
+  });
+
+  it('shows the version, build time and commit of the build', async () => {
+    vi.stubEnv('VITE_APP_UI_VERSION', '0.1.0');
+    vi.stubEnv('VITE_APP_UI_BUILD_TIME', '2026-12-27T10:00:00Z');
+    vi.stubEnv('VITE_APP_UI_COMMIT', 'a1b2c3d');
+    expect(await versionRows()).toEqual({
+      names: ['Version:', 'Build Time:', 'Commit:'],
+      values: ['0.1.0', '2026-12-27T10:00:00Z', 'a1b2c3d'],
+    });
   });
 
   it('asks before it logs out', async () => {

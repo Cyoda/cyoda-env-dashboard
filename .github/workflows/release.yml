@@ -1,0 +1,390 @@
+name: Release
+
+# Publishes the image and a GitHub release for a tag such as v0.1.0. RELEASING.md
+# says how to use it. A run that failed can be repeated: until the last steps
+# nothing is visible under the version, and a published version is never replaced.
+on:
+  push:
+    tags: ['v*']
+
+# Runs for the same tag wait for each other. The CI that this workflow calls has
+# a group of its own, which must not have the same name.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+# With this, a failure inside a pipe also fails the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE: ghcr.io/cyoda/cyoda-env-dashboard
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Take the version from the tag
+        id: version
+        run: |
+          version=$(bash scripts/release-version.sh "$TAG" v)
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+      - name: The commit is on main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "::error::The commit of $TAG is not on main."
+            exit 1
+          }
+
+      - name: The version is not released yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.TAG and (.draft | not)) | .html_url')
+          if [ -n "$published" ]; then
+            echo "::error::$TAG is released already: $published. Use the next version."
+            exit 1
+          fi
+
+  ci:
+    name: CI
+    needs: check
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    name: Image
+    needs: [check, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # The signature names this workflow instead of a key.
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # This job can publish and sign, so the images that it runs are pinned too.
+      # QEMU is only for running the arm64 image; nothing is compiled under it.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm64
+          cache-image: false
+
+      # A fixed version, because "imagetools create" below must keep the digest.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          cache-binary: false
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # Seven characters for people, whatever git would choose, so that a repeated
+      # run expects the same. The label of the image holds the full commit.
+      - name: Read the commit
+        id: commit
+        run: |
+          revision=$(git rev-parse HEAD)
+          echo "revision=$revision" >>"$GITHUB_OUTPUT"
+          echo "commit=${revision:0:7}" >>"$GITHUB_OUTPUT"
+          echo "time=$(git show -s --format=%cI HEAD)" >>"$GITHUB_OUTPUT"
+
+      # An earlier run may have failed after it set the version tag. Then its image
+      # stays, because someone may use it already. Only the answer 404 means that
+      # there is none; anything else stops the release. ghcr.io also answers 404 if
+      # the image has a type that is not in "Accept", so all types are there.
+      - name: Look for an image with this version
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          token=$(printf 'user = "%s:%s"\n' "$GITHUB_ACTOR" "$GH_TOKEN" |
+            curl -fsS --retry 3 -K - \
+              "https://ghcr.io/token?service=ghcr.io&scope=repository:${IMAGE#ghcr.io/}:pull,push" |
+            jq -er .token)
+          types=application/vnd.oci.image.index.v1+json
+          types+=,application/vnd.docker.distribution.manifest.list.v2+json
+          types+=,application/vnd.oci.image.manifest.v1+json
+          types+=,application/vnd.docker.distribution.manifest.v2+json
+          status=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
+            curl -sS --retry 3 -K - --head -o "$RUNNER_TEMP/headers.txt" -w '%{http_code}' \
+              -H "Accept: $types" \
+              "https://ghcr.io/v2/${IMAGE#ghcr.io/}/manifests/$VERSION")
+          case "$status" in
+            200)
+              digest=$(tr -d '\r' <"$RUNNER_TEMP/headers.txt" | awk 'tolower($1) == "docker-content-digest:" { print $2 }')
+              [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || {
+                echo "::error::$IMAGE:$VERSION exists, but ghcr.io did not say its digest."
+                exit 1
+              }
+              echo "$IMAGE:$VERSION exists: $digest"
+              echo "digest=$digest" >>"$GITHUB_OUTPUT"
+              ;;
+            404) echo "$IMAGE:$VERSION does not exist yet." ;;
+            *)
+              echo "::error::ghcr.io answered $status to the question whether $IMAGE:$VERSION exists."
+              exit 1
+              ;;
+          esac
+
+      # Without a tag, so that nobody gets it before it is tested. Without
+      # buildx's own attestations, so that it holds the two platforms only.
+      - name: Build both platforms and push them by digest
+        id: build
+        if: steps.existing.outputs.digest == ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/backend/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            VERSION=${{ needs.check.outputs.version }}
+            COMMIT=${{ steps.commit.outputs.commit }}
+            REVISION=${{ steps.commit.outputs.revision }}
+            BUILD_TIME=${{ steps.commit.outputs.time }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          provenance: false
+          sbom: false
+
+      # From here on, every step names the image by this digest.
+      - name: Choose the image
+        id: image
+        env:
+          DIGEST: ${{ steps.existing.outputs.digest || steps.build.outputs.digest }}
+        run: |
+          [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || {
+            echo "::error::\"$DIGEST\" is not a digest."
+            exit 1
+          }
+          echo "digest=$DIGEST" >>"$GITHUB_OUTPUT"
+          echo "ref=$IMAGE@$DIGEST" >>"$GITHUB_OUTPUT"
+
+      # amd64 comes last and stays on this machine for the next test. Docker can
+      # keep a digest for one platform only, so the other one is removed first.
+      # This also fails if the git tag was moved to another commit after its image
+      # was published.
+      - name: It runs on both platforms and names its version
+        env:
+          REF: ${{ steps.image.outputs.ref }}
+          COMMIT: ${{ steps.commit.outputs.commit }}
+        run: |
+          platforms=$(docker buildx imagetools inspect --raw "$REF" |
+            jq -r '[.manifests[]?.platform | "\(.os)/\(.architecture)"] | sort | join(" ")')
+          if [ "$platforms" != "linux/amd64 linux/arm64" ]; then
+            echo "::error::$REF is not an image for linux/amd64 and linux/arm64, but for \"$platforms\"."
+            exit 1
+          fi
+          expected="cyoda-env-dashboard $VERSION ($COMMIT)"
+          for platform in linux/arm64 linux/amd64; do
+            docker image rm "$REF" >/dev/null 2>&1 || true
+            docker pull --quiet --platform "$platform" "$REF"
+            actual=$(docker run --rm --platform "$platform" "$REF" version)
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::On $platform it prints \"$actual\" instead of \"$expected\"."
+              exit 1
+            fi
+            echo "$platform: $actual"
+          done
+
+      - name: Install it with Compose
+        env:
+          REF: ${{ steps.image.outputs.ref }}
+        run: bash deploy/docker/test.sh "$REF"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign it
+        env:
+          REF: ${{ steps.image.outputs.ref }}
+        run: cosign sign --yes "$REF"
+
+      # Both platforms hold the same packages, so one list serves both.
+      - name: List what it contains
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ steps.image.outputs.ref }}
+          format: spdx-json
+          output-file: ${{ runner.temp }}/sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Attach the list, signed
+        env:
+          REF: ${{ steps.image.outputs.ref }}
+        run: cosign attest --yes --type spdxjson --predicate "$RUNNER_TEMP/sbom.spdx.json" "$REF"
+
+      # A report for the maintainer. Neither findings nor a failure of the scan, such
+      # as a database that cannot be downloaded, stop the release. Without the cache,
+      # because this job can publish and sign: it takes no files from other runs.
+      - name: Look for known vulnerabilities
+        id: scan
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.image.outputs.ref }}
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: '0'
+          ignore-unfixed: true
+          output: trivy-report.txt
+          cache: 'false'
+
+      - name: Show the report in the summary
+        env:
+          REF: ${{ steps.image.outputs.ref }}
+          SCAN: ${{ steps.scan.outcome }}
+        run: |
+          {
+            printf '## Trivy: `%s`\n\n' "$REF"
+            if [ "$SCAN" = success ] && [ -s trivy-report.txt ]; then
+              printf '```\n'
+              cat trivy-report.txt
+              printf '\n```\n'
+            else
+              printf 'There is no report. The log of the step before this one says why.\n'
+              echo "::warning::Trivy made no report, so nobody has looked for known vulnerabilities." >&3
+            fi
+          } 3>&1 >>"$GITHUB_STEP_SUMMARY"
+
+      # Everything passed. From here on the version can be downloaded.
+      - name: Give it the version tag
+        if: steps.existing.outputs.digest == ''
+        env:
+          REF: ${{ steps.image.outputs.ref }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" "$REF"
+          tagged=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
+          if [ "$tagged" != "$DIGEST" ]; then
+            echo "::error::$IMAGE:$VERSION is $tagged instead of the tested $DIGEST."
+            exit 1
+          fi
+
+  publish:
+    name: GitHub release
+    needs: [check, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      DIGEST: ${{ needs.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Collect the files
+        run: |
+          mkdir "$RUNNER_TEMP/files"
+          cp deploy/docker/compose.yaml "$RUNNER_TEMP/files/compose.yaml"
+          cp deploy/docker/README.md "$RUNNER_TEMP/files/compose-README.md"
+          sed "s/^DASHBOARD_VERSION=\$/DASHBOARD_VERSION=$VERSION/" deploy/docker/example.env \
+            >"$RUNNER_TEMP/files/example.env"
+          grep -qxF "DASHBOARD_VERSION=$VERSION" "$RUNNER_TEMP/files/example.env" || {
+            echo "::error::deploy/docker/example.env has no empty line DASHBOARD_VERSION= to fill in."
+            exit 1
+          }
+
+      # An earlier run may have been stopped between making the draft and
+      # publishing it, or right after publishing it.
+      - name: Remove a draft of an earlier run
+        id: earlier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.TAG) | "\(.id) \(.draft)"')
+          while read -r id draft; do
+            case "$draft" in
+              true) gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id" ;;
+              false)
+                echo "::notice::$TAG is published already. Nothing is left to do."
+                echo "published=true" >>"$GITHUB_OUTPUT"
+                ;;
+            esac
+          done <<<"$releases"
+
+      # gh makes a draft, uploads the files and only then publishes it.
+      - name: Publish the release
+        if: steps.earlier.outputs.published != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          options=(--verify-tag --title "$TAG")
+          case "$VERSION" in *-*) options+=(--prerelease) ;; esac
+          notes="Image: \`$IMAGE:$VERSION@$DIGEST\`"
+
+          # The notes start at the newest version in the history that was really
+          # released: not at a tag whose run failed, nor at one of the chart. Those of
+          # a stable version also cover its pre-releases.
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft | not) | .tag_name')
+          tags=$(git -c versionsort.suffix=- tag --merged HEAD --list 'v[0-9]*' --sort=-version:refname)
+          start=
+          first="the first release"
+          while read -r tag; do
+            if [ "$tag" = "$TAG" ] || ! grep -qxF -- "$tag" <<<"$released"; then continue; fi
+            case "$VERSION/$tag" in
+              *-*/*) ;;
+              */*-*)
+                first="the first stable release"
+                continue
+                ;;
+            esac
+            start=$tag
+            break
+          done <<<"$tags"
+
+          # Without a start, GitHub would choose one itself, also a tag that was never
+          # released, and changes would be missing. So nothing is generated then.
+          if [ -n "$start" ]; then
+            options+=(--generate-notes --notes-start-tag "$start")
+          else
+            notes+=$'\n\n'"This is $first. [All changes up to it](https://github.com/$GITHUB_REPOSITORY/commits/$TAG)"
+          fi
+          options+=(--notes "$notes")
+          gh release create "$TAG" "${options[@]}" "$RUNNER_TEMP"/files/*
+
+      # GitHub can make a new package private. This job has not signed in to ghcr.io,
+      # and the folder of its own makes sure that Docker finds no login.
+      - name: Everybody can download the image
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/no-login
+        run: |
+          docker buildx imagetools inspect "$IMAGE:$VERSION" ||
+            echo "::warning::$IMAGE:$VERSION cannot be downloaded without signing in, so the package is probably not public. RELEASING.md, One-time set-up, says how to change that."

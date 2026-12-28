@@ -1,0 +1,14 @@
+{{- /* With one replica, a budget would only keep a node from being drained. */}}
+{{- if and .Values.podDisruptionBudget.enabled (gt (int .Values.replicas) 1) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "cyoda-env-dashboard.fullname" . }}
+  labels:
+    {{- include "cyoda-env-dashboard.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "cyoda-env-dashboard.selectorLabels" . | nindent 6 }}
+{{- end }}

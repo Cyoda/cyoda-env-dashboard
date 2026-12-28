@@ -1,0 +1,34 @@
+{{- if .Values.ingress.enabled }}
+{{- if .Values.gateway.enabled }}
+{{- fail "gateway.enabled and ingress.enabled are both true, but only one can be. For an Ingress, set gateway.enabled=false; it is true by default." }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "cyoda-env-dashboard.fullname" . }}
+  labels:
+    {{- include "cyoda-env-dashboard.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ include "cyoda-env-dashboard.ingressHost" . | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "cyoda-env-dashboard.fullname" . }}
+                port:
+                  name: http
+{{- end }}

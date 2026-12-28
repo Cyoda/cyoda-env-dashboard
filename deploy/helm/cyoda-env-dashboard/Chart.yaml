@@ -1,0 +1,22 @@
+apiVersion: v2
+name: cyoda-env-dashboard
+description: |
+  The dashboard of a cyoda-go environment: people sign in at your OIDC provider
+  and look at the models, entities and workflows of one tenant. Needs a Postgres
+  for the sessions, and a Gateway (default) or an Ingress controller in front.
+type: application
+version: 0.1.0
+# The version of the image. An image with this version must be released first.
+appVersion: "0.1.0"
+# The "-0" also admits versions with a suffix, such as v1.32.4-gke.1000. Helm
+# before 3.19 takes the suffixes of GKE and EKS for those of a pre-release.
+kubeVersion: ">=1.31.0-0"
+keywords:
+  - cyoda
+  - dashboard
+home: https://github.com/Cyoda/cyoda-env-dashboard
+sources:
+  - https://github.com/Cyoda/cyoda-env-dashboard
+maintainers:
+  - name: Cyoda Platform
+    url: https://github.com/cyoda

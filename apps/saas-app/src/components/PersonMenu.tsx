@@ -5,11 +5,14 @@ import { useSession } from '../auth/useSession';
 import { useThemeStore } from '../stores/themeStore';
 import { LogoutDialog } from './LogoutDialog';
 
-const VERSION: [string, string][] = [
-  ['Version:', import.meta.env.VITE_APP_UI_VERSION || '1.0.0'],
-  ['Build Time:', import.meta.env.VITE_APP_UI_BUILD_TIME || new Date().toISOString()],
-  ['Branch Name:', import.meta.env.VITE_APP_UI_BRANCH_NAME || 'main'],
-];
+// Only what the build gave: a made-up value would look like a real one.
+function versionRows(): [string, string][] {
+  const { VITE_APP_UI_VERSION: version, VITE_APP_UI_BUILD_TIME: time, VITE_APP_UI_COMMIT: commit } = import.meta.env;
+  const rows: [string, string][] = [['Version:', version || 'development build']];
+  if (time) rows.push(['Build Time:', time]);
+  if (commit) rows.push(['Commit:', commit]);
+  return rows;
+}
 
 /** The person signed in, with the theme, the version of the web pages and Log out. */
 export function PersonMenu() {
@@ -56,7 +59,7 @@ export function PersonMenu() {
       </Dropdown>
       <LogoutDialog open={dialog === 'logout'} onClose={close} />
       <Modal title="Version" open={dialog === 'version'} onCancel={close} footer={null} width={600}>
-        {VERSION.map(([label, value]) => (
+        {versionRows().map(([label, value]) => (
           <div key={label} className="detail-tree-item">
             <div className="title-value">
               <div className="name">{label}</div>

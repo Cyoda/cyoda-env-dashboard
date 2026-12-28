@@ -1,0 +1,32 @@
+{{- $url := .Values.publicUrl | trimSuffix "/" -}}
+The dashboard {{ .Values.image.tag | default .Chart.AppVersion }} for "{{ .Values.environmentName }}" is installed into namespace {{ .Release.Namespace }}.
+
+Address:
+  {{ $url }}
+
+Allow these two at the sign-in provider, for the client {{ .Values.oidc.clientId }}:
+  Callback address:     {{ $url }}/auth/callback
+  Post-logout address:  {{ $url }}/login
+
+Routing:
+{{- if .Values.gateway.enabled }}
+  An HTTPRoute for {{ if .Values.gateway.hostnames }}{{ join ", " .Values.gateway.hostnames }}{{ else }}{{ include "cyoda-env-dashboard.publicHost" . }}{{ end }}.
+  The Gateway needs a listener that accepts this host.
+{{- else if .Values.ingress.enabled }}
+  An Ingress for {{ include "cyoda-env-dashboard.ingressHost" . }}.
+{{- else }}
+  None. Inside the cluster, the Service {{ include "cyoda-env-dashboard.fullname" . }} listens on port 80.
+  {{- /* The port of an address on localhost, where a forwarded port is the address itself. */}}
+  {{- $port := "5180" }}
+  {{- if hasPrefix "http://" $url }}
+  {{- $port = trimPrefix (urlParse $url).hostname (urlParse $url).host | trimPrefix ":" | default "80" }}
+  To reach it from this machine:
+  {{- else }}
+  To see the login page from this machine, at http://localhost:{{ $port }} (sign-in works
+  at the address above only):
+  {{- end }}
+    kubectl port-forward -n {{ .Release.Namespace }} service/{{ include "cyoda-env-dashboard.fullname" . }} {{ $port }}:80
+{{- end }}
+
+To check that it runs:
+  helm test {{ .Release.Name }} -n {{ .Release.Namespace }}

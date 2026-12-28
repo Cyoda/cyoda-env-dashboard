@@ -1,0 +1,104 @@
+# The dashboard from its published image, and a Postgres for its sessions.
+#
+# Settings come from the file .env and secrets from the folder "secrets", both
+# next to this file. How to make them:
+# https://github.com/Cyoda/cyoda-env-dashboard/blob/main/deploy/docker/README.md
+#
+# Put changes of your own into compose.override.yaml, so that this file can be
+# replaced by that of a later release.
+
+name: cyoda-env-dashboard
+
+services:
+  # The service's name is a DNS name on every network it joins. A plain
+  # "dashboard" could take the calls meant for a service of cyoda-go's project.
+  cyoda-env-dashboard:
+    image: "${DASHBOARD_IMAGE:-ghcr.io/cyoda/cyoda-env-dashboard}:${DASHBOARD_VERSION:?set it in .env}"
+    restart: unless-stopped
+    # The secret files are mode 0600, so the program must run as the person who
+    # owns them.
+    user: "${DASHBOARD_UID:-65532}:${DASHBOARD_GID:-65532}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-5180}:8080"
+    networks:
+      - private
+    # "postgres" is always the one below, also when the dashboard joins the
+    # network of cyoda-go, which may have a "postgres" of its own.
+    links:
+      - postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/dashboard", "healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    environment:
+      DASHBOARD_PUBLIC_URL: "${DASHBOARD_PUBLIC_URL:?set it in .env}"
+      DASHBOARD_ENVIRONMENT_NAME: "${DASHBOARD_ENVIRONMENT_NAME:?set it in .env}"
+      DASHBOARD_CYODA_URL: "${DASHBOARD_CYODA_URL:?set it in .env}"
+      DASHBOARD_CYODA_TENANT: "${DASHBOARD_CYODA_TENANT:?set it in .env}"
+      DASHBOARD_OIDC_ISSUER: "${DASHBOARD_OIDC_ISSUER:?set it in .env}"
+      DASHBOARD_OIDC_CLIENT_ID: "${DASHBOARD_OIDC_CLIENT_ID:?set it in .env}"
+      DASHBOARD_ACCESS_CLAIM: "${DASHBOARD_ACCESS_CLAIM:?set it in .env}"
+      DASHBOARD_ACCESS_VALUE: "${DASHBOARD_ACCESS_VALUE:?set it in .env}"
+      DASHBOARD_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc-client-secret
+      DASHBOARD_CYODA_CREDENTIALS_FILE: /run/secrets/cyoda-credentials
+      DASHBOARD_SESSION_KEY_FILE: /run/secrets/session-key
+      DASHBOARD_DATABASE_URL_FILE: /run/secrets/database-url
+      # Passed on only when .env sets them; otherwise the program's own defaults
+      # apply.
+      DASHBOARD_CYODA_ISSUER:
+      DASHBOARD_OIDC_SCOPES:
+      DASHBOARD_OIDC_DISPLAY_NAME:
+      DASHBOARD_SESSION_IDLE:
+      DASHBOARD_SESSION_MAX:
+      DASHBOARD_ACCESS_RECHECK:
+    secrets:
+      - oidc-client-secret
+      - cyoda-credentials
+      - session-key
+      - database-url
+
+  postgres:
+    image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    restart: unless-stopped
+    networks:
+      - private
+    environment:
+      POSTGRES_USER: dashboard
+      POSTGRES_DB: dashboard
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+    secrets:
+      - postgres-password
+    volumes:
+      - sessions:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dashboard -d dashboard"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+networks:
+  # Only these two services are on it.
+  private: {}
+
+volumes:
+  sessions: {}
+
+secrets:
+  oidc-client-secret:
+    file: ./secrets/oidc-client-secret
+  cyoda-credentials:
+    file: ./secrets/cyoda-credentials.json
+  session-key:
+    file: ./secrets/session-key
+  database-url:
+    file: ./secrets/database-url
+  postgres-password:
+    file: ./secrets/postgres-password

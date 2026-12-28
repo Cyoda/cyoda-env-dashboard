@@ -3,8 +3,10 @@
 This document is for the person who runs an environment (a cyoda-go instance and
 the OIDC provider that signs its people in) and wants the dashboard to work
 with it. It lists what the environment must provide, the exact cyoda-go
-requests, the files to hand over, every setting, and how to run the dashboard on
-your own machine against a stack that already runs.
+requests, the files to hand over, every setting, and how to replace the secrets
+later. It holds for every dashboard: for one installed from a release, which
+[Installing the dashboard](installing.md) describes, and for the local run, which
+is built from this repository on your own machine (section 6).
 
 All names and values below are invented. The tenant is `acme`; the dashboard is
 reached at `https://dashboard.acme.example` (for the local run, at
@@ -34,7 +36,7 @@ provider.
 | --- | --- |
 | The OIDC provider | A confidential client, and a role or group that appears in the ID token |
 | cyoda-go | An on-behalf-of client and a trusted key of its own, in the tenant that the instance serves |
-| Postgres | Only for a deployed dashboard: an empty database and a login for it. The local run makes its own |
+| Postgres | An empty database and a login for it, described in [Installing the dashboard](installing.md#database). Compose and the local run bring their own |
 
 ## 1. The OIDC provider
 
@@ -124,10 +126,16 @@ dashboard can warn you before the key ends. cyoda-go accepts RSA keys only, of
 
 ## 3. The files to hand over
 
-The environment hands over one folder. For the local run it is
-`deploy/local/secrets/<target>/` (a git-ignored folder), or the folder that
-`DASHBOARD_TARGET_FILES` names. Give the files mode 0600 and the folder mode
-0700.
+The environment hands over one folder. Give the files mode 0600 and the folder
+mode 0700.
+
+For an installed dashboard, the folder goes to the person who installs it. The
+values of `dashboard.env` become settings there, and the other two files stay
+secrets. The README [of Compose](../deploy/docker/README.md) and that
+[of the Helm chart](../deploy/helm/cyoda-env-dashboard/README.md) say where each goes; for
+Cloud Run, [the README of the backend](../apps/backend/README.md#cloud-run) does. For
+the local run, the folder is `deploy/local/secrets/<target>/` (git-ignored), or the
+one that `DASHBOARD_TARGET_FILES` names.
 
 | File | Content |
 | --- | --- |
@@ -145,8 +153,8 @@ DASHBOARD_ACCESS_VALUE=dashboard-admin
 ```
 
 `DASHBOARD_OIDC_SCOPES` may be left out; the default is `openid profile email
-offline_access`, and `openid` is always required. Only these four keys are
-accepted, and the script reads the file as data: nothing in it is run.
+offline_access`, and `openid` is always required. The script of the local run
+accepts only these four keys and reads the file as data: nothing in it is run.
 
 `oidc-client-secret` is the secret exactly as the provider shows it. Leading
 and trailing blanks and line ends are ignored.
@@ -235,12 +243,20 @@ Recreate the provider's container (`docker compose up -d`), set the provider's
 external address to `http://idp.acme.localhost:8080`, and use
 `DASHBOARD_OIDC_ISSUER=http://idp.acme.localhost:8080` in the target file.
 The dashboard container joins the target's network, so the alias resolves there
-too. The dashboard reaches the provider only when somebody signs in, so it
-starts and reports healthy even if the issuer address does not work from the
-container; the login page then says the provider is unavailable and the log
-holds a `sign_in_refused` event with the reason.
+too. A dashboard installed with Compose has this setting in `.env`, and joins the
+network with the override file that its README shows.
+
+The dashboard reaches the provider only when somebody signs in, so it starts and
+reports healthy even if the issuer address does not work from the container; the
+login page then says the provider is unavailable and the log holds a
+`sign_in_refused` event with the reason.
 
 ## 6. Running it on your machine
+
+This section is about the local run, which builds the dashboard from this
+repository. To run a release instead, see [Installing the dashboard](installing.md).
+The local run always uses port 5180. An installation with Compose uses it too, unless
+you change its `DASHBOARD_PORT`, so the two cannot run together on that port.
 
 Without an environment of your own, `scripts/dashboard.sh up demo` is all it
 takes. It needs Docker with Compose, `curl`, `openssl` and `jq`, the ports 5180,
@@ -310,7 +326,12 @@ cookies are shared between ports on `localhost`.
 The dashboard reads environment variables. Secrets are read from files whose
 paths are settings; a secret is never accepted as a plain variable. A missing
 or malformed setting stops the start with a message that names the setting and
-never its value. The script sets all of them for the local run.
+never its value. The script sets all of them for the local run. The Compose file
+sets the paths of the secrets and takes the others from `.env`, except `PORT` and
+`DASHBOARD_WEB_DIR`: those keep their defaults, and a line for them in `.env` has no
+effect. The Helm chart has a
+[value for each setting](../deploy/helm/cyoda-env-dashboard/README.md#all-values) that you
+may need to change.
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
@@ -329,34 +350,39 @@ never its value. The script sets all of them for the local run.
 | `DASHBOARD_OIDC_DISPLAY_NAME` | Text of the button on the login page | `SSO` |
 | `DASHBOARD_ACCESS_CLAIM` | JSON Pointer to the claim that admits a person | required |
 | `DASHBOARD_ACCESS_VALUE` | The value that admits a person | required |
-| `DASHBOARD_SESSION_KEY_FILE` | Path of a file with 32 random bytes, base64 encoded (standard alphabet, 44 characters); encrypts refresh tokens. Make it with the command below | required |
+| `DASHBOARD_SESSION_KEY_FILE` | Path of a file with 32 random bytes, base64 encoded (standard alphabet, 44 characters); encrypts refresh tokens. [How to make it](installing.md#session-key) | required |
 | `DASHBOARD_DATABASE_URL_FILE` | Path of a file with the Postgres address, `postgres://user:password@host:5432/database` | required |
 | `DASHBOARD_SESSION_IDLE` | A session ends after this long without a request | `30m` |
 | `DASHBOARD_SESSION_MAX` | A session ends after this long in total | `8h` |
 | `DASHBOARD_ACCESS_RECHECK` | How often the access claim is checked again at the provider | `5m` |
-
-To make the session key of a deployed dashboard:
-
-```bash
-(umask 077 && openssl rand -base64 32 > session-key)
-```
-
-The local run makes its own.
 
 Durations are written as `30s`, `5m`, `8h`. Request bodies are limited to 10 MiB
 and a request may take 60 seconds; these are not settings.
 
 ## 8. Rotation
 
-The new files work beside the old ones, so nothing is interrupted:
+The new client and key work beside the old ones, so nobody has to sign in again:
 
 1. Make a second on-behalf-of client and register a second trusted key (section
    2), with a new `keyId`. Build a new `cyoda-credentials.json` from them.
 2. Replace the credentials file with the new one in a single step (write the new
-   file next to it, then rename it over the old one). A deployed dashboard
-   reads the file again once after cyoda-go refuses the old credentials. In the
-   local run, restart it: `scripts/dashboard.sh down acme`, then
-   `scripts/dashboard.sh up acme`.
+   file next to it, then rename it over the old one). Then make sure that the
+   dashboard has it:
+
+   - **Compose:** restart the dashboard, as
+     [its README](../deploy/docker/README.md#changing-a-setting-or-replacing-a-secret)
+     says. Each secret is a mount of a single file, so the container keeps the old
+     file until then.
+   - **Helm:** replace the file in the Kubernetes Secret, as
+     [the README of the chart](../deploy/helm/cyoda-env-dashboard/README.md#changing-a-value-or-replacing-a-secret)
+     says. It reaches the running
+     pod by itself, usually within two minutes; wait for that before step 3. The
+     dashboard reads the file again when cyoda-go refuses the old credentials, so
+     it needs no restart.
+   - **Cloud Run:** see [the README of the backend](../apps/backend/README.md#cloud-run).
+   - **Local run:** `scripts/dashboard.sh down acme`, then
+     `scripts/dashboard.sh up acme`. Its sessions are in memory, so here people do
+     sign in again.
 3. Delete the old client and the old key, with an admin token (`ADMIN_TOKEN`):
 
    ```bash
@@ -373,8 +399,9 @@ During the last 30 days before the key's `validTo`, the dashboard writes a
 warning to its log, at most once a day, and only while it serves requests.
 
 The provider's client secret is rotated the same way: make the new secret
-valid, replace `oidc-client-secret`, restart, then retire the old secret. A
-deployed dashboard reads this file at start-up, so it needs a restart.
+valid, replace `oidc-client-secret`, restart, then retire the old secret. The
+dashboard reads this file only at start-up, so it needs a restart however it was
+installed. The same holds for the session key and the database address.
 
 ## Problems
 
@@ -383,6 +410,6 @@ deployed dashboard reads this file at start-up, so it needs a restart.
 | `acme is not running (no Docker network ...)` | The stack is down, or `TARGET_NETWORK` is wrong. See `docker network ls` |
 | `runs cyoda-go 0.8.3; 0.9.0 or later is required` | Use cyoda-go 0.9.0 or later |
 | `Missing or empty in ...` | Add the listed files to the hand-over folder (section 3) |
-| The login page says the provider is unavailable | Section 5: the issuer address must work in the container too |
+| The login page says the provider is unavailable | Section 5: the issuer address must work in the container too. If the provider's certificate comes from an authority of your own, see [Private certificate authority](installing.md#private-certificate-authority) |
 | The log names a setting | Read the setting's row in section 7 |
 | Sign-in works but requests answer 502 | Open the response in the browser's network tab; its `code` member tells the two causes apart. `cyoda_refused`: cyoda-go does not accept the dashboard's credentials. Check `clientId`, `clientSecret`, `keyId`, `validTo`, that the key was registered without `issuers`, and that `DASHBOARD_CYODA_TENANT` and `DASHBOARD_CYODA_ISSUER` are the tenant of the client and the `CYODA_JWT_ISSUER` of the instance (a wrong value of either counts as refused credentials). `cyoda_unreachable`: the dashboard cannot reach cyoda-go. Check `DASHBOARD_CYODA_URL` (from inside the container, on the target's network) and that cyoda-go runs. The log line "the call to cyoda-go failed" names the cause for either |

@@ -1,0 +1,154 @@
+name: Release chart
+
+# Publishes the Helm chart for a tag such as cyoda-env-dashboard-0.1.0: a GitHub
+# release with the package, and an entry in index.yaml on the branch gh-pages,
+# which GitHub Pages serves. RELEASING.md says how to use it. A run that failed
+# can be repeated, and a published version is never replaced.
+on:
+  push:
+    tags: ['cyoda-env-dashboard-*']
+
+# One at a time, because every release changes the same index.yaml.
+concurrency:
+  group: release-chart
+  cancel-in-progress: false
+
+permissions: {}
+
+# With this, a failure inside a pipe also fails the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  CHART: deploy/helm/cyoda-env-dashboard
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  chart:
+    name: Chart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      # The history is for the check of main and for gh-pages. chart-releaser
+      # pushes with the token it is given, so git needs none.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: The tag is the version in Chart.yaml
+        id: version
+        run: |
+          version=$(bash scripts/release-version.sh "$TAG" cyoda-env-dashboard-)
+          chart=$(yq -r .version "$CHART/Chart.yaml")
+          if [ "$version" != "$chart" ]; then
+            echo "::error::The tag says $version, but Chart.yaml says $chart."
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+      - name: The commit is on main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "::error::The commit of $TAG is not on main."
+            exit 1
+          }
+
+      # Not signed in to ghcr.io, so this also fails if the package is private.
+      - name: Everybody can download the image of appVersion
+        run: |
+          image="$(yq -r .image.repository "$CHART/values.yaml"):$(yq -r .appVersion "$CHART/Chart.yaml")"
+          docker buildx imagetools inspect "$image" || {
+            echo "::error::$image cannot be downloaded. Release it first, and make sure that the package is public."
+            exit 1
+          }
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.1.4
+
+      - name: Set up kubeconform
+        env:
+          VERSION: 0.6.7
+          SHA256: 95f14e87aa28c09d5941f11bd024c1d02fdc0303ccaa23f61cef67bc92619d73
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o kubeconform.tar.gz \
+            "https://github.com/yannh/kubeconform/releases/download/v$VERSION/kubeconform-linux-amd64.tar.gz"
+          echo "$SHA256  kubeconform.tar.gz" | sha256sum --check
+          mkdir kubeconform
+          tar -xzf kubeconform.tar.gz -C kubeconform kubeconform
+          echo "$RUNNER_TEMP/kubeconform" >>"$GITHUB_PATH"
+
+      - name: Lint, render and validate
+        run: bash deploy/helm/test-render.sh
+
+      # If an earlier run published the GitHub release but not the index, the
+      # package must be the published one: a new one has other timestamps, so the
+      # index would get a wrong digest. A draft that such a run left is removed.
+      - name: Package the chart
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          package="cyoda-env-dashboard-$VERSION.tgz"
+          helm package "$CHART" --destination .cr-release-packages
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.TAG) | "\(.id) \(.draft)"')
+          while read -r id draft; do
+            case "$draft" in
+              true) gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$id" ;;
+              false)
+                echo "$TAG is published already. Its package is used again."
+                mkdir "$RUNNER_TEMP/new" "$RUNNER_TEMP/published"
+                tar -xzf ".cr-release-packages/$package" -C "$RUNNER_TEMP/new"
+                gh release download "$TAG" --pattern "$package" --dir .cr-release-packages --clobber
+                tar -xzf ".cr-release-packages/$package" -C "$RUNNER_TEMP/published"
+                diff -r "$RUNNER_TEMP/published" "$RUNNER_TEMP/new" || {
+                  echo "::error::$TAG was published with other contents. Use the next version."
+                  exit 1
+                }
+                ;;
+            esac
+          done <<<"$releases"
+
+      - name: Name the author of the commit on gh-pages
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      # It takes what is in .cr-release-packages. "Latest" is for the releases of
+      # the image.
+      - name: Publish the chart
+        uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957 # v1.9.0
+        with:
+          skip_packaging: true
+          skip_existing: true
+          mark_as_latest: false
+        env:
+          CR_TOKEN: ${{ github.token }}
+
+      # chart-releaser can leave out a chart and still succeed, and GitHub Pages
+      # needs some minutes.
+      - name: Download it from the public address
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          package="cyoda-env-dashboard-$VERSION.tgz"
+          repository="https://cyoda.github.io/cyoda-env-dashboard"
+          mkdir "$RUNNER_TEMP/public"
+          SECONDS=0
+          until helm pull cyoda-env-dashboard --repo "$repository" --version "$VERSION" \
+            --destination "$RUNNER_TEMP/public"; do
+            if [ "$SECONDS" -ge 600 ]; then
+              echo "::error::$repository does not offer version $VERSION after 10 minutes."
+              exit 1
+            fi
+            sleep 15
+          done
+          cmp "$RUNNER_TEMP/public/$package" ".cr-release-packages/$package"
+          echo "$repository offers version $VERSION."
