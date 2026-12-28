@@ -19,7 +19,7 @@ ARG VERSION COMMIT BUILD_TIME
 RUN VITE_APP_UI_VERSION="$VERSION" VITE_APP_UI_COMMIT="$COMMIT" VITE_APP_UI_BUILD_TIME="$BUILD_TIME" \
     pnpm --filter @cyoda/saas-app build --sourcemap false
 
-FROM --platform=$BUILDPLATFORM golang:1.26.11@sha256:dd1390438221f8eeb6ac8d2c298a22a55a7212a09d2e66bee100f6103e036d62 AS backend
+FROM --platform=$BUILDPLATFORM golang:1.26.12@sha256:32e4116251cf38ec753a68834050bf4c973d3fd6678ffc02a0d932d1bcd4b0f3 AS backend
 WORKDIR /src
 COPY apps/backend/go.mod apps/backend/go.sum ./
 RUN go mod download
