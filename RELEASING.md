@@ -31,11 +31,14 @@ pre-release.
 Follow the run:
 
 ```bash
-gh run list --workflow release.yml --limit 1
+gh run list --workflow release.yml --branch v0.2.0
 gh run watch <id>
 ```
 
-It runs the whole CI, builds and tests the image, signs it, gives it the version
+The first command lists only the runs of this tag. If it lists none, the run has not
+started yet: repeat it after some seconds.
+
+The workflow runs the whole CI, builds and tests the image, signs it, gives it the version
 tag, and publishes the GitHub release. Then:
 
 - Read the Trivy report in the summary of the run. Findings do not stop the
@@ -49,12 +52,15 @@ tag, and publishes the GitHub release. Then:
 
 ## 2. The pull request for the chart
 
-Not needed for the first release: `Chart.yaml` starts with `0.1.0` for both.
+`Chart.yaml` starts with `0.1.0` for both, so if the first image that is released is
+`0.1.0`, the first chart needs no such pull request. If `0.1.0` failed and the first
+image is `0.1.1`, it does: `appVersion` must name an image that exists.
 
 In `deploy/helm/cyoda-env-dashboard/Chart.yaml`, set
 
 - `appVersion` to the version of the image, here `"0.2.0"`;
-- `version` to the next version of the chart, here `0.2.0`.
+- `version` to the next version of the chart, here `0.2.0`. A version for which no
+  chart was published can stay.
 
 Merge this as an ordinary pull request. A change to the chart alone raises only
 `version`, and needs no new image.
@@ -67,7 +73,7 @@ Push the tag on the merged commit. It must equal `version` in `Chart.yaml`:
 git fetch origin
 git tag -a cyoda-env-dashboard-0.2.0 -m cyoda-env-dashboard-0.2.0 origin/main
 git push origin cyoda-env-dashboard-0.2.0
-gh run list --workflow release-chart.yml --limit 1
+gh run list --workflow release-chart.yml --branch cyoda-env-dashboard-0.2.0
 gh run watch <id>
 ```
 
@@ -88,6 +94,23 @@ It goes on where the first one stopped. If the version tag of the image exists
 already, that image is tested again and kept, not built again. A chart package that
 was published is used again.
 
+**The chart's run fails only in its last step**, the download from the public
+address: the chart is in `index.yaml` on `gh-pages`, but GitHub Pages does not serve
+it. Repeating our run does not start Pages again. Look at the latest deployment:
+
+```bash
+gh run list --workflow pages-build-deployment --limit 3
+```
+
+If it failed, repeat it with `gh run rerun <id>`. If there is none for the new
+commit, ask for one:
+
+```bash
+gh api --method POST repos/Cyoda/cyoda-env-dashboard/pages/builds
+```
+
+When the deployment has succeeded, repeat the chart's run too.
+
 **The tag is wrong**, because it is not a version, is not on `main` or does not
 equal `Chart.yaml`: the first checks refuse it, and nothing was published. Delete
 it and push the right one:
@@ -98,19 +121,26 @@ git tag -d v0.2
 ```
 
 **The repository needs a fix:** merge the fix and release the next number. Do not
-move a tag, because parts of the version may be published already.
+move a tag, because parts of the version may be published already. The tag of the
+failed version can stay. The notes of the next release start at the last version
+that has a GitHub release, so no change is lost.
 
 ## One-time set-up
 
 - **Done on 2026-12-27:** the branch `gh-pages`, and GitHub Pages switched on for
   it.
+- **Protected tags:** a tag ruleset (Settings, Rules, Rulesets) covers `v*` and
+  `cyoda-env-dashboard-*`. It restricts creating, updating and deleting them, with
+  repository admins on the bypass list, because pushing such a tag publishes.
 - **To do after the first release of the image:** check that the package is
   public. GitHub can make a new package private, and then nobody can install the
-  dashboard. This must print the image without being signed in:
+  dashboard. With the version that was released, this must print the image without
+  being signed in:
 
   ```bash
+  VERSION=0.1.0
   docker logout ghcr.io
-  docker buildx imagetools inspect ghcr.io/cyoda/cyoda-env-dashboard:0.1.0
+  docker buildx imagetools inspect "ghcr.io/cyoda/cyoda-env-dashboard:$VERSION"
   ```
 
   If it does not, open the package under
