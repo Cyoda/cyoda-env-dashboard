@@ -1,6 +1,6 @@
 import { entitiesOf } from '../fixtures/addresses';
 import { test, expect, workflow } from '../fixtures/testModel';
-import { axeFindings } from '../entity/entity';
+import { axeFindings, useTheme } from '../entity/entity';
 
 test('Advanced search drawer accepts JSON and replaces table', async ({ page, order }) => {
   await page.goto(order.list);
@@ -27,6 +27,23 @@ test('Advanced search drawer accepts JSON and replaces table', async ({ page, or
   await expect(rows).toHaveCount(1);
   await expect(page.getByRole('row', { name: new RegExp(order.id) })).toBeVisible();
 });
+
+for (const mode of ['light', 'dark'] as const) {
+  test(`axe finds nothing in the open drawer in the ${mode} theme`, async ({ page, order }) => {
+    await page.goto(order.list);
+    await useTheme(page, mode);
+    // The colours change over 300 ms after the switch.
+    await page.reload();
+    await page.getByRole('button', { name: 'Advanced search', exact: true }).click();
+    const link = page.getByRole('dialog', { name: 'Advanced search' }).getByRole('link', { name: 'Documentation' });
+    await expect(link).toBeVisible();
+    // axe sees the colours where they end once the drawer has come in.
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+    expect(await axeFindings(page)).toEqual([]);
+    await link.hover();
+    if (mode === 'light') await expect(link).toHaveCSS('text-decoration-line', 'underline');
+  });
+}
 
 test('an advanced search with 1,090 matches comes page by page, to the last', async ({ page, cyoda, model }) => {
   test.setTimeout(180_000);

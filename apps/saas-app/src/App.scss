@@ -347,7 +347,7 @@ li a {
 // Hovered, focused or pressed, a link is underlined: a change that does not rely on colour.
 [data-theme="light"] {
   #root a:not(.ant-btn):not(:is(.ant-pagination, .ant-menu, .ant-dropdown-menu, .ant-tabs, .ant-steps) a),
-  .ant-modal a:not(.ant-btn):not(:is(.ant-pagination, .ant-menu, .ant-dropdown-menu, .ant-tabs, .ant-steps) a) {
+  :is(.ant-modal, .ant-drawer) a:not(.ant-btn):not(:is(.ant-pagination, .ant-menu, .ant-dropdown-menu, .ant-tabs, .ant-steps) a) {
     color: var(--refine-primary-text) !important;
 
     &:hover,
