@@ -123,6 +123,9 @@ jobs:
       - name: Install with Compose
         run: bash deploy/docker/test.sh cyoda-env-dashboard:ci
 
+      - name: Use a private certificate authority
+        run: bash deploy/docker/test-private-ca.sh cyoda-env-dashboard:ci
+
   # Releases are for arm64 too, so a change must not break that build unnoticed.
   image-arm64:
     name: Image for arm64
