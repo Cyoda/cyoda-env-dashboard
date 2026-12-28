@@ -51,6 +51,14 @@ fail() {
   exit 1
 }
 
+# openssl writes its progress to standard error, so that is shown only on failure.
+run_openssl() {
+  openssl "$@" 2>"$WORK/openssl.log" || {
+    cat "$WORK/openssl.log" >&2
+    fail "openssl $1"
+  }
+}
+
 # expect_login <name> <start of the address that /auth/login must redirect to>
 expect_login() {
   local address location
@@ -81,10 +89,10 @@ keyUsage = critical, keyCertSign
 subjectAltName = DNS:idp.acme.test
 CNF
 mkdir ca idp
-openssl req -x509 -config openssl.cnf -newkey rsa:2048 -nodes -days 2 -keyout ca.key -out ca/acme-ca.crt 2>/dev/null
-openssl req -new -config openssl.cnf -subj /CN=idp.acme.test -newkey rsa:2048 -nodes -keyout idp/tls.key -out idp.csr 2>/dev/null
-openssl x509 -req -in idp.csr -CA ca/acme-ca.crt -CAkey ca.key -set_serial 1 \
-  -extfile openssl.cnf -extensions idp -days 2 -out idp/tls.crt 2>/dev/null
+run_openssl req -x509 -config openssl.cnf -newkey rsa:2048 -nodes -days 2 -keyout ca.key -out ca/acme-ca.crt
+run_openssl req -new -config openssl.cnf -subj /CN=idp.acme.test -newkey rsa:2048 -nodes -keyout idp/tls.key -out idp.csr
+run_openssl x509 -req -in idp.csr -CA ca/acme-ca.crt -CAkey ca.key -set_serial 1 \
+  -extfile openssl.cnf -extensions idp -days 2 -out idp/tls.crt
 
 cat >idp/openid-configuration <<'JSON'
 {
@@ -149,7 +157,7 @@ mkdir -m 700 secrets
 (
   umask 077
   printf 'acme-client-secret\n' >secrets/oidc-client-secret
-  key=$(openssl genrsa 2048 2>/dev/null | awk '{printf "%s\\n", $0}')
+  key=$(run_openssl genrsa 2048 | awk '{printf "%s\\n", $0}')
   printf '{"clientId":"dashboard-obo","clientSecret":"acme","keyId":"acme-key","privateKey":"%s","validTo":"2099-01-01T00:00:00Z"}\n' \
     "$key" >secrets/cyoda-credentials.json
   openssl rand -base64 32 >secrets/session-key
@@ -172,7 +180,7 @@ YAML
 
 export COMPOSE_FILE=compose.yaml:idp.yaml
 touch started
-expect_login "without the certificate of the authority, the provider cannot be used" "/login?reason="
+expect_login "without the certificate of the authority, the provider cannot be used" "/login?reason=provider-unavailable"
 
 export COMPOSE_FILE=compose.yaml:idp.yaml:ca.yaml
 expect_login "with it, people are sent to the provider" "https://idp.acme.test/authorize?"

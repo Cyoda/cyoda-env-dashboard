@@ -131,7 +131,8 @@ mode 0700.
 
 For an installed dashboard, the folder goes to the person who installs it. The
 values of `dashboard.env` become settings there, and the other two files stay
-secrets; the README of Compose and that of the Helm chart say where each goes. For
+secrets. The README of Compose and that of the Helm chart say where each goes; for
+Cloud Run, [the README of the backend](../apps/backend/README.md#cloud-run) does. For
 the local run, the folder is `deploy/local/secrets/<target>/` (git-ignored), or the
 one that `DASHBOARD_TARGET_FILES` names.
 
@@ -253,7 +254,8 @@ login page then says the provider is unavailable and the log holds a
 
 This section is about the local run, which builds the dashboard from this
 repository. To run a release instead, see [Installing the dashboard](installing.md).
-Both use port 5180 unless told otherwise.
+The local run always uses port 5180. An installation with Compose uses it too, unless
+you change its `DASHBOARD_PORT`, so the two cannot run together on that port.
 
 Without an environment of your own, `scripts/dashboard.sh up demo` is all it
 takes. It needs Docker with Compose, `curl`, `openssl` and `jq`, the ports 5180,
@@ -324,7 +326,9 @@ The dashboard reads environment variables. Secrets are read from files whose
 paths are settings; a secret is never accepted as a plain variable. A missing
 or malformed setting stops the start with a message that names the setting and
 never its value. The script sets all of them for the local run. The Compose file
-and the Helm chart set the paths and pass the others on.
+sets the paths of the secrets and takes the others from `.env`, except `PORT` and
+`DASHBOARD_WEB_DIR`: those keep their defaults, and a line for them in `.env` has no
+effect. The Helm chart has a value for each setting that you may need to change.
 
 | Setting | Meaning | Default |
 | --- | --- | --- |

@@ -67,8 +67,12 @@ it, here in `psql`:
 ```sql
 CREATE ROLE dashboard LOGIN;
 \password dashboard
+GRANT dashboard TO CURRENT_USER;
 CREATE DATABASE dashboard OWNER dashboard;
 ```
+
+A superuser does not need the `GRANT`. Any other administrator does, which is
+usual at a managed Postgres service.
 
 The dashboard makes its table itself. The address goes into a file, because it
 holds the password:
@@ -81,8 +85,10 @@ postgres://dashboard:<password>@db.acme.example:5432/dashboard?sslmode=verify-fu
   is written `%40`, `/` is `%2F` and `%` is `%25`. A password made with
   `openssl rand -hex 24` has none.
 - **Encryption.** With `sslmode=verify-full` the connection is encrypted and the
-  certificate of the server is checked. Without `sslmode`, the connection falls
-  back to an unencrypted one if the server offers no encryption.
+  certificate of the server is checked. If it does not come from a public
+  authority, see [Private certificate authority](#private-certificate-authority).
+  Without `sslmode`, the connection falls back to an unencrypted one if the server
+  offers no encryption.
 - **Connections.** Each instance opens at most 5. Allow 5 times the number of
   instances, and count those that run side by side during an upgrade.
 
@@ -99,19 +105,23 @@ Whatever stands there must allow requests that take 60 seconds and bodies of
 ## Private certificate authority
 
 The dashboard accepts certificates from the public authorities. If the
-certificate of the provider, of cyoda-go or of Postgres comes from an authority
-of your own, give the dashboard the certificate of that authority: mount a folder
-with it at `/etc/dashboard/ca`, and set `SSL_CERT_DIR` to that folder. Public
-authorities still work.
+certificate of the provider, of cyoda-go or of Postgres comes from another one,
+give the dashboard the certificate of that authority: mount a folder with it at
+`/etc/dashboard/ca`, and set `SSL_CERT_DIR` to that folder. Public authorities
+still work. This is for an authority of your own, and also for managed Postgres
+services that use an authority of their vendor; those offer its certificate for
+download.
 
 The files are in PEM format (`-----BEGIN CERTIFICATE-----`). Any user must be able
 to read them; a file that cannot be read is passed over without a message.
 Certificates are not secret, but never put the authority's private key there.
 
-First check that you have the right certificate:
+First check that you have the right certificate, here for the provider. With
+`--capath /dev/null`, `curl` leaves out the authorities that your machine knows:
 
 ```bash
-curl --cacert acme-ca.crt https://idp.acme.example/.well-known/openid-configuration
+curl --cacert acme-ca.crt --capath /dev/null \
+  https://idp.acme.example/.well-known/openid-configuration
 ```
 
 ### With Compose
@@ -165,8 +175,20 @@ extraVolumeMounts:
 
 ### If it does not work
 
-The dashboard reads the certificates once, so restart it after a change. A
-missing one shows in these ways; the messages do not name the certificate:
+The dashboard reads the certificates once, so restart it after a change of the
+files. With Compose:
+
+```bash
+docker compose up -d --wait --force-recreate cyoda-env-dashboard
+```
+
+With Helm, using the name that `kubectl get deployments` shows:
+
+```bash
+kubectl rollout restart deployment/<name>
+```
+
+A missing certificate shows in these ways; the messages do not name it:
 
 | Certificate of | What you see |
 | --- | --- |
