@@ -50,6 +50,18 @@ test('the diagram counts the entities in each state and leads to those of a chos
   await expect(line.getByRole('link', { name: 'Show the entities in open' })).toBeVisible();
 });
 
+test('pointing at a state shows its name and description, if it has any', async ({ page, cyoda, model }) => {
+  const annotations = { displayName: 'Waiting for payment', description: 'The customer has the invoice.' };
+  await cyoda.importWorkflow(model, { ...flow, states: { ...flow.states, open: { ...(flow.states.open as object), annotations } } });
+  await page.goto(workflowOf(model, 'flow'));
+  const tooltip = page.getByRole('tooltip');
+  await node(page, 'open').hover();
+  await expect(tooltip).toContainText('Waiting for payment');
+  await expect(tooltip).toContainText('The customer has the invoice.');
+  await node(page, 'paid').hover();
+  await expect(tooltip).toHaveCount(0);
+});
+
 test('a moved state stays where it was put', async ({ page, cyoda, model }) => {
   await cyoda.importWorkflow(model, flow);
   await page.goto(workflowOf(model, 'flow'));
