@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { parseExact } from '../../../api/exactJson';
 import { compare } from '../lib/compare';
+import { FIND_HINT, FIND_ON_HINT } from '../lib/conditions';
 import type { Json } from '../lib/json';
 import { parseSimpleView, type Model } from '../../../api/schema/model';
 import { visibleRows } from '../lib/rows';
@@ -250,6 +251,9 @@ describe('Tree', () => {
     expect(item('$.n')).toHaveAttribute('aria-checked', 'true');
     expect(item('$.s')).toHaveAttribute('aria-checked', 'false');
     expect(item('$.o')).not.toHaveAttribute('aria-checked');
+    // Each box explains itself to the mouse, in the words of the side panel's button.
+    expect(box('$.s')!.closest('[title]')).toHaveAttribute('title', FIND_HINT);
+    expect(box('$.n')!.closest('[title]')).toHaveAttribute('title', FIND_ON_HINT);
     fireEvent.click(box('$.o.a')!);
     expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: '$.o.a' }));
     expect(onSelect).not.toHaveBeenCalled();

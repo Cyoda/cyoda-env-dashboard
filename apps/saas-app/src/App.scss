@@ -956,20 +956,31 @@ div.ant-card.ant-card-borderless > .ant-card-body {
     }
   }
 
-  &.ant-btn-default {
+  // A pressed toggle, and a button that is off (aria-disabled), have colours of their own from usePressed,
+  // which these rules would override. :where() keeps the weight of the selectors as it is without it.
+  &.ant-btn-default:not(:where([aria-pressed="true"], [aria-disabled="true"])) {
     background: transparent !important;
     border-color: rgba(0, 212, 170, 0.5) !important;
-    color: var(--refine-primary) !important;
 
     &:hover:not(:disabled) {
       background: rgba(0, 212, 170, 0.1) !important;
       border-color: var(--refine-primary) !important;
-      color: var(--refine-primary-light) !important;
     }
 
     &:active:not(:disabled) {
       background: rgba(0, 212, 170, 0.15) !important;
       border-color: var(--refine-primary-dark) !important;
+    }
+  }
+
+  &.ant-btn-default:not(:where([aria-disabled="true"])) {
+    color: var(--refine-primary) !important;
+
+    &:hover:not(:disabled) {
+      color: var(--refine-primary-light) !important;
+    }
+
+    &:active:not(:disabled) {
       color: var(--refine-primary-dark) !important;
     }
   }
@@ -1027,7 +1038,7 @@ div.ant-card.ant-card-borderless > .ant-card-body {
 }
 
 // Light theme: teal text on white needs the darker teal to be readable (WCAG AA).
-[data-theme="light"] .ant-btn:not(.ant-btn-dangerous) {
+[data-theme="light"] .ant-btn:not(.ant-btn-dangerous):not(:where([aria-disabled="true"])) {
   &.ant-btn-default,
   &.ant-btn-text,
   &.ant-btn-link {

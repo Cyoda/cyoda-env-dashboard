@@ -119,30 +119,37 @@ describe('SidePanel with a field', () => {
     expect(screen.getByText(/Part of the unique key/)).toHaveTextContent('Part of the unique key by-k0.');
   });
 
-  it('adds the value to the search, and takes it back, by one button that says which', () => {
+  it('finds matches of the value, and leaves it out again, by one toggle that explains itself', () => {
     const onPick = vi.fn();
     const json = parse(WHOLE);
     const panel = (picked: boolean) => (
       <SidePanel row={rowOf(json, '$.k0')} data={json} model={MODEL} versions={VERSIONS} history={loader as Loader} {...actions} picked={picked} onPick={onPick} />
     );
     const { rerender } = render(panel(false), { wrapper: Unstyled });
-    const add = screen.getByRole('button', { name: 'Add to the search' });
-    // Its name says what it does: no pressed state besides.
-    expect(add).not.toHaveAttribute('aria-pressed');
+    const add = screen.getByRole('button', { name: 'Find matches' });
+    expect(add).toHaveAttribute('aria-pressed', 'false');
+    expect(add).toHaveAccessibleDescription('Find entities with the same value in this field. Add more fields to narrow it down.');
     fireEvent.click(add);
     expect(onPick).toHaveBeenLastCalledWith(expect.objectContaining({ id: '$.k0' }));
     add.focus();
     rerender(panel(true));
-    const remove = screen.getByRole('button', { name: 'Remove from the search' });
-    expect(screen.queryByRole('button', { name: 'Add to the search' })).toBeNull();
-    // The same button: the focus stays on it.
-    expect(remove).toBe(add);
-    expect(remove).toHaveFocus();
-    fireEvent.click(remove);
+    // The same button with the same name: the focus stays on it.
+    expect(screen.getByRole('button', { name: 'Find matches' })).toBe(add);
+    expect(add).toHaveAttribute('aria-pressed', 'true');
+    expect(add).toHaveAccessibleDescription('This field is used to find entities. Press again to leave it out.');
+    expect(add).toHaveFocus();
+    fireEvent.click(add);
     expect(onPick).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps Add to the search off for a number where the browser cannot keep its digits', () => {
+  it('shows what Find matches does as its tooltip', async () => {
+    const json = parse(WHOLE);
+    render(<SidePanel row={rowOf(json, '$.k0')} data={json} model={MODEL} versions={VERSIONS} history={loader as Loader} {...actions} onPick={vi.fn()} />, { wrapper: Unstyled });
+    fireEvent.focus(screen.getByRole('button', { name: 'Find matches' }));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Find entities with the same value in this field. Add more fields to narrow it down.');
+  });
+
+  it('keeps Find matches off for a number where the browser cannot keep its digits', () => {
     const json = parse('{"n":12345678901234567890}');
     const onPick = vi.fn();
     const numbers = parseSimpleView({ model: { $: { '.n': 'BIG_INTEGER' } } });
@@ -150,7 +157,7 @@ describe('SidePanel with a field', () => {
       <SidePanel row={rowOf(json, '$.n', numbers)} data={json} model={numbers} versions={VERSIONS} history={loader as Loader} {...actions} onPick={onPick} pickOff="No digits here." />,
       { wrapper: Unstyled },
     );
-    const add = screen.getByRole('button', { name: 'Add to the search' });
+    const add = screen.getByRole('button', { name: 'Find matches' });
     expect(add).toHaveAttribute('aria-disabled', 'true');
     expect(add).toHaveAccessibleDescription('No digits here.');
     fireEvent.click(add);
@@ -165,7 +172,7 @@ describe('SidePanel with a field', () => {
       <SidePanel row={rowOf(json, '$.n', numbers)} data={json} model={numbers} versions={VERSIONS} history={loader as Loader} {...actions} picked onPick={onPick} pickOff="No digits here." />,
       { wrapper: Unstyled },
     );
-    const remove = screen.getByRole('button', { name: 'Remove from the search' });
+    const remove = screen.getByRole('button', { name: 'Find matches', pressed: true });
     expect(remove).not.toHaveAttribute('aria-disabled');
     fireEvent.click(remove);
     expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: '$.n' }));
@@ -177,9 +184,9 @@ describe('SidePanel with a field', () => {
       <SidePanel row={rowOf(json, '$.o')} data={json} model={MODEL} versions={VERSIONS} history={loader as Loader} {...actions} onPick={vi.fn()} />,
       { wrapper: Unstyled },
     );
-    expect(screen.queryByRole('button', { name: 'Add to the search' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Find matches' })).toBeNull();
     rerender(<SidePanel row={rowOf(json, '$.o.q')} data={json} model={MODEL} versions={VERSIONS} history={loader as Loader} {...actions} />);
-    expect(screen.queryByRole('button', { name: 'Add to the search' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Find matches' })).toBeNull();
   });
 
   it('says what the model has seen when a field only has null', () => {

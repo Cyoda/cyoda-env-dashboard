@@ -8,6 +8,8 @@ export interface OffButtonProps {
   off?: boolean;
   /** Why it is off, as its description and tooltip. */
   reason?: string;
+  /** What it does, as its description and tooltip, where there is no reason to give. */
+  hint?: string;
   /** A toggle: pressed or not. */
   on?: boolean;
   primary?: boolean;
@@ -18,20 +20,21 @@ export interface OffButtonProps {
 }
 
 /** A button that may be off, with the reason as its description and tooltip; also a toggle. */
-export function OffButton({ label, off = false, reason, on, primary = false, size, onClick, onRefuse }: OffButtonProps) {
-  const reasonId = useId();
+export function OffButton({ label, off = false, reason, hint, on, primary = false, size, onClick, onRefuse }: OffButtonProps) {
+  const text = reason ?? hint;
+  const textId = useId();
   const pressed = usePressed();
   return (
     <>
       {/* The tooltip names its own popup on its child: the span keeps the button's description. */}
-      <Tooltip title={reason} trigger={['hover', 'focus']}>
+      <Tooltip title={text} placement={hint ? 'bottom' : 'top'} trigger={['hover', 'focus']}>
         <span>
           <Button
             type={primary && !off ? 'primary' : 'default'}
             size={size}
             aria-pressed={on}
             aria-disabled={off || undefined}
-            aria-describedby={reason ? reasonId : undefined}
+            aria-describedby={text ? textId : undefined}
             style={pressed(on === true, off)}
             onClick={off ? onRefuse : onClick}
           >
@@ -39,9 +42,9 @@ export function OffButton({ label, off = false, reason, on, primary = false, siz
           </Button>
         </span>
       </Tooltip>
-      {reason && (
-        <span id={reasonId} hidden>
-          {reason}
+      {text && (
+        <span id={textId} hidden>
+          {text}
         </span>
       )}
     </>

@@ -2352,14 +2352,13 @@ describe('EntityPage finding entities', () => {
     expect(screen.getByRole('tree')).toHaveFocus();
     await user.keyboard(' ');
     expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add to the search' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Remove from the search' }));
+    await user.click(screen.getByRole('button', { name: 'Find matches', pressed: true }));
     expect(tray()).toBeNull();
     expect(box('$.note')).not.toBeChecked();
-    await user.click(screen.getByRole('button', { name: 'Add to the search' }));
+    await user.click(screen.getByRole('button', { name: 'Find matches', pressed: false }));
     expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
     expect(box('$.note')).toBeChecked();
-    expect(screen.getByRole('button', { name: 'Remove from the search' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Find matches', pressed: true })).toHaveFocus();
   });
 
   it('keeps room for the tray when the page scrolls something into view, while the tray is there', async () => {
@@ -2412,7 +2411,7 @@ describe('EntityPage finding entities', () => {
     await user.click(within(item('$.amount')!).getByTestId('value'));
     await user.keyboard(' ');
     expect(tray()).toBeNull();
-    const find = screen.getByRole('button', { name: 'Add to the search' });
+    const find = screen.getByRole('button', { name: 'Find matches' });
     expect(find).toHaveAccessibleDescription('This browser cannot keep every digit of a number, so numbers cannot be used to find entities.');
     tick('$.note');
     expect(within(tray()!).getByText('$.note = "via JFK"')).toBeInTheDocument();
