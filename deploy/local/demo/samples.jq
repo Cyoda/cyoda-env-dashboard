@@ -11,8 +11,32 @@ def simple($path; $operator; $value): {type: "simple", jsonPath: $path, operator
 def manual($name; $next): {name: $name, next: $next, manual: true};
 def automatic($name; $next): {name: $name, next: $next, manual: false};
 def state(transitions): {transitions: [transitions]};
+
+# What the diagram says when someone points at a state.
+def descriptions: {
+  NEW: "Just received; nothing has been checked yet.",
+  VALIDATED: "The total is above zero. Orders below 300 go on by themselves; larger ones wait for a person.",
+  APPROVED: "Cleared for shipping. It can still be cancelled.",
+  SHIPPED: "Handed to the carrier.",
+  IN_TRANSIT: "On its way to the customer.",
+  DELIVERED: "The customer has the goods.",
+  RETURNED: "The goods came back.",
+  REJECTED: "A person declined the order.",
+  CANCELLED: "Stopped before it was shipped.",
+  DRAFT: "Being prepared; the customer has not seen it.",
+  OVERDUE: "Not paid in full after 30 days.",
+  PAID: "Nothing is left to pay.",
+  WRITTEN_OFF: "No payment is expected any more.",
+  VOID: "Withdrawn and no longer valid.",
+  PROSPECT: "A first contact, not verified yet.",
+  ACTIVE: "Verified, and allowed to order.",
+  SUSPENDED: "No new orders until it is reinstated.",
+  CLOSED: "The account has ended."
+};
+def described: with_entries(descriptions[.key] as $text
+  | if $text then .value.annotations = {displayName: (.key | gsub("_"; " ") | .[:1] + (.[1:] | ascii_downcase)), description: $text} else . end);
 def workflow($name; $desc; $initial; states):
-  {version: "1.5", name: $name, desc: $desc, initialState: $initial, active: true, states: states};
+  {version: "1.5", name: $name, desc: $desc, initialState: $initial, active: true, states: (states | described)};
 def money: . * 100 | round / 100;
 
 def customers: [
