@@ -87,6 +87,20 @@ func notFound(w http.ResponseWriter, r *http.Request) {
 	problem(w, r, http.StatusNotFound, "not_found", "There is nothing at this address.")
 }
 
+// contentSecurityPolicy limits what a script injected into a page could load or
+// send. The pages use nothing but their own backend, with two exceptions: antd
+// and CodeMirror add <style> elements at runtime, and the stylesheets hold small
+// icons as data: images. A nonce for the styles would differ in each answer, so
+// index.html could no longer be revalidated with a 304; and an injected style
+// has nowhere to send anything, as images and fonts come from here too.
+const contentSecurityPolicy = "default-src 'self'; " +
+	"style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data:; " +
+	"object-src 'none'; " +
+	"base-uri 'none'; " +
+	"form-action 'self'; " +
+	"frame-ancestors 'none'"
+
 type requestIDKey struct{}
 
 func (s *server) around(next http.Handler) http.Handler {
@@ -97,7 +111,7 @@ func (s *server) around(next http.Handler) http.Handler {
 		h.Set("X-Request-Id", id)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
-		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
 		if hsts {
 			// Not for subdomains, nor preloaded: the parent domain is not the dashboard's.
 			h.Set("Strict-Transport-Security", "max-age=31536000")

@@ -69,7 +69,7 @@ func TestEveryResponseHeaders(t *testing.T) {
 		want := map[string]string{
 			"X-Content-Type-Options":  "nosniff",
 			"Referrer-Policy":         "same-origin",
-			"Content-Security-Policy": "frame-ancestors 'none'",
+			"Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 		}
 		for k, v := range want {
 			if got := rec.Header().Get(k); got != v {

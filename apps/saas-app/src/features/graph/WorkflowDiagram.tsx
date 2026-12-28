@@ -4,6 +4,7 @@
  * on a state or a transition opens its details, read-only. Loaded on its own,
  * as the editor is large.
  */
+import './zodWithoutEval';
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Alert, Typography } from 'antd';
 import { parseExportPayload, type WorkflowEditorDocument } from '@cyoda/workflow-core';
