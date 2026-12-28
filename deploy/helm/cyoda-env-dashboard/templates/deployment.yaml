@@ -23,7 +23,8 @@ spec:
     spec:
       serviceAccountName: {{ include "cyoda-env-dashboard.serviceAccountName" . }}
       automountServiceAccountToken: false
-      # The program ends by itself before that, also with requests still running.
+      # Enough for the 5 seconds of preStop and the 10 that the program takes at
+      # most, also with requests still running.
       terminationGracePeriodSeconds: 30
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -117,6 +118,12 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 3
+          # A pod that stops still gets new requests until every node and the Gateway or
+          # Ingress have noticed. So it goes on for a moment before it is told to stop.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           # Whole volumes, not single files: a file mounted with a sub-path would

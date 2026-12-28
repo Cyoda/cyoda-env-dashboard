@@ -204,6 +204,10 @@ expect_has "the HTTPRoute" "backendRefs: - name: dashboard-cyoda-env-dashboard p
 expect_has "the Ingress" "service: name: dashboard-cyoda-env-dashboard port: name: http " "$(flat ingress Ingress)"
 ok "probes, Service and routes lead to the program"
 
+expect_has "the Deployment" " lifecycle: preStop: sleep: seconds: 5 " "$lines"
+expect_has "the Deployment" " terminationGracePeriodSeconds: 30 " "$lines"
+ok "a pod that stops still answers for a moment"
+
 # Unquoted, YAML would take such a name for a number, which no label can be.
 RELEASE=123 render number "${GATEWAY[@]}" --set-string nameOverride=456 --set fullnameOverride=dashboard
 ok "names of digits only stay text"
