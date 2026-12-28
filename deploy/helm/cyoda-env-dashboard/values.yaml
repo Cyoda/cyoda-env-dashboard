@@ -1,0 +1,145 @@
+# Default values for cyoda-env-dashboard.
+#
+# An empty value marked REQUIRED must be set. An empty value marked optional is
+# not passed on, so the dashboard's own default applies. Every setting is
+# described in section 7 of
+# https://github.com/Cyoda/cyoda-env-dashboard/blob/main/docs/connecting-an-environment.md
+
+# -- Number of dashboard pods. Each opens up to 5 connections to Postgres.
+replicas: 1
+
+image:
+  repository: ghcr.io/cyoda/cyoda-env-dashboard
+  # -- Image tag. Defaults to .Chart.AppVersion when empty. A digest may
+  # follow: 0.1.0@sha256:...
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# -- Secrets for a registry of your own. Example: [{name: acme-registry}]
+imagePullSecrets: []
+
+# No CPU limit: it would only slow requests down while the node is idle.
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+# -- The address people use, as scheme://host[:port]. REQUIRED. http works for
+# localhost only. Example: https://dashboard.acme.example
+publicUrl: ""
+
+# -- Shown in the page header and the logs. REQUIRED. Example: Acme production
+environmentName: ""
+
+cyoda:
+  # -- Where the pods reach cyoda-go: scheme, host and port only. REQUIRED.
+  # Example: http://cyoda.acme.svc:8080
+  url: ""
+  # -- The tenant in which the dashboard's client and key were made. REQUIRED.
+  tenant: ""
+  # -- The CYODA_JWT_ISSUER of cyoda-go. Optional; the default is cyoda.
+  issuer: ""
+  # -- The file cyoda-credentials.json that the environment hands over, in a
+  # Secret of yours. REQUIRED. A new file reaches the running pods by itself.
+  credentials:
+    existingSecret: ""
+    existingSecretKey: cyoda-credentials.json
+
+oidc:
+  # -- The sign-in provider's issuer address, the same for browsers and for the
+  # pods. REQUIRED. Example: https://idp.acme.example
+  issuer: ""
+  # -- The id of the dashboard's client at the provider. REQUIRED.
+  clientId: ""
+  # -- The scopes to ask for, separated by blanks; openid must be one of them.
+  # Optional; the default is "openid profile email offline_access".
+  scopes: ""
+  # -- The text of the button on the login page. Optional; the default is SSO.
+  displayName: ""
+  # -- The secret of that client, in a Secret of yours. REQUIRED. The pods read
+  # it at their start only.
+  clientSecret:
+    existingSecret: ""
+    existingSecretKey: oidc-client-secret
+
+# Who is admitted. Everybody admitted can change any entity and any workflow of
+# the tenant.
+access:
+  # -- Where the ID token holds the role or group, as a JSON Pointer. REQUIRED.
+  # Example: /roles
+  claim: ""
+  # -- The role or group that admits a person. REQUIRED.
+  value: ""
+  # -- How often the provider is asked again. Optional; the default is 5m.
+  recheck: ""
+
+session:
+  # -- The key that encrypts the refresh tokens, in a Secret of yours: 32 random
+  # bytes in base64. REQUIRED. The pods read it at their start only.
+  key:
+    existingSecret: ""
+    existingSecretKey: session-key
+  # -- A session ends after this long without a request. Optional; the default is 30m.
+  idle: ""
+  # -- A session ends after this long in total. Optional; the default is 8h.
+  max: ""
+
+# -- The address of the Postgres for the sessions, in a Secret of yours:
+# postgres://user:password@host:5432/database?sslmode=verify-full
+# REQUIRED. The pods read it at their start only.
+postgres:
+  existingSecret: ""
+  existingSecretKey: database-url
+
+# -- More environment variables. Each entry is {name, value} or
+# {name, valueFrom}. Not for a setting that has a value of its own above.
+extraEnv: []
+
+# -- More volumes and their mounts, for example the certificate of a private
+# authority. The names cyoda-credentials, oidc-client-secret, session-key and
+# database-url are taken.
+extraVolumes: []
+extraVolumeMounts: []
+
+service:
+  type: ClusterIP
+
+# -- Routing with the Gateway API, the default. The chart makes an HTTPRoute
+# for a Gateway that you have; it does not make the Gateway.
+gateway:
+  enabled: true
+  # -- REQUIRED when enabled. Example: [{name: acme-gateway, namespace: gateways}]
+  parentRefs: []
+  # -- Defaults to the host of publicUrl.
+  hostnames: []
+
+# -- Routing with an Ingress. Set gateway.enabled to false as well.
+ingress:
+  enabled: false
+  className: ""
+  # -- Defaults to the host of publicUrl.
+  host: ""
+  annotations: {}
+  # -- Example: [{hosts: [dashboard.acme.example], secretName: acme-tls}]
+  tls: []
+
+podDisruptionBudget:
+  enabled: true    # rendered only when replicas > 1
+  minAvailable: 1
+
+serviceAccount:
+  create: true
+  # -- Defaults to the full name of the release, or to "default" with create=false.
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+nameOverride: ""
+fullnameOverride: ""

@@ -126,6 +126,36 @@ jobs:
       - name: Use a private certificate authority
         run: bash deploy/docker/test-private-ca.sh cyoda-env-dashboard:ci
 
+  chart:
+    name: Helm chart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.1.4
+
+      - name: Set up kubeconform
+        env:
+          VERSION: 0.6.7
+          SHA256: 95f14e87aa28c09d5941f11bd024c1d02fdc0303ccaa23f61cef67bc92619d73
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o kubeconform.tar.gz \
+            "https://github.com/yannh/kubeconform/releases/download/v$VERSION/kubeconform-linux-amd64.tar.gz"
+          echo "$SHA256  kubeconform.tar.gz" | sha256sum --check
+          mkdir kubeconform
+          tar -xzf kubeconform.tar.gz -C kubeconform kubeconform
+          echo "$RUNNER_TEMP/kubeconform" >>"$GITHUB_PATH"
+
+      - name: Lint, render and validate
+        run: bash deploy/helm/test-render.sh
+
   # Releases are for arm64 too, so a change must not break that build unnoticed.
   image-arm64:
     name: Image for arm64

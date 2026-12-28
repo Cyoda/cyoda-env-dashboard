@@ -1,0 +1,184 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "cyoda-env-dashboard.fullname" . }}
+  labels:
+    {{- include "cyoda-env-dashboard.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "cyoda-env-dashboard.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "cyoda-env-dashboard.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "cyoda-env-dashboard.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      # The program ends by itself before that, also with requests still running.
+      terminationGracePeriodSeconds: 30
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "cyoda-env-dashboard.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: dashboard
+          image: {{ include "cyoda-env-dashboard.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "cyoda-env-dashboard.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: DASHBOARD_PUBLIC_URL
+              value: {{ .Values.publicUrl | quote }}
+            - name: DASHBOARD_ENVIRONMENT_NAME
+              value: {{ .Values.environmentName | quote }}
+            - name: DASHBOARD_CYODA_URL
+              value: {{ .Values.cyoda.url | quote }}
+            - name: DASHBOARD_CYODA_TENANT
+              value: {{ .Values.cyoda.tenant | quote }}
+            {{- with .Values.cyoda.issuer }}
+            - name: DASHBOARD_CYODA_ISSUER
+              value: {{ . | quote }}
+            {{- end }}
+            - name: DASHBOARD_OIDC_ISSUER
+              value: {{ .Values.oidc.issuer | quote }}
+            - name: DASHBOARD_OIDC_CLIENT_ID
+              value: {{ .Values.oidc.clientId | quote }}
+            {{- with .Values.oidc.scopes }}
+            - name: DASHBOARD_OIDC_SCOPES
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.oidc.displayName }}
+            - name: DASHBOARD_OIDC_DISPLAY_NAME
+              value: {{ . | quote }}
+            {{- end }}
+            - name: DASHBOARD_ACCESS_CLAIM
+              value: {{ .Values.access.claim | quote }}
+            - name: DASHBOARD_ACCESS_VALUE
+              value: {{ .Values.access.value | quote }}
+            {{- with .Values.access.recheck }}
+            - name: DASHBOARD_ACCESS_RECHECK
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.session.idle }}
+            - name: DASHBOARD_SESSION_IDLE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.session.max }}
+            - name: DASHBOARD_SESSION_MAX
+              value: {{ . | quote }}
+            {{- end }}
+            - name: DASHBOARD_CYODA_CREDENTIALS_FILE
+              value: "/etc/dashboard/cyoda-credentials/cyoda-credentials.json"
+            - name: DASHBOARD_OIDC_CLIENT_SECRET_FILE
+              value: "/etc/dashboard/oidc-client-secret/oidc-client-secret"
+            - name: DASHBOARD_SESSION_KEY_FILE
+              value: "/etc/dashboard/session-key/session-key"
+            - name: DASHBOARD_DATABASE_URL_FILE
+              value: "/etc/dashboard/database-url/database-url"
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          # 90 seconds: the program itself waits up to 30 for the database.
+          startupProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 18
+          # Fails while the database does not answer. That takes the pod out of
+          # the Service; only the liveness probe restarts it.
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          # Whole volumes, not single files: a file mounted with a sub-path would
+          # not change when its Secret does.
+          volumeMounts:
+            - name: cyoda-credentials
+              mountPath: /etc/dashboard/cyoda-credentials
+              readOnly: true
+            - name: oidc-client-secret
+              mountPath: /etc/dashboard/oidc-client-secret
+              readOnly: true
+            - name: session-key
+              mountPath: /etc/dashboard/session-key
+              readOnly: true
+            - name: database-url
+              mountPath: /etc/dashboard/database-url
+              readOnly: true
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      # The files belong to root and to the group of fsGroup, which may read them.
+      volumes:
+        - name: cyoda-credentials
+          secret:
+            secretName: {{ .Values.cyoda.credentials.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.cyoda.credentials.existingSecretKey | quote }}
+                path: cyoda-credentials.json
+        - name: oidc-client-secret
+          secret:
+            secretName: {{ .Values.oidc.clientSecret.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.oidc.clientSecret.existingSecretKey | quote }}
+                path: oidc-client-secret
+        - name: session-key
+          secret:
+            secretName: {{ .Values.session.key.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.session.key.existingSecretKey | quote }}
+                path: session-key
+        - name: database-url
+          secret:
+            secretName: {{ .Values.postgres.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.postgres.existingSecretKey | quote }}
+                path: database-url
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
