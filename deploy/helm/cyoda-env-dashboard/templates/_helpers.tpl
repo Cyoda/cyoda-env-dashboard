@@ -44,8 +44,8 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 Selector labels (stable across upgrades).
 */}}
 {{- define "cyoda-env-dashboard.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "cyoda-env-dashboard.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/name: {{ include "cyoda-env-dashboard.name" . | quote }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- end }}
 
 {{/*
@@ -68,10 +68,25 @@ Image reference: falls back to .Chart.AppVersion if image.tag is unset.
 {{- end }}
 
 {{/*
-The host of publicUrl, without the port. Routes take lower case only.
+The host of publicUrl, without the port. Routes take lower case and names only.
 */}}
 {{- define "cyoda-env-dashboard.publicHost" -}}
-{{- (urlParse .Values.publicUrl).hostname | lower -}}
+{{- $host := (urlParse .Values.publicUrl).hostname | lower -}}
+{{- if regexMatch "^[0-9.]+$" $host -}}
+{{- fail "publicUrl has an IP address, which cannot be the host of a route. Set gateway.hostnames or ingress.host, or switch the routing off." -}}
+{{- end -}}
+{{- $host -}}
+{{- end }}
+
+{{/*
+The host of the Ingress.
+*/}}
+{{- define "cyoda-env-dashboard.ingressHost" -}}
+{{- if .Values.ingress.host -}}
+{{- .Values.ingress.host -}}
+{{- else -}}
+{{- include "cyoda-env-dashboard.publicHost" . -}}
+{{- end -}}
 {{- end }}
 
 {{/*

@@ -1,4 +1,7 @@
 {{- if .Values.ingress.enabled }}
+{{- if .Values.gateway.enabled }}
+{{- fail "gateway.enabled and ingress.enabled are both true, but only one can be. For an Ingress, set gateway.enabled=false; it is true by default." }}
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -18,7 +21,7 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   rules:
-    - host: {{ .Values.ingress.host | default (include "cyoda-env-dashboard.publicHost" .) | quote }}
+    - host: {{ include "cyoda-env-dashboard.ingressHost" . | quote }}
       http:
         paths:
           - path: /

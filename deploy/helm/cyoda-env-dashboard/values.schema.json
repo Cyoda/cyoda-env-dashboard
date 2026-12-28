@@ -4,6 +4,10 @@
   "required": ["publicUrl", "environmentName", "cyoda", "oidc", "access", "session", "postgres", "gateway", "ingress"],
   "additionalProperties": false,
   "properties": {
+    "enabled": {
+      "description": "For the condition of a chart that depends on this one. This chart does not read it.",
+      "type": "boolean"
+    },
     "global": {
       "description": "Helm adds it when another chart depends on this one.",
       "type": "object"
@@ -29,9 +33,9 @@
     },
     "resources": {"type": "object"},
     "publicUrl": {
-      "description": "scheme://host[:port]; http for localhost and 127.0.0.1 only.",
+      "description": "scheme://host[:port], where the host is a DNS name or an IPv4 address; http for localhost and 127.0.0.1 only.",
       "type": "string",
-      "pattern": "^(https://[^/?#@\\s]+|http://(localhost|127\\.0\\.0\\.1)(:[0-9]+)?)/?$"
+      "pattern": "^(https://[A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([-A-Za-z0-9]*[A-Za-z0-9])?)*|http://(localhost|127\\.0\\.0\\.1))(:[0-9]{1,5})?/?$"
     },
     "environmentName": {"$ref": "#/$defs/text"},
     "cyoda": {
@@ -42,7 +46,7 @@
         "url": {
           "description": "scheme://host[:port]",
           "type": "string",
-          "pattern": "^https?://[^/?#@\\s]+/?$"
+          "pattern": "^https?://([-A-Za-z0-9._]+|\\[[0-9A-Fa-f:.]+\\])(:[0-9]{1,5})?/?$"
         },
         "tenant": {"$ref": "#/$defs/text"},
         "issuer": {"type": "string"},
@@ -144,11 +148,6 @@
           }
         },
         "hostnames": {"type": "array", "items": {"type": "string", "minLength": 1}}
-      },
-      "if": {"properties": {"enabled": {"const": true}}},
-      "then": {
-        "required": ["parentRefs"],
-        "properties": {"parentRefs": {"minItems": 1}}
       }
     },
     "ingress": {
@@ -159,7 +158,7 @@
         "enabled": {"type": "boolean"},
         "className": {"type": "string"},
         "host": {"type": "string"},
-        "annotations": {"type": "object"},
+        "annotations": {"$ref": "#/$defs/strings"},
         "tls": {"type": "array", "items": {"type": "object"}}
       }
     },
@@ -177,28 +176,48 @@
       "properties": {
         "create": {"type": "boolean"},
         "name": {"type": "string"},
-        "annotations": {"type": "object"}
+        "annotations": {"$ref": "#/$defs/strings"}
       }
     },
-    "podAnnotations": {"type": "object"},
-    "podLabels": {"type": "object"},
-    "nodeSelector": {"type": "object"},
+    "podAnnotations": {"$ref": "#/$defs/strings"},
+    "podLabels": {
+      "description": "Without the two labels by which the chart finds its pods.",
+      "$ref": "#/$defs/strings",
+      "properties": {
+        "app.kubernetes.io/name": false,
+        "app.kubernetes.io/instance": false
+      }
+    },
+    "nodeSelector": {"$ref": "#/$defs/strings"},
     "tolerations": {"type": "array"},
     "affinity": {"type": "object"},
     "nameOverride": {"type": "string"},
     "fullnameOverride": {"type": "string"}
   },
   "if": {
-    "properties": {"gateway": {"properties": {"enabled": {"const": true}}}}
+    "properties": {
+      "gateway": {"properties": {"enabled": {"const": true}}},
+      "ingress": {"properties": {"enabled": {"const": false}}}
+    }
   },
   "then": {
-    "properties": {"ingress": {"properties": {"enabled": {"const": false}}}}
+    "properties": {
+      "gateway": {
+        "required": ["parentRefs"],
+        "properties": {"parentRefs": {"minItems": 1}}
+      }
+    }
   },
   "$defs": {
     "text": {
       "description": "Not empty and not only blanks.",
       "type": "string",
       "pattern": "\\S"
+    },
+    "strings": {
+      "description": "Labels, annotations and the like: Kubernetes takes no numbers there.",
+      "type": "object",
+      "additionalProperties": {"type": "string"}
     },
     "duration": {
       "description": "Empty, or a positive duration such as 30s, 5m or 1h30m.",

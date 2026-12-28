@@ -10,10 +10,10 @@ Allow these two at the sign-in provider, for the client {{ .Values.oidc.clientId
 
 Routing:
 {{- if .Values.gateway.enabled }}
-  An HTTPRoute for {{ .Values.gateway.hostnames | default (list (include "cyoda-env-dashboard.publicHost" .)) | join ", " }}.
+  An HTTPRoute for {{ if .Values.gateway.hostnames }}{{ join ", " .Values.gateway.hostnames }}{{ else }}{{ include "cyoda-env-dashboard.publicHost" . }}{{ end }}.
   The Gateway needs a listener that accepts this host.
 {{- else if .Values.ingress.enabled }}
-  An Ingress for {{ .Values.ingress.host | default (include "cyoda-env-dashboard.publicHost" .) }}.
+  An Ingress for {{ include "cyoda-env-dashboard.ingressHost" . }}.
 {{- else }}
   None. Inside the cluster, the Service {{ include "cyoda-env-dashboard.fullname" . }} listens on port 80.
   {{- /* The port of an address on localhost, where a forwarded port is the address itself. */}}

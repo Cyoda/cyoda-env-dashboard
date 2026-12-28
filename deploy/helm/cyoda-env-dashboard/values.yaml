@@ -5,6 +5,9 @@
 # described in section 7 of
 # https://github.com/Cyoda/cyoda-env-dashboard/blob/main/docs/connecting-an-environment.md
 
+# There is one more key, "enabled", for a chart that depends on this one: its
+# "condition" can name it. It has no effect on this chart itself.
+
 # -- Number of dashboard pods. Each opens up to 5 connections to Postgres.
 replicas: 1
 
@@ -112,14 +115,15 @@ gateway:
   enabled: true
   # -- REQUIRED when enabled. Example: [{name: acme-gateway, namespace: gateways}]
   parentRefs: []
-  # -- Defaults to the host of publicUrl.
+  # -- Defaults to the host of publicUrl, which must be a name then, not an IP
+  # address.
   hostnames: []
 
 # -- Routing with an Ingress. Set gateway.enabled to false as well.
 ingress:
   enabled: false
   className: ""
-  # -- Defaults to the host of publicUrl.
+  # -- Defaults to the host of publicUrl, as above.
   host: ""
   annotations: {}
   # -- Example: [{hosts: [dashboard.acme.example], secretName: acme-tls}]
@@ -136,6 +140,7 @@ serviceAccount:
   annotations: {}
 
 podAnnotations: {}
+# -- Not app.kubernetes.io/name and app.kubernetes.io/instance; the chart sets them.
 podLabels: {}
 nodeSelector: {}
 tolerations: []
