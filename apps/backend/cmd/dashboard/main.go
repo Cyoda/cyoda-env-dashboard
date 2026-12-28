@@ -1,6 +1,6 @@
 // Command dashboard serves the dashboard's web pages and passes the calls of
 // signed-in people on to cyoda-go. "dashboard healthcheck" asks a running one
-// whether it is ready.
+// whether it is ready, and "dashboard version" says which build it is.
 package main
 
 import (
@@ -40,6 +40,9 @@ const (
 	leaveAfter    = 9 * time.Second
 )
 
+// The build sets these with -ldflags -X. A build without them has neither.
+var version, commit string
+
 // databaseWait is how long the database may take to come up. Shorter in a test.
 var databaseWait = 30 * time.Second
 
@@ -61,8 +64,22 @@ func command(ctx context.Context, args []string, getenv func(string) string, out
 		return run(ctx, getenv, out, func(string) {})
 	case len(args) == 1 && args[0] == "healthcheck":
 		return healthcheck(getenv)
+	case len(args) == 1 && args[0] == "version":
+		line := "cyoda-env-dashboard " + versionName()
+		if commit != "" {
+			line += " (" + commit + ")"
+		}
+		_, err := fmt.Fprintln(out, line)
+		return err
 	}
-	return errors.New(`the only argument known is "healthcheck"`)
+	return errors.New(`the only arguments known are "healthcheck" and "version"`)
+}
+
+func versionName() string {
+	if version == "" {
+		return "development build"
+	}
+	return version
 }
 
 // run serves until ctx ends, and then returns within 10 seconds. It calls ready
@@ -110,7 +127,11 @@ func run(ctx context.Context, getenv func(string) string, out io.Writer, ready f
 	}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(listener) }()
-	logger.Info("the dashboard is ready", "environment", cfg.EnvironmentName, "address", listener.Addr().String())
+	started := []any{"environment", cfg.EnvironmentName, "address", listener.Addr().String(), "version", versionName()}
+	if commit != "" {
+		started = append(started, "commit", commit)
+	}
+	logger.Info("the dashboard is ready", started...)
 	ready(listener.Addr().String())
 
 	select {

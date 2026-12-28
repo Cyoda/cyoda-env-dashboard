@@ -153,6 +153,15 @@ func TestLogLines(t *testing.T) {
 	if !seen["INFO"] || !seen["WARNING"] || !seen["ERROR"] {
 		t.Errorf("severities %v", seen)
 	}
+	var versions []any
+	for _, m := range s.log.lines(t) {
+		if m["message"] == "the dashboard is ready" {
+			versions = append(versions, m["version"])
+		}
+	}
+	if len(versions) != 1 || versions[0] != "development build" {
+		t.Errorf("versions of the ready line %v", versions)
+	}
 	if e := s.log.event(t, "write"); len(e) != 1 || e[0]["message"] != "audit" || e[0]["person"] != "alice" || e[0]["status"] != float64(502) {
 		t.Errorf("write events %v", e)
 	}
@@ -589,8 +598,26 @@ func TestArguments(t *testing.T) {
 	err := command(t.Context(), []string{"healtcheck"}, nothing, io.Discard)
 	if err == nil || errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "DASHBOARD_") {
 		t.Errorf("a mistyped subcommand: %v", err)
+	} else if !strings.Contains(err.Error(), `"healthcheck"`) || !strings.Contains(err.Error(), `"version"`) {
+		t.Errorf("the known arguments are not named: %v", err)
 	}
 	if err := command(t.Context(), nil, nothing, io.Discard); err == nil || !strings.Contains(err.Error(), "DASHBOARD_PUBLIC_URL") {
 		t.Errorf("no argument: %v", err)
+	}
+}
+
+// Not parallel: it sets what the build sets.
+func TestVersion(t *testing.T) {
+	defer func(v, c string) { version, commit = v, c }(version, commit)
+	nothing := func(string) string { return "" }
+	for _, c := range []struct{ version, commit, want string }{
+		{"", "", "cyoda-env-dashboard development build\n"},
+		{"0.1.0", "a1b2c3d", "cyoda-env-dashboard 0.1.0 (a1b2c3d)\n"},
+	} {
+		version, commit = c.version, c.commit
+		var out strings.Builder
+		if err := command(t.Context(), []string{"version"}, nothing, &out); err != nil || out.String() != c.want {
+			t.Errorf("version %q, commit %q: %q, %v", c.version, c.commit, out.String(), err)
+		}
 	}
 }
