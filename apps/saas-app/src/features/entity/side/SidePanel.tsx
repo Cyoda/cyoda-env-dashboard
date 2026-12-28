@@ -2,7 +2,7 @@ import { useMemo, useState, type CSSProperties, type Ref } from 'react';
 import { Button, theme, Typography } from 'antd';
 import { useDarkTheme, useValueColours } from '../../../components/themeMode';
 import { editsOf, misfitShape, onlyNull, type TreeEditor } from '../edit/useDraft';
-import { pickable } from '../lib/conditions';
+import { FIND_HINT, FIND_ON_HINT, pickable } from '../lib/conditions';
 import { OffButton } from '../OffButton';
 import { formatJson, getAt, kindOf, showValue, type Json } from '../lib/json';
 import { typesLabel, uniqueKeysOf, type Model } from '../../../api/schema/model';
@@ -39,9 +39,9 @@ export interface SidePanelProps {
   note?: string;
   /** Whether the selected field is ticked to find entities. */
   picked?: boolean;
-  /** Adds the field to the search or takes it out; without it, finding entities is not offered. */
+  /** Ticks the field to find entities, or takes the tick back; without it, finding entities is not offered. */
   onPick?(row: Row): void;
-  /** Why the field cannot be ticked: Add to the search is then off, with the reason. */
+  /** Why the field cannot be ticked: Find matches is then off, with the reason. */
   pickOff?: string;
 }
 
@@ -276,12 +276,14 @@ export function SidePanel(props: SidePanelProps) {
             </Button>
           )}
           {onPick && pickable(row) && (
-            // One button whose name says what it does: no pressed state besides. A tick can always be taken back.
+            // A toggle with one name: pressed while the field is ticked. A tick can always be taken back.
             <OffButton
               size="small"
-              label={picked ? 'Remove from the search' : 'Add to the search'}
+              label="Find matches"
+              on={picked === true}
               off={!picked && pickOff !== undefined}
               reason={picked ? undefined : pickOff}
+              hint={picked ? FIND_ON_HINT : FIND_HINT}
               onClick={() => onPick(row)}
             />
           )}

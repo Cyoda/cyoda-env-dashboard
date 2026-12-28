@@ -4,6 +4,7 @@ import { Button, Checkbox } from 'antd';
 import { CaretDownOutlined, CaretRightOutlined } from '@ant-design/icons';
 import { editsOf, type TreeEditor } from '../edit/useDraft';
 import { typesLabel } from '../../../api/schema/model';
+import { FIND_HINT, FIND_ON_HINT } from '../lib/conditions';
 import type { Row } from '../lib/rows';
 import { indentOf, isEachElement } from './layout';
 import type { TreeProps } from './Tree';
@@ -113,7 +114,7 @@ export const RowView = memo(function RowView({
         <span
           className="entity-tree__pick"
           aria-hidden="true"
-          title={pickOff}
+          title={pickOff ?? (picked ? FIND_ON_HINT : FIND_HINT)}
           onMouseDown={keepFocus}
           onClick={(e) => e.stopPropagation()}
         >

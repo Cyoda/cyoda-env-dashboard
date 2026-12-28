@@ -399,35 +399,38 @@ describe('Entities — the results of a search with conditions', () => {
     expect(screen.getByText('Page 1 of 61')).toBeInTheDocument();
   });
 
-  it('an advanced search adds to the chips and takes the place of an earlier one', async () => {
-    const user = userEvent.setup();
-    plainList();
-    renderAt(withFind({ ...REQUEST, conditions: [REQUEST.conditions[2], { text: 'Advanced search', condition: sea }] }));
-    await user.click(screen.getByRole('button', { name: 'Advanced search' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Advanced search' });
-    await user.clear(within(drawer).getByRole('textbox'));
-    await user.click(within(drawer).getByRole('textbox'));
-    await user.paste(JSON.stringify(amount));
-    await user.click(within(drawer).getByRole('button', { name: 'Search' }));
-    expect(chips()).toEqual(['state = SENT', 'Advanced search']);
-    expect(JSON.stringify(lastSearch()[1])).toBe(JSON.stringify({ type: 'group', operator: 'AND', conditions: [sent, amount] }));
-  });
-
-  it('Advanced search opens with the typed search shown, every digit', async () => {
-    const user = userEvent.setup();
-    plainList();
-    renderAt(withFind({ ...REQUEST, conditions: [REQUEST.conditions[2], { text: 'Advanced search', condition: amount }] }));
-    await user.click(screen.getByRole('button', { name: 'Advanced search' }));
-    const drawer = await screen.findByRole('dialog', { name: 'Advanced search' });
-    const text = (within(drawer).getByRole('textbox') as HTMLTextAreaElement).value;
-    expect(text).toBe(JSON.stringify(amount, null, 2));
-    expect(text).toContain(`"value": ${BIG}`);
-  });
-
-  it('Advanced search opens with the example when the search has no typed part', async () => {
+  it('Advanced search opens with the whole search, every digit, and searches what it then says', async () => {
     const user = userEvent.setup();
     plainList();
     renderAt(withFind(REQUEST));
+    const open = async () => {
+      await user.click(screen.getByRole('button', { name: 'Advanced search' }));
+      const drawer = await screen.findByRole('dialog', { name: 'Advanced search' });
+      return { drawer, box: within(drawer).getByRole('textbox') as HTMLTextAreaElement };
+    };
+    const all = (...conditions: unknown[]) => ({ type: 'group', operator: 'AND', conditions });
+    let { drawer, box } = await open();
+    expect(box.value).toBe(JSON.stringify(all(amount, sea, sent), null, 2));
+    expect(box.value).toContain(`"value": ${BIG}`);
+
+    // One condition taken out, one put in: the others keep their chips, and none is searched twice.
+    const other = { type: 'simple', jsonPath: '$.ref', operatorType: 'EQUALS', value: 'R1' };
+    await user.clear(box);
+    await user.click(box);
+    await user.paste(JSON.stringify(all(amount, sent, other)));
+    await user.click(within(drawer).getByRole('button', { name: 'Search' }));
+    expect(chips()).toEqual([REQUEST.conditions[0].text, 'state = SENT', 'Advanced search']);
+    expect(JSON.stringify(lastSearch()[1])).toBe(JSON.stringify(all(amount, sent, other)));
+
+    // Opened again, it has the new one too.
+    ({ drawer, box } = await open());
+    expect(box.value).toBe(JSON.stringify(all(amount, sent, other), null, 2));
+  });
+
+  it('Advanced search opens with the example when there is no search', async () => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(ADDRESS);
     await user.click(screen.getByRole('button', { name: 'Advanced search' }));
     const drawer = await screen.findByRole('dialog', { name: 'Advanced search' });
     expect((within(drawer).getByRole('textbox') as HTMLTextAreaElement).value).toContain('"jsonPath": "$.field"');

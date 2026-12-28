@@ -25,7 +25,7 @@ export interface AdvancedSearchDrawerProps {
   open: boolean;
   onClose: () => void;
   onSearch: (criterion: QueryCondition) => void;
-  /** The typed search in force, shown when the drawer opens; the example when there is none. */
+  /** The whole search in force, shown when the drawer opens; the example when there is none. */
   initial?: QueryCondition;
   /** A search that lacks its value, shown instead, with the cursor at `at`, where the value goes. */
   draft?: { text: string; at: number };

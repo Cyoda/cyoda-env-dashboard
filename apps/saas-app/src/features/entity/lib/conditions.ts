@@ -20,6 +20,11 @@ export type { GroupCondition };
 
 export { NUMBERS_OFF };
 
+/** What ticking a field does, on its box and on the button of the side panel. */
+export const FIND_HINT = 'Find entities with the same value in this field. Add more fields to narrow it down.';
+/** The same for a ticked field. */
+export const FIND_ON_HINT = 'This field is used to find entities. Press again to leave it out.';
+
 /** A set, simple value of the shown version, at a path cyoda-go can search, `null` too; maybe off in this browser. */
 export function pickable(row: Row): boolean {
   return row.set && row.shape === 'leaf' && row.change !== 'removed' && searchPath(row.path, 'any') !== undefined;

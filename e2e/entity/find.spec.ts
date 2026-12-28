@@ -93,6 +93,22 @@ test('ticks a value and a field in a list, counts, shows them in the list and op
   await page.goBack();
   await expect(found(page)).toHaveText('2 found');
   await expect(results).toHaveCount(2);
+
+  // Advanced search starts with these conditions, and what it says takes their place.
+  await page.getByRole('button', { name: 'Advanced search' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Advanced search' });
+  const typed = drawer.getByRole('textbox', { name: 'Search criterion' });
+  const criterion = JSON.parse(await typed.inputValue());
+  expect(criterion.conditions.map((c: { jsonPath: string; value: string }) => [c.jsonPath, c.value])).toEqual([
+    ['$.code', 'A1'],
+    ['$.legs[*].from', 'JFK'],
+  ]);
+  criterion.conditions[0].value = 'B2';
+  await typed.fill(JSON.stringify(criterion));
+  await drawer.getByRole('button', { name: 'Search' }).click();
+  await expect(chips(page).getByRole('listitem')).toHaveText(['$.legs[*].from = "JFK"', /^Advanced search/]);
+  await expect(found(page)).toHaveText('1 found');
+  await expect(page.getByRole('row', { name: new RegExp(ids.otherCode) })).toBeVisible();
 });
 
 test('12345678901234567890 finds only its own entity, not one a rounded number would', async ({ page, cyoda, model }) => {
@@ -219,8 +235,11 @@ test('at 1440 x 900 the page fits the window: with a field added from the side p
   const id = await storeEntity(cyoda, model, MANY);
   await openEntity(page, id);
   await row(page, '$.code').click();
-  await panel(page).getByRole('button', { name: 'Add to the search' }).click();
-  await expect(panel(page).getByRole('button', { name: 'Remove from the search' })).toBeFocused();
+  await panel(page).getByRole('button', { name: 'Find matches', pressed: false }).click();
+  const find = panel(page).getByRole('button', { name: 'Find matches', pressed: true });
+  await expect(find).toBeFocused();
+  // It looks pressed: in the colour of the selected row.
+  await expect(find).toHaveCSS('background-color', await row(page, '$.code').evaluate((el) => getComputedStyle(el).backgroundColor));
   await expect(count(page)).toHaveText('1 entity matches');
 
   // The window does not scroll: the tree and the side panel scroll inside, and the tray is in view.
@@ -237,7 +256,7 @@ test('at 1440 x 900 the page fits the window: with a field added from the side p
   }
 
   // Taking it back from the side panel closes the tray.
-  await panel(page).getByRole('button', { name: 'Remove from the search' }).click();
+  await panel(page).getByRole('button', { name: 'Find matches', pressed: true }).click();
   await expect(tray(page)).toHaveCount(0);
   await expect(row(page, '$.code')).toHaveAttribute('aria-checked', 'false');
 });
