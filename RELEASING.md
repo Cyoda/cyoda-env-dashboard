@@ -59,7 +59,9 @@ tag, and publishes the GitHub release. Then:
   [GitHub release](https://github.com/Cyoda/cyoda-env-dashboard/releases), and add
   by hand what an adopter must do or know when upgrading.
 - If Postgres in `deploy/docker/compose.yaml` has another major version than in the
-  release before, it does not start with the old volume. Then add this to the notes:
+  last stable release, it does not start with the old volume. Check that
+  `docs/installing.md` names the new version as the tested one, and add this to the
+  notes:
 
   > **Compose:** this release has a new major version of Postgres. Before you replace
   > `compose.yaml`, run `docker compose down --volumes`. This removes the sessions, so

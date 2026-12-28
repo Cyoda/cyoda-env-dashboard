@@ -37,7 +37,7 @@ cleanup() {
     docker compose down --volumes --timeout 5 >/dev/null 2>&1 ||
       printf 'warning: the Compose project %s was not removed\n' "$COMPOSE_PROJECT_NAME" >&2
   fi
-  docker rm -f "$OTHER" >/dev/null 2>&1 || true
+  docker rm -f -v "$OTHER" >/dev/null 2>&1 || true
   docker network rm "$OTHER" >/dev/null 2>&1 || true
   docker rmi "$TAG" >/dev/null 2>&1 || true
   cd /

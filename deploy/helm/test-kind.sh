@@ -218,7 +218,7 @@ cd "$WORK"
 # --- the cluster -----------------------------------------------------------
 
 clusters=$(kind get clusters 2>kind.log) || fail "the clusters cannot be listed" "$(cat kind.log)"
-if printf '%s\n' "$clusters" | grep -qx "$CLUSTER"; then
+if grep -qx "$CLUSTER" <<<"$clusters"; then
   kind get kubeconfig --name "$CLUSTER" >"$KUBECONFIG"
 else
   kind create cluster --name "$CLUSTER" --image "$NODE_IMAGE" --kubeconfig "$KUBECONFIG" --wait 120s \
