@@ -204,7 +204,8 @@ as well.
 
 Cloud Run does not pull images from `ghcr.io`. Bring the image into Artifact
 Registry in one of two ways. The project here is `acme-project`, the region
-`europe-west1`.
+`europe-west1`. For `<version>`, take one from the
+[releases](https://github.com/Cyoda/cyoda-env-dashboard/releases).
 
 - **A remote repository** fetches each version when it is first used:
 
@@ -216,18 +217,19 @@ Registry in one of two ways. The project here is `acme-project`, the region
   ```
 
   The image is then
-  `europe-west1-docker.pkg.dev/acme-project/ghcr/cyoda/cyoda-env-dashboard:0.1.0`.
+  `europe-west1-docker.pkg.dev/acme-project/ghcr/cyoda/cyoda-env-dashboard:<version>`.
 
 - **A copy** in a Docker repository that you have already, here `images`:
 
   ```bash
+  VERSION=<version>
   gcloud auth configure-docker europe-west1-docker.pkg.dev
   docker buildx imagetools create \
-    -t europe-west1-docker.pkg.dev/acme-project/images/cyoda-env-dashboard:0.1.0 \
-    ghcr.io/cyoda/cyoda-env-dashboard:0.1.0
+    -t "europe-west1-docker.pkg.dev/acme-project/images/cyoda-env-dashboard:$VERSION" \
+    "ghcr.io/cyoda/cyoda-env-dashboard:$VERSION"
   ```
 
-  The copy has the same digest. The signature stays at `ghcr.io`, so check it
+  The copy has the same digest. The signatures stay at `ghcr.io`, so check them
   there.
 
 Then follow [the section on Cloud Run](../apps/backend/README.md#cloud-run) in the
@@ -237,10 +239,11 @@ README of the backend. It says how to set up secrets, probes and limits.
 
 The release workflow of this repository signs each image. To check that an image
 comes from there, you need [cosign](https://docs.sigstore.dev/cosign/) 3 or later;
-older versions do not find the signature:
+older versions do not find the signature. `<version>` is the one that you install:
 
 ```bash
-cosign verify ghcr.io/cyoda/cyoda-env-dashboard:0.1.0 \
+VERSION=<version>
+cosign verify "ghcr.io/cyoda/cyoda-env-dashboard:$VERSION" \
   --certificate-identity-regexp '^https://github.com/Cyoda/cyoda-env-dashboard/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -249,8 +252,24 @@ It fails if there is no such signature. Otherwise it prints the digest of the im
 as `docker-manifest-digest`.
 
 A tag can be moved to another image, a digest cannot. To run exactly the image that
-you checked, add its digest to the version: `0.1.0@sha256:...`. With Compose, that
+you checked, add its digest to the version: `<version>@sha256:...`. With Compose, that
 is the value of `DASHBOARD_VERSION`; with Helm, that of `image.tag`.
+
+### What the image contains
+
+The workflow also signs a list of the packages in the image, an SBOM in the format
+SPDX. This checks its signature and writes the list into `sbom.spdx.json`. It needs
+[jq](https://jqlang.org), and `VERSION` from above:
+
+```bash
+cosign verify-attestation "ghcr.io/cyoda/cyoda-env-dashboard:$VERSION" \
+  --type spdxjson \
+  --certificate-identity-regexp '^https://github.com/Cyoda/cyoda-env-dashboard/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com |
+  jq -s '.[0].payload | @base64d | fromjson | .predicate' > sbom.spdx.json
+```
+
+If the check fails, cosign says so and the file stays empty.
 
 ## Upgrading and going back
 

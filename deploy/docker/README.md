@@ -1,7 +1,8 @@
 # The dashboard with Docker Compose
 
 Runs a released dashboard, with a Postgres for its sessions, on one machine.
-You need Docker with Compose, `curl` and `openssl`.
+You need Docker with Compose 2.17 or later, also 5, `curl` and `openssl`.
+`docker compose version` shows yours.
 
 This page holds only what is particular to Compose. Read these two first:
 
@@ -12,17 +13,18 @@ This page holds only what is particular to Compose. Read these two first:
 
 ## 1. Download
 
-Choose a version from the
-[releases](https://github.com/Cyoda/cyoda-env-dashboard/releases) and download
-its files into a folder of their own:
+Download the files of the newest release into a folder of their own:
 
 ```bash
-VERSION=0.1.0
 mkdir cyoda-env-dashboard && cd cyoda-env-dashboard
-curl -fLO "https://github.com/Cyoda/cyoda-env-dashboard/releases/download/v$VERSION/compose.yaml"
-curl -fLO "https://github.com/Cyoda/cyoda-env-dashboard/releases/download/v$VERSION/example.env"
+curl -fLO "https://github.com/Cyoda/cyoda-env-dashboard/releases/latest/download/compose.yaml"
+curl -fLO "https://github.com/Cyoda/cyoda-env-dashboard/releases/latest/download/example.env"
 cp example.env .env
 ```
+
+For another version from the
+[releases](https://github.com/Cyoda/cyoda-env-dashboard/releases), write
+`download/v<version>` instead of `latest/download` in both addresses.
 
 ## 2. Settings
 
@@ -142,11 +144,14 @@ one, run `docker compose down --volumes`, make `postgres-password` and
 
 ## Upgrading
 
-Change `DASHBOARD_VERSION` in `.env` and run `docker compose up -d --wait`. To go
-back, do the same with the old version. The sessions are kept.
+Read the notes of the
+[releases](https://github.com/Cyoda/cyoda-env-dashboard/releases) first. Then change
+`DASHBOARD_VERSION` in `.env` and run `docker compose up -d --wait`. To go back, do
+the same with the old version. The sessions are kept, unless the notes tell you to
+remove the volume.
 
-Another release may come with a changed `compose.yaml`. Download it again with the
-new version, and keep changes of your own in `compose.override.yaml`.
+Another release may come with a changed `compose.yaml`. Download that of the new
+version, and keep changes of your own in `compose.override.yaml`.
 
 ## Removing
 

@@ -91,7 +91,8 @@ hand; cyoda-go has a bot for this, which is not worth it here yet. **[call]** `C
 both, so the first release needs no such pull request. The Compose file needs none at any release, because it takes
 the version from the settings file.
 
-A version that was published is never replaced. A bad one is followed by the next number.
+A version that was published is never replaced. A bad one is followed by the next number. The first tag is
+`v0.1.0-rc.1`, because some steps can only be tried by a real tag.
 
 A new `RELEASING.md` holds these steps and the one-time set-up, the branch `gh-pages` with
 GitHub Pages switched on for it (done on 2026-12-27), and, for Paul, after the first release check that the package on ghcr.io is public.
@@ -156,7 +157,8 @@ provider, cyoda-go, Postgres) differs everywhere. **[call]**
 - The pod runs as non-root with a read-only file system, no capabilities and no service account token, and passes
   the "restricted" Pod Security Standard.
 - **Probes:** liveness `/health/live`, readiness `/health/ready`. The start-up probe allows at least 60 seconds,
-  because the program itself waits up to 30 for the database.
+  because the program itself waits up to 30 for the database. Before a pod is told to stop, it sleeps for 5 seconds,
+  so that it gets no new requests while it stops.
 
 - **For what is not foreseen:** `extraEnv`, as in cyoda-go's chart, and `extraVolumes` with `extraVolumeMounts`.
 

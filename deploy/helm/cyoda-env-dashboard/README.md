@@ -115,7 +115,14 @@ it. The file holds no secret. All values are [listed below](#all-values).
 ```bash
 helm repo add cyoda-env-dashboard https://cyoda.github.io/cyoda-env-dashboard
 helm repo update
-helm install dashboard cyoda-env-dashboard/cyoda-env-dashboard --version 0.1.0 \
+helm search repo cyoda-env-dashboard/cyoda-env-dashboard
+```
+
+The last command shows the newest version of the chart, under `CHART VERSION`. Put it
+in place of `<version>`:
+
+```bash
+helm install dashboard cyoda-env-dashboard/cyoda-env-dashboard --version <version> \
   -n dashboard -f values.yaml --wait
 helm test dashboard -n dashboard
 ```
@@ -228,7 +235,7 @@ helm search repo cyoda-env-dashboard/cyoda-env-dashboard --versions
 Then, with the version you chose:
 
 ```bash
-helm upgrade dashboard cyoda-env-dashboard/cyoda-env-dashboard --version 0.1.0 \
+helm upgrade dashboard cyoda-env-dashboard/cyoda-env-dashboard --version <version> \
   -n dashboard -f values.yaml --wait
 ```
 
@@ -282,7 +289,7 @@ These are about Kubernetes only:
 | --- | --- | --- |
 | `replicas` | `1` | Number of pods |
 | `image.repository` | `ghcr.io/cyoda/cyoda-env-dashboard` | For a copy in a registry of your own |
-| `image.tag` | the chart's `appVersion` | May have a digest: `0.1.0@sha256:...` |
+| `image.tag` | the chart's `appVersion` | May have a digest: `<version>@sha256:...` |
 | `image.pullPolicy` | `IfNotPresent` | |
 | `imagePullSecrets` | `[]` | For a registry of your own |
 | `resources` | 50m CPU and 64 MiB; at most 256 MiB | Requests and limits |
