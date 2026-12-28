@@ -40,7 +40,7 @@ So the dashboard is offered in the ways cyoda-go itself is offered: an image, Co
 - A default password, session key or other secret that adopters end up sharing.
 - A release whose image never passed the tests, or one that runs on only one of its two platforms.
 - An adopter is moved to a new version without having asked.
-- The chart or the Compose file names an image that does not exist.
+- A published chart or Compose file names an image that does not exist.
 - The name of a private project that uses the dashboard appears in this public repository.
 
 ## 5. The image
@@ -48,7 +48,7 @@ So the dashboard is offered in the ways cyoda-go itself is offered: an image, Co
 - Published as `ghcr.io/cyoda/cyoda-env-dashboard:<version>`, for `linux/amd64` and `linux/arm64`.
 - `apps/backend/Dockerfile` stays where it is and stays the only Dockerfile. Both build stages run on the
   builder's own platform and Go cross-compiles, so that nothing is compiled under emulation. **[call]**
-- Tags are exact versions only. There is no `latest`, `0` or `0.1` tag, which differs from cyoda-go. The
+- Tags are exact versions only. There is no `latest` tag, which differs from cyoda-go, and no `0` or `0.1`. The
   documentation shows how to pin by digest. **[call]**, shown to Paul.
 - It carries the usual `org.opencontainers.image.*` labels: source, version, revision, created, licenses.
 
@@ -59,7 +59,9 @@ So the dashboard is offered in the ways cyoda-go itself is offered: an image, Co
   "Branch Name", which says nothing in a release. Without the arguments the dialog shows "development build"
   for the version and leaves the other two out, instead of today's invented "1.0.0", "main" and current time.
 - **Backend:** `/dashboard version` prints the version and commit and exits 0, without any setting. The
-  start-up log line carries both. No HTTP route shows the version to people who are not signed in. **[call]**
+  start-up log line carries both. **[call]**
+- The version is not a secret: it is part of the web build, which anyone who reaches the dashboard can load. It is
+  only not displayed before sign-in, and no route is added for it. **[call]**
 
 ## 6. Releasing
 
@@ -70,27 +72,29 @@ image and the chart are released by separate tags, as in cyoda-go.
 
 1. refuses a tag that is not SemVer, or whose commit is not on `main`;
 2. runs all of the existing CI, by calling it, and goes on only if it passes;
-3. builds and pushes both platforms;
-4. runs `/dashboard version` from the pushed image on each platform and compares the version;
+3. builds both platforms and pushes them by digest, without a version tag;
+4. tests that digest: `/dashboard version` on each platform, and the Compose test of section 10 on amd64;
 5. signs the image with cosign (keyless) and attaches an SBOM, and puts a Trivy report into the job summary
    without failing on findings, all as cyoda-go does; **[call]**
-6. creates the GitHub release with generated notes, as the last step, so that a release that exists is a
-   release that works. A version with a suffix, such as `0.2.0-rc.1`, is marked as a pre-release.
+6. puts the version tag on the tested digest, and creates the GitHub release with generated notes. Until then
+   nothing is visible under the version, so a run that fails can be repeated. The Compose file, its example
+   settings and its README are attached to the release, with this version filled in. A version with a suffix, such as `0.2.0-rc.1`, is marked as a pre-release.
 
 **Chart: tag `cyoda-env-dashboard-<chart version>`.** A second workflow checks that the tag equals the version
-in `Chart.yaml` and that the image named by `appVersion` exists, then publishes with chart-releaser to GitHub
+in `Chart.yaml` and that the image named by `appVersion` exists, publishes with chart-releaser to GitHub
 Pages, as cyoda-go does. The repository address is `https://cyoda.github.io/cyoda-env-dashboard`. The chart's
-GitHub release is never marked "Latest".
+GitHub release is never marked "Latest". At the end the workflow fetches the chart from the public address, because
+chart-releaser can skip a chart it believes unchanged and still succeed.
 
-**Between the two**, one ordinary pull request raises `appVersion` and `version` in `Chart.yaml` and the
-image version in the Compose file. It is made by hand; cyoda-go has a bot for this, which is not worth it here
-yet. **[call]** CI checks that the Compose file and `appVersion` name the same version. The first
-version of both files already says `0.1.0`, so the first release needs no such pull request.
+**Between the two**, one ordinary pull request raises `appVersion` and `version` in `Chart.yaml`. It is made by
+hand; cyoda-go has a bot for this, which is not worth it here yet. **[call]** `Chart.yaml` starts with `0.1.0` for
+both, so the first release needs no such pull request. The Compose file needs none at any release, because it takes
+the version from the settings file.
 
 A version that was published is never replaced. A bad one is followed by the next number.
 
-A new `RELEASING.md` holds these steps and the one-time set-up, which Paul does: switch on GitHub Pages for the
-branch `gh-pages`, and after the first release check that the package on ghcr.io is public.
+A new `RELEASING.md` holds these steps and the one-time set-up, which Paul does: create the
+empty branch `gh-pages` and switch on GitHub Pages for it, and after the first release check that the package on ghcr.io is public.
 
 Workflows keep this repository's habits: actions pinned by commit, and each job with only the permissions it
 needs.
@@ -98,10 +102,11 @@ needs.
 ## 7. Compose
 
 `deploy/docker/compose.yaml`, with an example settings file and a short README beside it. The adopter
-downloads these files; none of them needs the rest of the repository.
+downloads them from the GitHub release; none of them needs the rest of the repository.
 
 - **Services:** the dashboard from the published image, and Postgres for its sessions. **[Paul]**
-- **Settings** come from an `.env` file that the adopter copies from the example. The example lists the required
+- **Settings** come from an `.env` file that the adopter copies from the example. The image version is one of them, so
+  an upgrade is a change of one line. The example lists the required
   settings first, then the optional ones with their defaults.
 - **Secrets** are files in a `secrets` folder next to the Compose file: the two files the environment hands over,
   under the names `docs/connecting-an-environment.md` gives them, and the session key, the database password and
@@ -153,18 +158,25 @@ provider, cyoda-go, Postgres) differs everywhere. **[call]**
 - **Probes:** liveness `/health/live`, readiness `/health/ready`. The start-up probe allows at least 60 seconds,
   because the program itself waits up to 30 for the database.
 
+- **For what is not foreseen:** `extraEnv`, as in cyoda-go's chart, and `extraVolumes` with `extraVolumeMounts`.
+
 `kubeVersion` is the same as in cyoda-go's chart. The chart starts at version `0.1.0`.
 
 ## 9. Documentation
 
 - `docs/connecting-an-environment.md` stays the one description of what an environment provides, of all settings and
-  of rotation. Where it speaks of the local run only, it also covers installed dashboards.
+  of rotation. Where it speaks of the local run only, it also covers installed dashboards. With Compose, a replaced
+  credentials file needs a restart, because each secret is a mount of a single file; the document says so.
 - A new `docs/installing.md` starts there and holds what is common: choosing between Compose, Helm and Cloud Run,
   making the session key, the Postgres database, HTTPS, checking the image's signature, upgrading and going back.
   It links to the READMEs of the Compose file and the chart, which hold only what is particular to them.
+- **A private certificate authority**, for the provider, cyoda-go or Postgres, is likely in companies. It needs no
+  change of the backend: Go reads additional certificates from the directory in `SSL_CERT_DIR`. `docs/installing.md`
+  shows this for Compose and Helm. **[call]**
 - For Cloud Run it says that Cloud Run does not pull from `ghcr.io`: use an Artifact Registry remote repository or
   copy the image, then follow `apps/backend/README.md`.
-- The README leads with installing a release; building from source moves below it. It states the supported cyoda-go
+- The README leads with installing a release; building from source moves below it. This change is merged only after the
+  first release exists. It states the supported cyoda-go
   versions, as today.
 - All examples use invented names.
 
@@ -181,6 +193,8 @@ On every pull request, against an image built from the branch:
   "restricted" standard, run `helm test`, and make the same requests as for Compose. Routing is checked by rendering
   only; no gateway is installed. **[call]**
 - **Version:** unit tests for the dialog with and without the build arguments, and for `/dashboard version`.
+- **Private certificate authority:** one test shows that the documented set-up makes the image accept a server whose
+  certificate comes from such an authority, and that public ones still work.
 - **Both platforms:** the arm64 image is built on pull requests too, not only at a release.
 
 Sign-in itself is not repeated here: the browser tests cover it with the same Dockerfile, on Zitadel and Keycloak.
@@ -188,8 +202,8 @@ Sign-in itself is not repeated here: the browser tests cover it with the same Do
 ## 11. Done when
 
 `v0.1.0` and `cyoda-env-dashboard-0.1.0` are published, and both installs were followed once from the published
-documentation alone, on a machine without this repository, up to a person signed in and seeing the models. Pushing
-the tags is Paul's decision.
+documentation alone, in a folder outside this repository, up to a person signed in and seeing the models. The builder
+does this, with the demo's provider and cyoda-go, and a kind cluster for Helm. Pushing the tags is Paul's decision.
 
 ## 12. Left to the builder
 
