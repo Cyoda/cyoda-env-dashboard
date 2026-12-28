@@ -43,7 +43,7 @@ tag, and publishes the GitHub release. Then:
 
 - Read the Trivy report in the summary of the run. Findings do not stop the
   release. If one matters, fix it and release the next version.
-- Read the generated notes of the
+- Read the notes of the
   [GitHub release](https://github.com/Cyoda/cyoda-env-dashboard/releases), and add
   by hand what an adopter must do or know when upgrading.
 - After the first release only: [make the package public](#one-time-set-up).
@@ -122,8 +122,9 @@ git tag -d v0.2
 
 **The repository needs a fix:** merge the fix and release the next number. Do not
 move a tag, because parts of the version may be published already. The tag of the
-failed version can stay. The notes of the next release start at the last version
-that has a GitHub release, so no change is lost.
+failed version can stay: the notes of the next release start at the last version
+that has a GitHub release, and those of a stable version at the last stable one. If
+there is none, the notes only link to all changes.
 
 ## One-time set-up
 

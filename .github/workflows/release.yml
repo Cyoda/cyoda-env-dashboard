@@ -327,25 +327,37 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          options=(--verify-tag --title "$TAG" --generate-notes)
-          options+=(--notes "Image: \`$IMAGE:$VERSION@$DIGEST\`")
+          options=(--verify-tag --title "$TAG")
           case "$VERSION" in *-*) options+=(--prerelease) ;; esac
+          notes="Image: \`$IMAGE:$VERSION@$DIGEST\`"
+
           # The notes start at the newest version in the history that was really
           # released: not at a tag whose run failed, nor at one of the chart. Those of
-          # a stable version also cover its pre-releases. The first release has no
-          # start.
+          # a stable version also cover its pre-releases.
           released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '.[] | select(.draft | not) | .tag_name')
           tags=$(git -c versionsort.suffix=- tag --merged HEAD --list 'v[0-9]*' --sort=-version:refname)
+          start=
+          first="the first release"
           while read -r tag; do
-            if [ -z "$tag" ] || [ "$tag" = "$TAG" ]; then continue; fi
+            if [ "$tag" = "$TAG" ] || ! grep -qxF -- "$tag" <<<"$released"; then continue; fi
             case "$VERSION/$tag" in
               *-*/*) ;;
-              */*-*) continue ;;
+              */*-*)
+                first="the first stable release"
+                continue
+                ;;
             esac
-            if grep -qxF -- "$tag" <<<"$released"; then
-              options+=(--notes-start-tag "$tag")
-              break
-            fi
+            start=$tag
+            break
           done <<<"$tags"
+
+          # Without a start, GitHub would choose one itself, also a tag that was never
+          # released, and changes would be missing. So nothing is generated then.
+          if [ -n "$start" ]; then
+            options+=(--generate-notes --notes-start-tag "$start")
+          else
+            notes+=$'\n\n'"This is $first. [All changes up to it](https://github.com/$GITHUB_REPOSITORY/commits/$TAG)"
+          fi
+          options+=(--notes "$notes")
           gh release create "$TAG" "${options[@]}" "$RUNNER_TEMP"/files/*
