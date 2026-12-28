@@ -54,3 +54,6 @@ deploy/local/secrets/
 deploy/local/targets/*
 !deploy/local/targets/example.env
 !deploy/local/targets/demo.env
+
+# The Compose installation, when it is tried in its own folder.
+deploy/docker/secrets/

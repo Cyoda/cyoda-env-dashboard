@@ -7,6 +7,7 @@ server of the web pages use on your machine.
 |--------|----------------------------|------------------------------------------------|
 | `5173` | `apps/saas-app`            | `pnpm dev` (alias for `pnpm --filter @cyoda/saas-app dev`) |
 | `5180` | dashboard container        | `scripts/dashboard.sh up <target>`             |
+| `5180` | dashboard container, installed from a release | `docker compose up -d --wait` in the folder of its files |
 | `8191` | sign-in provider of the demo | `scripts/dashboard.sh up demo`               |
 | `8192` | cyoda-go of the demo       | `scripts/dashboard.sh up demo`                 |
 
@@ -19,12 +20,16 @@ image) started by `scripts/dashboard.sh up <target>`. It is bound to
 `127.0.0.1` only. `pnpm dev` stays on `5173`. The target `demo` also starts a
 sign-in provider on `8191` and cyoda-go on `8192`, bound to `127.0.0.1` too.
 
+An installed dashboard uses `5180` too, unless `DASHBOARD_PORT` in its `.env`
+says otherwise, so by default it cannot run next to a local one. Its test,
+`deploy/docker/test.sh`, takes a free port between 20000 and 29999.
+
 ## Where each port is defined
 
 | Port   | Source                                                                                  |
 |--------|-----------------------------------------------------------------------------------------|
 | `5173` | `apps/saas-app/vite.config.ts` (`server.port`)                                          |
-| `5180` | `deploy/local/compose.yaml` (`ports`)                                                    |
+| `5180` | `deploy/local/compose.yaml` and `deploy/docker/compose.yaml` (`ports`)                   |
 | `8191`, `8192` | `deploy/local/demo/compose.yaml` (`ports`)                                       |
 
 ## Rules
