@@ -102,8 +102,8 @@ importers:
         specifier: ^0.8.0
         version: 0.8.0
       '@cyoda/workflow-react':
-        specifier: ^0.8.0
-        version: 0.8.0(monaco-editor@0.57.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(reactflow@11.11.4(@types/react@18.3.28)(immer@11.1.8)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))
+        specifier: ^0.9.0
+        version: 0.9.0(monaco-editor@0.57.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(reactflow@11.11.4(@types/react@18.3.28)(immer@11.1.8)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))
       '@lezer/highlight':
         specifier: ^1.2.5
         version: 1.2.5
@@ -402,15 +402,15 @@ packages:
       react-dom:
         optional: true
 
-  '@cyoda/workflow-react@0.8.0':
-    resolution: {integrity: sha512-+UJtx5N/LyHYkyCX+7h1MWW5zIBrZe6Sb/4MSRJ9LwtXMvz9cG0zejwlppiZeJJGlj7oTLq6z0GbQgbj/VrHZQ==}
+  '@cyoda/workflow-react@0.9.0':
+    resolution: {integrity: sha512-/uMsjvMYHo70fcI7w5VV7mrUwxk86HJhXJSUBU2bnCPZ2qRvbCDs/08Qp8gmsSJI6Y8yrlq2seeetVHqe0kpEA==}
     peerDependencies:
       react: ^18.3.1 || ^19.0.0
       react-dom: ^18.3.1 || ^19.0.0
       reactflow: ^11
 
-  '@cyoda/workflow-viewer@0.6.0':
-    resolution: {integrity: sha512-tMR7WR7sQUPBvta/zv61+yUsw3xwAdaUD/JkmAC3Gj2NAAJXZG+uYc1+O76Ht8UyA1Hs8Al6op4TnPobsqbTPA==}
+  '@cyoda/workflow-viewer@0.7.0':
+    resolution: {integrity: sha512-97+vLIrCKJTexbSpURALKbt+ymscRYUC/0ZegSb8Fd92Rs1KQO/W0yYsU8fML/Ew3GIf0TubSamdc0J4oMuHpw==}
     peerDependencies:
       react: ^18.3.1 || ^19.0.0
       react-dom: ^18.3.1 || ^19.0.0
@@ -3102,20 +3102,20 @@ snapshots:
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
 
-  '@cyoda/workflow-react@0.8.0(monaco-editor@0.57.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(reactflow@11.11.4(@types/react@18.3.28)(immer@11.1.8)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))':
+  '@cyoda/workflow-react@0.9.0(monaco-editor@0.57.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(reactflow@11.11.4(@types/react@18.3.28)(immer@11.1.8)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))':
     dependencies:
       '@cyoda/workflow-core': 0.8.0
       '@cyoda/workflow-graph': 0.4.3
       '@cyoda/workflow-layout': 0.1.8
       '@cyoda/workflow-monaco': 0.4.0(monaco-editor@0.57.0)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@cyoda/workflow-viewer': 0.6.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@cyoda/workflow-viewer': 0.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
       reactflow: 11.11.4(@types/react@18.3.28)(immer@11.1.8)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
     transitivePeerDependencies:
       - monaco-editor
 
-  '@cyoda/workflow-viewer@0.6.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@cyoda/workflow-viewer@0.7.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@cyoda/workflow-core': 0.8.0
       '@cyoda/workflow-graph': 0.4.3
