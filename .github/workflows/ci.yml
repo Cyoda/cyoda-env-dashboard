@@ -4,12 +4,16 @@ on:
   push:
     branches: [main]
   pull_request:
+  # release.yml runs all of this before it publishes anything.
+  workflow_call:
 
-# Cancel in-progress runs on new push to the same ref (PR updates, branch pushes).
-# `main` runs are never cancelled — set group to the full ref on main so it's unique.
+# A new push to a pull request cancels the run before it. Runs on `main` and on a
+# release tag are never cancelled. When release.yml calls this workflow,
+# github.workflow is "Release"; the group must differ from release.yml's own, or
+# the run would wait for itself.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # No job needs more than reading the repository, and none uses a secret.
 permissions:
@@ -107,6 +111,9 @@ jobs:
 
       - name: Tests of scripts/dashboard.sh
         run: bash scripts/dashboard.test.sh
+
+      - name: Tests of scripts/release-version.sh
+        run: bash scripts/release-version.test.sh
 
   install:
     name: Install

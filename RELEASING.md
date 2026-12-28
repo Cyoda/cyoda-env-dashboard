@@ -1,0 +1,119 @@
+# Releasing
+
+For the maintainer who publishes a new version. Two git tags start two workflows:
+
+| Tag | Workflow | Publishes |
+| --- | --- | --- |
+| `v0.2.0` | `.github/workflows/release.yml` | The image `ghcr.io/cyoda/cyoda-env-dashboard:0.2.0`, and a GitHub release with the Compose files |
+| `cyoda-env-dashboard-0.2.0` | `.github/workflows/release-chart.yml` | The Helm chart, at `https://cyoda.github.io/cyoda-env-dashboard` |
+
+The image comes first, because the chart names it. Versions follow
+[SemVer](https://semver.org). The image and the chart each have their own, and
+neither follows that of cyoda-go. A version that was published is never replaced:
+a bad one is followed by the next number.
+
+The examples release the image `0.2.0` and the chart `0.2.0`.
+
+## 1. The image
+
+Choose a commit on `main` whose CI passed, and push the tag:
+
+```bash
+git fetch origin
+git tag -a v0.2.0 -m v0.2.0 origin/main
+git push origin v0.2.0
+```
+
+Nothing in the repository needs a change before this. For a version to try out
+first, use a suffix, such as `v0.2.0-rc.1`; its GitHub release is marked as a
+pre-release.
+
+Follow the run:
+
+```bash
+gh run list --workflow release.yml --limit 1
+gh run watch <id>
+```
+
+It runs the whole CI, builds and tests the image, signs it, gives it the version
+tag, and publishes the GitHub release. Then:
+
+- Read the Trivy report in the summary of the run. Findings do not stop the
+  release. If one matters, fix it and release the next version.
+- Read the generated notes of the
+  [GitHub release](https://github.com/Cyoda/cyoda-env-dashboard/releases), and add
+  by hand what an adopter must do or know when upgrading.
+- After the first release only: [make the package public](#one-time-set-up).
+- Check that the image can be downloaded, and its signature:
+  [docs/installing.md](docs/installing.md#checking-the-signature) has the command.
+
+## 2. The pull request for the chart
+
+Not needed for the first release: `Chart.yaml` starts with `0.1.0` for both.
+
+In `deploy/helm/cyoda-env-dashboard/Chart.yaml`, set
+
+- `appVersion` to the version of the image, here `"0.2.0"`;
+- `version` to the next version of the chart, here `0.2.0`.
+
+Merge this as an ordinary pull request. A change to the chart alone raises only
+`version`, and needs no new image.
+
+## 3. The chart
+
+Push the tag on the merged commit. It must equal `version` in `Chart.yaml`:
+
+```bash
+git fetch origin
+git tag -a cyoda-env-dashboard-0.2.0 -m cyoda-env-dashboard-0.2.0 origin/main
+git push origin cyoda-env-dashboard-0.2.0
+gh run list --workflow release-chart.yml --limit 1
+gh run watch <id>
+```
+
+The run fails if not everybody can download the image of `appVersion`. At its end
+it downloads the chart from the public address, for which GitHub Pages can need
+some minutes.
+
+## When a run fails
+
+**The cause is outside the repository**, such as a registry that did not answer:
+repeat the run, as often as needed.
+
+```bash
+gh run rerun <id> --failed
+```
+
+It goes on where the first one stopped. If the version tag of the image exists
+already, that image is tested again and kept, not built again. A chart package that
+was published is used again.
+
+**The tag is wrong**, because it is not a version, is not on `main` or does not
+equal `Chart.yaml`: the first checks refuse it, and nothing was published. Delete
+it and push the right one:
+
+```bash
+git push origin :refs/tags/v0.2
+git tag -d v0.2
+```
+
+**The repository needs a fix:** merge the fix and release the next number. Do not
+move a tag, because parts of the version may be published already.
+
+## One-time set-up
+
+- **Done on 2026-12-27:** the branch `gh-pages`, and GitHub Pages switched on for
+  it.
+- **To do after the first release of the image:** check that the package is
+  public. GitHub can make a new package private, and then nobody can install the
+  dashboard. This must print the image without being signed in:
+
+  ```bash
+  docker logout ghcr.io
+  docker buildx imagetools inspect ghcr.io/cyoda/cyoda-env-dashboard:0.1.0
+  ```
+
+  If it does not, open the package under
+  [the packages of the organization](https://github.com/orgs/Cyoda/packages),
+  then Package settings, Change visibility, Public. Do this before the tag of the
+  chart.

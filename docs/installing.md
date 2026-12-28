@@ -236,7 +236,8 @@ README of the backend. It says how to set up secrets, probes and limits.
 ## Checking the signature
 
 The release workflow of this repository signs each image. To check that an image
-comes from there, you need [cosign](https://docs.sigstore.dev/cosign/):
+comes from there, you need [cosign](https://docs.sigstore.dev/cosign/) 3 or later;
+older versions do not find the signature:
 
 ```bash
 cosign verify ghcr.io/cyoda/cyoda-env-dashboard:0.1.0 \
