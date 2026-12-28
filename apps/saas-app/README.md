@@ -87,8 +87,10 @@ apps/saas-app/src/
   components/         layout, the bar at the top and its parts, page heading,
                       model picker, error page
   api/                calls to cyoda-go: axios, errors, entity models
+  api/schema/         a model's types and unique keys, and the paths of its fields
   api/workflows/      reading and importing the workflows of a model
   features/models/    the start page: the models and their numbers of entities
+  features/schema/    a model's fields, Simple Schema and JSON Schema
   features/workflows/ the Workflows screens: the list, one workflow read-only,
                       and the checked actions
   features/entities/  the list of a model's entities, and its searches
@@ -106,7 +108,7 @@ Imports go one way, so that each part can be read and changed alone:
 
 The screens and the graph are loaded after the login page, with the first screen
 that needs them (`src/routes/index.tsx`); the JSON view of an entity
-(`components/CodeView.tsx`) when it is first shown. Import them from there only,
+or a schema (`components/CodeView.tsx`) when it is first shown. Import them from there only,
 or they end up in the part that every visitor loads first.
 
 [docs/feature-matrix.md](../../docs/feature-matrix.md) lists the routes, the

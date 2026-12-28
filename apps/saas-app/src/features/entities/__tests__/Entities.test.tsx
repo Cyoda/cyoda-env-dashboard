@@ -9,7 +9,7 @@ import { App } from 'antd';
 import { placeOf } from '../../../addresses';
 import type { ModelRef } from '../../../api/workflows';
 import { Entities } from '../Entities';
-import { getInstancesGateway, readFindRequest, writeFindRequest, type FindRequest } from '../../../api/instances';
+import { draftOf, getInstancesGateway, readFindRequest, writeAskedField, writeFindRequest, type FindRequest } from '../../../api/instances';
 import { useSearchJob, useSearchPage, type FoundEntity, type SearchJob } from '../../../api/instances/searchJob';
 import { ExactNumber } from '../../../api/exactJson';
 import { Unstyled } from '../../../components/__tests__/unstyled';
@@ -992,5 +992,64 @@ describe('Entities — sorting, as cyoda-go sorts', () => {
     await user.click(screen.getByRole('button', { name: /^Search$/i }));
     expect(lastSearch()[1]).toBeUndefined();
     expect(header('State')).not.toHaveClass('ant-table-column-has-sorters');
+  });
+});
+
+describe('Entities — opened to search by a field', () => {
+  beforeEach(() => { vi.mocked(getInstancesGateway).mockReset(); });
+
+  const asked = { path: '$.legs[*].mode', types: ['STRING'] };
+  const withAsk = (state: unknown = writeAskedField(asked)): Entry => ({ pathname: ADDRESS, search: '', state: structuredClone(state) });
+  const drawer = () => screen.findByRole('dialog', { name: 'Advanced search' });
+  const box = async () => within(await drawer()).getByRole('textbox');
+
+  it('opens Advanced for it over the plain list, and searches nothing yet', async () => {
+    const { list } = plainList();
+    renderAt(withAsk(), ['/before']);
+    expect(await box()).toHaveValue(draftOf(asked).text);
+    const text = await box();
+    await waitFor(() => expect(text).toHaveFocus());
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(lastSearch()[1]).toBeUndefined();
+    // Taken out of the entry, in its place: a reload or Forward opens it no more.
+    expect(seen).toMatchObject({ pathname: ADDRESS, state: null });
+    act(() => go(-1));
+    expect(await screen.findByText('at /before')).toBeInTheDocument();
+    act(() => go(1));
+    expect(await screen.findByRole('link', { name: 'p1' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('Search runs it, as one typed in Advanced', async () => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(withAsk());
+    const text = await box();
+    await waitFor(() => expect(text).toHaveFocus());
+    await user.keyboard('SEA');
+    await user.click(within(await drawer()).getByRole('button', { name: 'Search' }));
+    expect(chips()).toEqual(['Advanced search']);
+    expect(JSON.stringify(lastSearch()[1])).toContain(JSON.stringify(sea));
+    await user.click(screen.getByRole('button', { name: 'Advanced search' }));
+    expect(((await box()) as HTMLTextAreaElement).value).toContain('"value": "SEA"');
+  });
+
+  it('Cancel leaves the plain list, and Advanced then opens with the example', async () => {
+    const user = userEvent.setup();
+    plainList();
+    renderAt(withAsk());
+    await user.click(within(await drawer()).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const button = screen.getByRole('button', { name: 'Advanced search' });
+    expect(button).toHaveFocus();
+    await user.click(button);
+    expect(((await box()) as HTMLTextAreaElement).value).toContain('"jsonPath": "$.field"');
+  });
+
+  it('takes no notice of what is no field', async () => {
+    plainList();
+    renderAt(withAsk({ ask: { path: 1 } }));
+    expect(await screen.findByRole('link', { name: 'p1' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

@@ -19,6 +19,7 @@ var routes = []struct {
 	{http.MethodGet, "/model/", false},
 	{http.MethodGet, "/model/{name}/{version}/workflow/export", false},
 	{http.MethodGet, "/model/export/SIMPLE_VIEW/{name}/{version}", false},
+	{http.MethodGet, "/model/export/JSON_SCHEMA/{name}/{version}", false},
 	{http.MethodPost, "/model/{name}/{version}/workflow/import", true},
 	{http.MethodPost, "/model/validate/{name}/{version}", false}, // a check with a body; it changes nothing
 	{http.MethodGet, "/entity/{name}/{version}", false},

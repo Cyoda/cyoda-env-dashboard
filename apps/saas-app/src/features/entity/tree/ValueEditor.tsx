@@ -1,6 +1,6 @@
 import { Input, Select } from 'antd';
 import type { TreeEditor } from '../edit/useDraft';
-import { choices } from '../lib/model';
+import { choices } from '../../../api/schema/model';
 import { preview, type Row } from '../lib/rows';
 
 /** The focusable controls of the editors in the rows, in their order. */

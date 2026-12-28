@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ExactNumber } from '../../../api/exactJson';
 import type { Json } from './json';
-import type { ModelNode } from './model';
+import type { ModelNode } from '../../../api/schema/model';
 import { checkInput, typeOf } from './typeCheck';
 
 const fits = (text: string, type: string): boolean => 'value' in checkInput(text, type);

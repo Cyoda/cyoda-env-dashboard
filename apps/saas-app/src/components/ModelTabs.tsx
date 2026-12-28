@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { tabAddress, type Place, type Tab } from '../addresses';
 
 const TABS: [Tab, string][] = [
+  ['schema', 'Schema'],
   ['workflows', 'Workflows'],
   ['entities', 'Entities'],
 ];

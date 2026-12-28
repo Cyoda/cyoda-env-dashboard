@@ -8,7 +8,7 @@ import { SESSION_QUERY_KEY, type SessionInfo } from '../../../auth/session';
 import { changesOf, compare } from '../lib/compare';
 import type { Json } from '../lib/json';
 import { parseFieldPath, parseMisfits } from '../lib/misfits';
-import type { Path } from '../lib/path';
+import type { Path } from '../../../api/schema/path';
 import { buildVersions, type Version } from '../lib/versions';
 import { loadedEvents, versionQuery } from '../useEntity';
 

@@ -1,7 +1,7 @@
 import type { AuditEvent, EntityChange } from '../../../api/instances';
 import type { WorkflowDoc } from '../../../api/workflows/workflowDocTypes';
-import { sameValue, type Json } from './json';
-import { getAt, type Path } from './path';
+import { getAt, sameValue, type Json } from './json';
+import { type Path } from '../../../api/schema/path';
 
 export interface Version {
   /** 1 is the oldest. */

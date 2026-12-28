@@ -19,6 +19,7 @@ const screen = <P extends object>(pick: (m: Screens) => React.ComponentType<P>) 
   });
 
 const Models = screen((m) => m.Models);
+const Schema = screen((m) => m.Schema);
 const Workflows = screen((m) => m.Workflows);
 const WorkflowReadOnly = screen((m) => m.WorkflowReadOnly);
 const Entities = screen((m) => m.Entities);
@@ -98,6 +99,7 @@ export const AppRoutes: React.FC = () => (
     <Route path="/" element={<AppLayout />}>
       <Route path="models" element={<Models />} />
       <Route path="models/:name/:version" element={<ModelAlone />} />
+      <Route path="models/:name/:version/schema" element={<ModelScreen>{(modelRef) => <Schema modelRef={modelRef} />}</ModelScreen>} />
       <Route path="models/:name/:version/workflows" element={<ModelScreen>{(modelRef) => <Workflows modelRef={modelRef} />}</ModelScreen>} />
       <Route path="models/:name/:version/workflows/:workflow" element={<OneWorkflow />} />
       <Route path="models/:name/:version/entities" element={<ModelScreen>{(modelRef) => <Entities modelRef={modelRef} />}</ModelScreen>} />

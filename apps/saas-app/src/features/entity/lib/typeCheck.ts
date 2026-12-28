@@ -1,6 +1,6 @@
 import { ExactNumber } from '../../../api/exactJson';
 import { kindOf, type Json } from './json';
-import { choices, type ModelNode } from './model';
+import { choices, type ModelNode } from '../../../api/schema/model';
 
 export type Checked = { value: Json } | { problem: string };
 

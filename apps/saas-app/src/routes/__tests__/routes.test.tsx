@@ -28,7 +28,7 @@ vi.mock('../../features', async () => {
     }, []);
     return <div>{`entity ${JSON.stringify(props)}`}</div>;
   };
-  return { Models: show('models'), Workflows: show('workflows'), WorkflowReadOnly: show('workflow'), Entities: show('entities'), EntityPage };
+  return { Models: show('models'), Schema: show('schema'), Workflows: show('workflows'), WorkflowReadOnly: show('workflow'), Entities: show('entities'), EntityPage };
 });
 
 import { AppRoutes } from '../index';
@@ -65,6 +65,7 @@ beforeEach(() => {
 describe('routes', () => {
   it.each([
     ['/models', 'models {}'],
+    ['/models/a%252Fb/1/schema?view=json', `schema ${model({ entityName: 'a%2Fb', modelVersion: 1 })}`],
     ['/models/Order/1/workflows', `workflows ${model(ORDER)}`],
     ['/models/a%252Fb/1/entities', `entities ${model({ entityName: 'a%2Fb', modelVersion: 1 })}`],
     ['/models/a%20b/1/workflows/c%2Fd', `workflow {"modelRef":{"entityName":"a b","modelVersion":1},"name":"c/d"}`],
@@ -79,7 +80,7 @@ describe('routes', () => {
     expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(path);
   });
 
-  it.each(['/', '/tasks', '/entity-viewer', '/state/1', '/models/Order/1/schema', '/workflow/new', '/entities'])('sends %s to the start page', async (path) => {
+  it.each(['/', '/tasks', '/entity-viewer', '/state/1', '/models/Order/1/schema/x', '/workflow/new', '/entities'])('sends %s to the start page', async (path) => {
     const router = at(path);
     expect(await screen.findByText('models {}')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/models');

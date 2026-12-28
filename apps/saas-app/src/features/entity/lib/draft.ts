@@ -1,5 +1,5 @@
 import { hasOwn, kindOf, type Json } from './json';
-import { formatPath, type Path } from './path';
+import { formatPath, type Path } from '../../../api/schema/path';
 
 type JsonObject = { [field: string]: Json };
 

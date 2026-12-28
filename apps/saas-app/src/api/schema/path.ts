@@ -1,5 +1,3 @@
-import { hasOwn, kindOf, type Json } from './json';
-
 export type Path = readonly (string | number)[];
 
 const NAME = /^[A-Za-z0-9_-]+$/;
@@ -51,22 +49,6 @@ export function parsePath(text: string): Path | undefined {
     }
   }
   return steps;
-}
-
-/** The value at a path, or undefined. Only own fields are read. */
-export function getAt(value: Json, path: Path): Json | undefined {
-  let current: Json = value;
-  for (const step of path) {
-    const kind = kindOf(current);
-    if (typeof step === 'number') {
-      if (kind !== 'list' || !Number.isInteger(step) || step < 0 || step >= (current as Json[]).length) return undefined;
-      current = (current as Json[])[step];
-    } else {
-      if (kind !== 'object' || !hasOwn(current as object, step)) return undefined;
-      current = (current as { [field: string]: Json })[step];
-    }
-  }
-  return current;
 }
 
 /** True when `parent` is a start of `path`, also when they are equal. */

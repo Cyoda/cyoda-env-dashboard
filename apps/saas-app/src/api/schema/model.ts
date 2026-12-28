@@ -14,7 +14,8 @@ export interface Model {
   uniqueKeys: { id: string; fields: string[] }[];
 }
 
-type Step = string | null; // null is `[*]`, a list element
+/** One step of a path as SIMPLE_VIEW writes it; null is `[*]`, a list element. */
+export type Step = string | null;
 
 const STEP = /^(?:\.([A-Za-z0-9_-]+)|\[("(?:[^"\\]|\\.)*")\]|\[(\*|\d+)\])/;
 
@@ -184,7 +185,7 @@ export function uniqueKeysOf(model: Model, path: Path): string[] {
 }
 
 /** A model path as SIMPLE_VIEW writes it: `[*]` for any list element. */
-function modelPath(steps: Step[]): string {
+export function modelPath(steps: Step[]): string {
   let text = '$';
   for (const step of steps) {
     if (step === null) text += '[*]';

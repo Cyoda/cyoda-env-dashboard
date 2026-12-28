@@ -44,13 +44,14 @@ describe('Models', () => {
     setup();
     await screen.findByText('1,204');
     expect(cells()).toEqual([
-      ['a b', '1', '0', 'WorkflowsEntities'],
-      ['Invoice', '1', '0', 'WorkflowsEntities'],
-      ['Order', '2', '1,204', 'WorkflowsEntities'],
-      ['1', '3', 'WorkflowsEntities'],
+      ['a b', '1', '0', 'SchemaWorkflowsEntities'],
+      ['Invoice', '1', '0', 'SchemaWorkflowsEntities'],
+      ['Order', '2', '1,204', 'SchemaWorkflowsEntities'],
+      ['1', '3', 'SchemaWorkflowsEntities'],
     ]);
     expect(screen.getByRole('heading', { level: 1, name: 'Models' })).toBeInTheDocument();
     expect(document.title).toBe('Models');
+    expect(screen.getByRole('link', { name: 'Schema of Order 2' })).toHaveAttribute('href', '/models/Order/2/schema');
     expect(screen.getByRole('link', { name: 'Workflows of Order 2' })).toHaveAttribute('href', '/models/Order/2/workflows');
     expect(screen.getByRole('link', { name: 'Entities of a b 1' })).toHaveAttribute('href', '/models/a%20b/1/entities');
   });
@@ -79,7 +80,7 @@ describe('Models', () => {
     answer({ counts: () => new Promise(() => {}) });
     setup();
     await screen.findByText('Invoice');
-    expect(cells()[1]).toEqual(['Invoice', '1', '', 'WorkflowsEntities']);
+    expect(cells()[1]).toEqual(['Invoice', '1', '', 'SchemaWorkflowsEntities']);
   });
 
   it('lists the models without numbers when these fail, says so and tries again', async () => {
@@ -88,7 +89,7 @@ describe('Models', () => {
     setup();
     expect(await screen.findByText('The number of entities could not be loaded.')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Entities' })).toBeNull();
-    expect(cells()[1]).toEqual(['Invoice', '1', 'WorkflowsEntities']);
+    expect(cells()[1]).toEqual(['Invoice', '1', 'SchemaWorkflowsEntities']);
     works = true;
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('1,204')).toBeInTheDocument();

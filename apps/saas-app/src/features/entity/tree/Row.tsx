@@ -3,7 +3,7 @@ import type { FocusEvent, MouseEvent } from 'react';
 import { Button, Checkbox } from 'antd';
 import { CaretDownOutlined, CaretRightOutlined } from '@ant-design/icons';
 import { editsOf, type TreeEditor } from '../edit/useDraft';
-import { typesLabel } from '../lib/model';
+import { typesLabel } from '../../../api/schema/model';
 import type { Row } from '../lib/rows';
 import { indentOf, isEachElement } from './layout';
 import type { TreeProps } from './Tree';

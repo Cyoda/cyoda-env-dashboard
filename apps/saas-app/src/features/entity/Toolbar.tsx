@@ -1,9 +1,9 @@
 import type { KeyboardEvent, Ref, RefObject } from 'react';
 import { Button, Input, type InputRef } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons';
-import type { Path } from './lib/path';
-import { formatPath } from './lib/path';
-import { ChoiceSwitch } from './ChoiceSwitch';
+import type { Path } from '../../api/schema/path';
+import { formatPath } from '../../api/schema/path';
+import { ChoiceSwitch } from '../../components/ChoiceSwitch';
 import { OffButton } from './OffButton';
 import { usePressed } from './usePressed';
 

@@ -292,7 +292,8 @@ that cannot do this can view but not edit, and is told why. **[call]**
 | Number of matches | `POST /entity/stats/{name}/{version}/query` |
 | Results | `POST /search/async/{name}/{version}`, `GET /search/async/{id}`, `GET /search/async/{id}/status`, `PUT /search/async/{id}/cancel` **new** |
 
-- The new calls go on the backend's allow-list with tests. Only `SIMPLE_VIEW` is let through. None of them
+- The new calls go on the backend's allow-list with tests. Only `SIMPLE_VIEW` is let through; since the
+  [Schema view](./2026-12-26-model-first-design.md#7-schema), `JSON_SCHEMA` too. None of them
   changes an entity or a model, so none counts as a write. Everything else stays shut.
 - A version never changes once written, so it is loaded once and kept for the visit.
 - cyoda-go has no history per field and no list of changed fields. The viewer loads versions and compares

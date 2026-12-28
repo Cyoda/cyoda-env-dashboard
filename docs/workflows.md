@@ -18,7 +18,7 @@ which existing entities the action affects.
 ## What the screen offers
 
 Choose a model on the start page, or in the bar at the top, and open its
-Workflows. The table lists the model's workflows in their stored order, with name, description, active or
+Workflows, one of its views next to Schema and Entities. The table lists the model's workflows in their stored order, with name, description, active or
 inactive, and initial state.
 
 | Action | What it does |

@@ -1,7 +1,8 @@
 # Screens and the calls behind them
 
 The dashboard serves cyoda-go 0.9.0 and later. Its start page lists the
-environment's models; each model has two views, Workflows and Entities.
+environment's models; each model has three views, Schema, Workflows
+and Entities.
 
 ## Routed screens
 
@@ -14,7 +15,8 @@ written and read in `apps/saas-app/src/addresses.ts`. The bar at the top is
 | Route | Page | What it shows |
 | --- | --- | --- |
 | `/login` | `apps/saas-app/src/pages/Login.tsx` | One button that starts the sign-in at the environment's provider, and the reason when a sign-in was refused |
-| `/models` | `Models` | The start page: the models with their versions, the number of entities of each, a filter by name, and links to the workflows and the entities of each version |
+| `/models` | `Models` | The start page: the models with their versions, the number of entities of each, a filter by name, and links to the schema, the workflows and the entities of each version |
+| `/models/:name/:version/schema` | `Schema` | What the model looks like, in three views kept in the address: **Fields** (the default), its fields with all types each may have and its unique keys, which open and close and can be filtered by name or path; **Simple Schema** (`?view=simple`) and **JSON Schema** (`?view=json`), what cyoda-go exports, indented and otherwise as sent, with a search, Copy and Download. Search by this leads from a field to the list of entities, where Advanced opens for that field and waits for the value. It says when the model is not locked |
 | `/models/:name/:version/workflows` | `Workflows` | The model's workflows, with import, activate, deactivate, copy and rename, each checked first ([workflows.md](./workflows.md)) |
 | `/models/:name/:version/workflows/:workflow` | `WorkflowReadOnly` | One workflow, read-only, as a diagram or as JSON, with Export and Copy, and links to the model's other workflows. The diagram is the Cyoda workflow editor with the workflow locked: states can be moved and laid out again, and the browser keeps their places. Each state shows how many entities of the model are in it, whichever workflow they are in; a chosen state leads to its entities |
 | `/models/:name/:version/entities` | `Entities` | The entities of a model; search by id, and searches by condition: typed in Advanced, or sent from the entity viewer's search tray. A search by condition runs in the background and shows its time; its conditions are chips that can be removed, its searched fields are columns, and its result comes page by page with no limit on the matches. Leaving the page cancels it; an expired result says so and can be run again. Conditions stay in the browser tab, never in the address. A click on a row opens its entity; the id is a link. The columns sort as cyoda-go sorts: Entity Id, State, Created, Updated and searched fields outside a list; the plain list, sorted, is a search of every entity. Created and Updated are in the browser's time zone, with UTC in the tooltip |
@@ -26,8 +28,8 @@ A page under `/models/:name/:version` says so when the environment has no such
 model.
 
 The bar at the top is on every page but the login page: the logo, which leads to
-the start page; the model, which opens the picker; the model's views, Workflows
-and Entities; a box that opens an entity by its id; the environment's name; and
+the start page; the model, which opens the picker; the model's views, Schema,
+Workflows and Entities; a box that opens an entity by its id; the environment's name; and
 the person's menu with the light or dark theme, the version of the app and Log
 out. Another model chosen in the picker opens in the same view.
 
@@ -41,7 +43,8 @@ call on to cyoda-go only if it is on its allow-list,
 | --- | --- |
 | `GET /model/` | The start page and the model picker |
 | `GET /model/{name}/{version}/workflow/export` | Listing and opening workflows, and where the transitions of an entity lead |
-| `GET /model/export/SIMPLE_VIEW/{name}/{version}` | The types and unique keys of a model, for the entity viewer; only this format |
+| `GET /model/export/SIMPLE_VIEW/{name}/{version}` | The types and unique keys of a model, for the entity viewer, Fields and Simple Schema |
+| `GET /model/export/JSON_SCHEMA/{name}/{version}` | The JSON Schema of a model |
 | `POST /model/validate/{name}/{version}` | Whether edited data fits the model, before it is saved; it changes nothing |
 | `POST /model/{name}/{version}/workflow/import` | Every workflow action |
 | `POST /entity/stats/{name}/{version}/query` | The check before a workflow action, the number of entities in each state of a workflow's diagram, and the number of matching entities in the entity viewer's search tray |
@@ -57,7 +60,8 @@ call on to cyoda-go only if it is on its allow-list,
 | `PUT /entity/JSON/{id}`, `PUT /entity/JSON/{id}/{transition}` | Saving an entity, with or without a transition, with `If-Match` |
 
 Any other call answers 404 without reaching cyoda-go, among them deleting an
-entity and exporting a model in any format other than `SIMPLE_VIEW`. A new
+entity and exporting a model in any format other than `SIMPLE_VIEW` and
+`JSON_SCHEMA`. A new
 screen that needs another call has to add it to the allow-list.
 
 The web build takes no settings. The page learns the environment's name and the

@@ -17,8 +17,10 @@ import type { ModelRef } from '../../api/workflows';
 import type { QueryCondition } from '../../api/workflows/workflowDocTypes';
 import {
   allOf,
+  draftOf,
   getInstancesGateway,
   META_SORT,
+  readAskedField,
   readFindRequest,
   readSort,
   sortable,
@@ -254,7 +256,22 @@ export const Entities: React.FC<EntitiesProps> = ({ modelRef }) => {
   const [idsRaw, setIdsRaw] = useState('');
   const [idsError, setIdsError] = useState<string | null>(null);
   const [filteredIds, setFilteredIds] = useState<string[] | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  // Opened from a field of the schema: Advanced opens for it, until it is closed. Taken from the entry once, and
+  // out of it, so that a reload or Forward does not open it again.
+  const [draft, setDraft] = useState(() => {
+    const asked = readAskedField(location.state);
+    return asked && draftOf(asked);
+  });
+  const [drawerOpen, setDrawerOpen] = useState(draft !== undefined);
+  useEffect(() => {
+    if (draft) navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+    // Only for the entry the page was opened with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const closeDrawer = () => {
+    setDrawerOpen(false);
+    setDraft(undefined);
+  };
 
   // A search with conditions lives in the history entry, never in the address: it holds values. So does a
   // sort: cyoda-go sorts only a search, so the plain list, sorted, is a search with no condition, of every
@@ -346,7 +363,7 @@ export const Entities: React.FC<EntitiesProps> = ({ modelRef }) => {
   const onAdvancedSearch = (criterion: QueryCondition) => {
     const kept = find?.conditions.filter((c) => c.text !== ADVANCED) ?? [];
     setFilteredIds(null);
-    setDrawerOpen(false);
+    closeDrawer();
     setFind({
       modelRef,
       conditions: [...kept, { text: ADVANCED, condition: criterion }],
@@ -565,7 +582,8 @@ export const Entities: React.FC<EntitiesProps> = ({ modelRef }) => {
         key={drawerOpen ? 'open' : 'closed'}
         open={drawerOpen}
         initial={find?.conditions.find((c) => c.text === ADVANCED)?.condition}
-        onClose={() => setDrawerOpen(false)}
+        draft={draft}
+        onClose={closeDrawer}
         onSearch={onAdvancedSearch}
       />
     </div>

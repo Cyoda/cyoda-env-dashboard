@@ -51,6 +51,7 @@ export function Models() {
       key: 'views',
       render: (_, { ref }) => (
         <Space size={[16, 4]} wrap>
+          <Link to={tabAddress(ref, 'schema')} aria-label={`Schema of ${modelName(ref)}`}>Schema</Link>
           <Link to={tabAddress(ref, 'workflows')} aria-label={`Workflows of ${modelName(ref)}`}>Workflows</Link>
           <Link to={tabAddress(ref, 'entities')} aria-label={`Entities of ${modelName(ref)}`}>Entities</Link>
         </Space>

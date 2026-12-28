@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { parseExact } from '../../../api/exactJson';
 import { useDraft } from '../edit/useDraft';
 import { formatJson, type Json } from '../lib/json';
-import { parseSimpleView, type Model } from '../lib/model';
+import { parseSimpleView, type Model } from '../../../api/schema/model';
 import { visibleRows } from '../lib/rows';
 import { fakeLayout } from './testLayout';
 import { Tree } from './Tree';

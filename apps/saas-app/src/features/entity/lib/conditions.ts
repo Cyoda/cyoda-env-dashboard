@@ -2,7 +2,7 @@ import { keepsNumbers } from '../../../api/exactJson';
 import { allOf, NUMBERS_OFF, type FindRequest, type GroupCondition } from '../../../api/instances/findRequest';
 import type { ModelRef, QueryCondition } from '../../../api/workflows/workflowDocTypes';
 import { kindOf, showValue, type Json } from './json';
-import { formatPath, searchPath, type Path } from './path';
+import { formatPath, searchPath, type Path } from '../../../api/schema/path';
 import type { Row } from './rows';
 
 /** A value ticked to find the entities that have it too. */

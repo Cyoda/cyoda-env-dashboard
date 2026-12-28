@@ -1,0 +1,107 @@
+/* The Schema view of a model. */
+.schema {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+/* The JSON takes what is left of the window, at least 280 px, and scrolls inside. */
+.schema--fill {
+  min-height: var(--app-page-height, 0);
+}
+
+.schema__code {
+  flex: 1 1 0;
+  min-height: 280px;
+  min-width: 0;
+  contain: size;
+  overflow: hidden;
+  border: 1px solid var(--refine-border-primary);
+  border-radius: 6px;
+}
+
+.schema__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.schema__search {
+  flex: 0 1 360px;
+  min-width: 0;
+}
+
+.schema__end {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* Always there, for screen readers; without a gap of its own while it says nothing. */
+.schema > [role='status']:empty {
+  margin-top: -16px;
+}
+
+.schema__fields code {
+  overflow-wrap: anywhere;
+}
+
+/* The names of types stay whole. */
+.schema__fields .schema__types {
+  overflow-wrap: normal;
+}
+
+.schema__field {
+  padding-left: var(--indent);
+}
+
+.schema__name {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.schema__twisty,
+.schema__twisty.ant-btn {
+  flex: none;
+  width: 24px;
+}
+
+.schema__key {
+  margin: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.schema__keys-below {
+  display: none;
+  padding-left: 28px;
+}
+
+.schema__more {
+  align-self: flex-start;
+}
+
+/* Narrow: the path is the title of the name, and the keys are below it. */
+@media (max-width: 767.98px) {
+  .schema .schema__wide {
+    display: none;
+  }
+
+  /* However deep, the name keeps its room, and the search stays in view. */
+  .schema__field {
+    padding-left: min(var(--indent) / 2, 54px);
+  }
+
+  .schema__keys-below {
+    display: block;
+  }
+
+  .schema__search {
+    flex: 1 1 100%;
+  }
+}

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { parseExact } from '../../../api/exactJson';
 import { formatJson, type Json } from '../lib/json';
-import { parseSimpleView } from '../lib/model';
+import { parseSimpleView } from '../../../api/schema/model';
 import { visibleRows } from '../lib/rows';
 import { ENTITY_DRAFT_KEY } from '../../../auth/session';
 import type { Change } from '../lib/compare';

@@ -31,6 +31,7 @@ function setup(ui: React.ReactNode, entry: string | { pathname: string; state: u
 
 describe('ModelTabs', () => {
   it.each([
+    ['/models/Order/1/schema', 'Schema'],
     ['/models/Order/1/workflows', 'Workflows'],
     ['/models/Order/1/workflows/flow', 'Workflows'],
     ['/models/Order/1/entities', 'Entities'],
@@ -40,6 +41,7 @@ describe('ModelTabs', () => {
     expect(screen.getByRole('navigation', { name: 'Views of the model' })).toBeInTheDocument();
     const links = screen.getAllByRole('link');
     expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Schema', '/models/Order/1/schema'],
       ['Workflows', '/models/Order/1/workflows'],
       ['Entities', '/models/Order/1/entities'],
     ]);
@@ -179,7 +181,7 @@ describe('AppBar', () => {
       '/models/Order/1/entities',
     );
     const names = Array.from(document.querySelectorAll('header a, header button, header input')).map((el) => el.getAttribute('aria-label') ?? el.textContent);
-    expect(names).toEqual(['Cyoda, all models', 'Model: Order 1', 'Workflows', 'Entities', 'Paste an entity ID', 'Ada']);
+    expect(names).toEqual(['Cyoda, all models', 'Model: Order 1', 'Schema', 'Workflows', 'Entities', 'Paste an entity ID', 'Ada']);
     expect(screen.getByRole('link', { name: 'Cyoda, all models' })).toHaveAttribute('href', '/models');
     expect(screen.getByText('sandbox')).toHaveAttribute('title', 'sandbox');
     expect(xhrOpen).not.toHaveBeenCalled();

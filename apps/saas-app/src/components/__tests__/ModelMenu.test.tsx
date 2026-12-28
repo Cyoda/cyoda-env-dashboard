@@ -109,6 +109,7 @@ describe('ModelMenu', () => {
   });
 
   it.each([
+    ['/models/A/1/schema', '/models/Order/2/schema'],
     ['/models/A/1/workflows/flow', '/models/Order/2/workflows'],
     ['/models/A/1/workflows', '/models/Order/2/workflows'],
     ['/models/A/1/entities/e1', '/models/Order/2/entities'],

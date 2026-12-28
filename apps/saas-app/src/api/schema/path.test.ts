@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseExact } from '../../../api/exactJson';
-import type { Json } from './json';
-import { formatPath, getAt, isInside, parsePath, searchPath } from './path';
-
-const parse = (text: string) => parseExact(text) as Json;
+import { formatPath, isInside, parsePath, searchPath } from './path';
 
 describe('formatPath and parsePath', () => {
   it('writes paths', () => {
@@ -20,30 +16,6 @@ describe('formatPath and parsePath', () => {
   it('rejects text it cannot read', () => {
     for (const t of ['', 'a.b', '.a', '$.', '$..a', '$.a.', '$[0', '$["a"', '$["a]', '$[*]', '$[-1]', '$[1.5]', '$[01]', '$[]', '$.a b', '$[x]', '$["a"]x', '$[1e3]', '$["\\q"]'])
       expect(parsePath(t), t).toBeUndefined();
-  });
-});
-
-describe('getAt', () => {
-  it('reads along a path', () => {
-    const v = parse('{"legs":[{"mode":"air"}]}');
-    expect(getAt(v, [])).toBe(v);
-    expect(getAt(v, ['legs', 0, 'mode'])).toBe('air');
-  });
-  it('gives undefined for what is not there', () => {
-    const v = parse('{"legs":[1],"s":"x"}');
-    expect(getAt(v, ['legs', 1])).toBeUndefined();
-    expect(getAt(v, ['legs', -1])).toBeUndefined();
-    expect(getAt(v, ['nope'])).toBeUndefined();
-    expect(getAt(v, ['s', 0])).toBeUndefined();
-    expect(getAt(v, ['s', 'length'])).toBeUndefined();
-    expect(getAt(v, ['legs', 'length'])).toBeUndefined();
-    expect(getAt(parse('null'), ['a'])).toBeUndefined();
-  });
-  it('reads fields with odd names as own fields only', () => {
-    expect(getAt(parse('{"__proto__":{"constructor":1}}'), ['__proto__', 'constructor'])).toBe(1);
-    expect(getAt({}, ['toString'])).toBeUndefined();
-    expect(getAt({}, ['__proto__'])).toBeUndefined();
-    expect(getAt([], ['constructor'])).toBeUndefined();
   });
 });
 

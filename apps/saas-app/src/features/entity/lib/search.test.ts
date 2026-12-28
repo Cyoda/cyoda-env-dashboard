@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { compare } from './compare';
 import { parseExact } from '../../../api/exactJson';
 import type { Json } from './json';
-import { parseSimpleView } from './model';
+import { parseSimpleView } from '../../../api/schema/model';
 import type { RowsInput } from './rows';
 import { findInEntity, parentsOf, splitMatch } from './search';
 

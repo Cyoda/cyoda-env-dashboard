@@ -5,7 +5,7 @@ import type { ModelRef } from './api/workflows/workflowDocTypes';
 export const MODELS = '/models';
 
 /** The views of a model. */
-export type Tab = 'workflows' | 'entities';
+export type Tab = 'schema' | 'workflows' | 'entities';
 
 const modelAddress = (ref: ModelRef) => `${MODELS}/${encodeURIComponent(ref.entityName)}/${ref.modelVersion}`;
 
@@ -62,8 +62,10 @@ export function placeOf(pathname: string): Place {
   const model = readModel(segment(parts[1]), parts[2]);
   if (model) place.model = model;
   const tab = parts[3];
-  if (tab !== 'workflows' && tab !== 'entities') return place;
+  if (tab !== 'schema' && tab !== 'workflows' && tab !== 'entities') return place;
   place.tab = tab;
+  // The schema has nothing below it.
+  if (tab === 'schema') return place;
   const item = segment(parts[4]);
   if (item !== undefined) place[tab === 'workflows' ? 'workflow' : 'entityId'] = item;
   return place;
