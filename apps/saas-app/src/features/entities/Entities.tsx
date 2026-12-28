@@ -32,14 +32,12 @@ import {
 } from '../../api/instances';
 import { isExpired, useSearchJob, useSearchPage, type SearchJob } from '../../api/instances/searchJob';
 import { AdvancedSearchDrawer } from './AdvancedSearchDrawer';
+import { ADVANCED, afterTyping, wholeSearch } from './typedSearch';
 import { cellText, columnTitle } from './columns';
 import './Entities.css';
 
 const { Text } = Typography;
 const PAGE_SIZE = 20;
-/** The chip of the search typed in the Advanced drawer. */
-const ADVANCED = 'Advanced search';
-
 const CHIPS: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, listStyle: 'none', margin: 0, padding: 0, minWidth: 0, maxWidth: '100%' };
 /** On a narrow screen the buttons go below, and the box is no wider than the page. */
 const ID_SEARCH: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, maxWidth: '100%' };
@@ -359,14 +357,13 @@ export const Entities: React.FC<EntitiesProps> = ({ modelRef }) => {
     if (find && ids.length > 0) setFind(undefined);
   };
 
-  // The typed search becomes one more chip, in place of an earlier typed one.
+  // The drawer opened with the whole search, so what it says now takes its place.
   const onAdvancedSearch = (criterion: QueryCondition) => {
-    const kept = find?.conditions.filter((c) => c.text !== ADVANCED) ?? [];
     setFilteredIds(null);
     closeDrawer();
     setFind({
       modelRef,
-      conditions: [...kept, { text: ADVANCED, condition: criterion }],
+      conditions: afterTyping(criterion, find?.conditions ?? []),
       columns: find?.columns ?? [],
     });
   };
@@ -581,7 +578,7 @@ export const Entities: React.FC<EntitiesProps> = ({ modelRef }) => {
       <AdvancedSearchDrawer
         key={drawerOpen ? 'open' : 'closed'}
         open={drawerOpen}
-        initial={find?.conditions.find((c) => c.text === ADVANCED)?.condition}
+        initial={find && wholeSearch(find.conditions)}
         draft={draft}
         onClose={closeDrawer}
         onSearch={onAdvancedSearch}
