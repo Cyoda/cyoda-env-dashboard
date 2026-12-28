@@ -1,6 +1,7 @@
-import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { personMenu } from '../entity/entity';
+import { test, expect } from '../fixtures/csp';
 import { BrowserWatch } from './browserWatch';
 import { readFixture, testProvider } from './providers';
 
@@ -153,6 +154,28 @@ test.describe.serial('a person with the role', () => {
       expect.arrayContaining(['/auth/session', '/api/model/', `/api/entity/${fixture.entityId}`]),
     );
   });
+});
+
+test('a script injected into a page cannot run, nor send anything elsewhere', async ({ page, cspViolations }) => {
+  await page.goto('/login');
+  await expect(page.getByRole('button', { name: /^Login with / })).toBeVisible();
+  const ran = await page.evaluate(async () => {
+    const inline = document.createElement('script');
+    inline.textContent = 'window.injected = true';
+    document.head.append(inline);
+    const image = new Image();
+    image.src = 'https://elsewhere.invalid/image';
+    const sent = await fetch('https://elsewhere.invalid/data', { mode: 'no-cors' }).then(() => true, () => false);
+    return { inline: 'injected' in window, sent };
+  });
+  expect(ran).toEqual({ inline: false, sent: false });
+  // The address does not exist, so only the policy's own reports show that it was the policy.
+  await expect.poll(() => [...cspViolations].sort()).toEqual([
+    'connect-src blocked https://elsewhere.invalid/data on /login',
+    'img-src blocked https://elsewhere.invalid/image on /login',
+    'script-src-elem blocked inline on /login',
+  ]);
+  cspViolations.length = 0;
 });
 
 test('a person without the role is refused', async ({ page, context }) => {

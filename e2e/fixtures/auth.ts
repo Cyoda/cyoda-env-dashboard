@@ -1,5 +1,6 @@
-import { test as base, type BrowserContextOptions } from '@playwright/test';
+import type { BrowserContextOptions } from '@playwright/test';
 import { readFixture, testProvider } from '../dashboard/providers';
+import { test as base } from './csp';
 
 type StorageState = Exclude<BrowserContextOptions['storageState'], string | undefined>;
 

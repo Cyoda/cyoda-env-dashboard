@@ -15,7 +15,7 @@ const isRedirect = (status: number) => status >= 300 && status < 400;
 export class BrowserWatch {
   readonly tokens = new Set<string>();
   readonly outside = new Set<string>();
-  /** Uncaught errors and violations of the Content-Security-Policy on the dashboard's pages. */
+  /** Uncaught errors on the dashboard's pages. */
   readonly faults: string[] = [];
   /** The paths of the dashboard's answers whose body was looked at. */
   readonly read = new Set<string>();
@@ -49,15 +49,6 @@ export class BrowserWatch {
 
     context.on('weberror', (error) => {
       if (watch.isDashboard(error.page()?.url() ?? '')) watch.faults.push(`uncaught: ${error.error().message}`);
-    });
-    await context.exposeBinding('__cspViolation', ({ frame }, what: string) => {
-      if (watch.isDashboard(frame.url())) watch.faults.push(`Content-Security-Policy: ${what}`);
-    });
-    await context.addInitScript(() => {
-      document.addEventListener('securitypolicyviolation', (event) => {
-        const report = (window as unknown as { __cspViolation(what: string): void }).__cspViolation;
-        report(`${event.violatedDirective} blocked ${event.blockedURI}`);
-      });
     });
     return watch;
   }
