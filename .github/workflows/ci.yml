@@ -126,6 +126,24 @@ jobs:
       - name: Use a private certificate authority
         run: bash deploy/docker/test-private-ca.sh cyoda-env-dashboard:ci
 
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.1.4
+
+      # The node image is that of this version of kind, and of test-kind.sh.
+      - name: Make a cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          version: v0.30.0
+          kubectl_version: v1.31.12
+          cluster_name: dashboard-chart-test
+          node_image: kindest/node:v1.31.12@sha256:0f5cc49c5e73c0c2bb6e2df56e7df189240d83cf94edfa30946482eb08ec57d2
+          wait: 120s
+
+      - name: Install with Helm
+        run: bash deploy/helm/test-kind.sh cyoda-env-dashboard:ci
+
   chart:
     name: Helm chart
     runs-on: ubuntu-24.04

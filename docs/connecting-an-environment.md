@@ -131,7 +131,8 @@ mode 0700.
 
 For an installed dashboard, the folder goes to the person who installs it. The
 values of `dashboard.env` become settings there, and the other two files stay
-secrets. The README of Compose and that of the Helm chart say where each goes; for
+secrets. The README [of Compose](../deploy/docker/README.md) and that
+[of the Helm chart](../deploy/helm/cyoda-env-dashboard/README.md) say where each goes; for
 Cloud Run, [the README of the backend](../apps/backend/README.md#cloud-run) does. For
 the local run, the folder is `deploy/local/secrets/<target>/` (git-ignored), or the
 one that `DASHBOARD_TARGET_FILES` names.
@@ -328,7 +329,9 @@ or malformed setting stops the start with a message that names the setting and
 never its value. The script sets all of them for the local run. The Compose file
 sets the paths of the secrets and takes the others from `.env`, except `PORT` and
 `DASHBOARD_WEB_DIR`: those keep their defaults, and a line for them in `.env` has no
-effect. The Helm chart has a value for each setting that you may need to change.
+effect. The Helm chart has a
+[value for each setting](../deploy/helm/cyoda-env-dashboard/README.md#all-values) that you
+may need to change.
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
@@ -370,7 +373,9 @@ The new client and key work beside the old ones, so nobody has to sign in again:
      [its README](../deploy/docker/README.md#changing-a-setting-or-replacing-a-secret)
      says. Each secret is a mount of a single file, so the container keeps the old
      file until then.
-   - **Helm:** replace the file in the Kubernetes Secret. It reaches the running
+   - **Helm:** replace the file in the Kubernetes Secret, as
+     [the README of the chart](../deploy/helm/cyoda-env-dashboard/README.md#changing-a-value-or-replacing-a-secret)
+     says. It reaches the running
      pod by itself, usually within two minutes; wait for that before step 3. The
      dashboard reads the file again when cyoda-go refuses the old credentials, so
      it needs no restart.

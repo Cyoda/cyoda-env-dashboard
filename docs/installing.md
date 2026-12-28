@@ -14,7 +14,7 @@ The dashboard is one image, `ghcr.io/cyoda/cyoda-env-dashboard`, for
 | Way | Choose it for | Postgres | Described in |
 | --- | --- | --- | --- |
 | Docker Compose | One machine with Docker | Included | [deploy/docker/README.md](../deploy/docker/README.md) |
-| Helm | A Kubernetes cluster | You provide it | The README of the chart |
+| Helm | A Kubernetes cluster | You provide it | [deploy/helm/cyoda-env-dashboard/README.md](../deploy/helm/cyoda-env-dashboard/README.md) |
 | Cloud Run | Google Cloud without a cluster | You provide it | [Below](#cloud-run) |
 
 The versions are listed under
@@ -248,13 +248,15 @@ as `docker-manifest-digest`.
 
 A tag can be moved to another image, a digest cannot. To run exactly the image that
 you checked, add its digest to the version: `0.1.0@sha256:...`. With Compose, that
-is the value of `DASHBOARD_VERSION`.
+is the value of `DASHBOARD_VERSION`; with Helm, that of `image.tag`.
 
 ## Upgrading and going back
 
 Read the notes of the
 [releases](https://github.com/Cyoda/cyoda-env-dashboard/releases) in between, then
-change the version. The README of Compose and that of the chart say how. The
+change the version. The README
+[of Compose](../deploy/docker/README.md#upgrading) and that
+[of the chart](../deploy/helm/cyoda-env-dashboard/README.md#upgrading) say how. The
 version that runs is shown in the menu of the signed-in person, under Version, and
 in the log line `the dashboard is ready`.
 

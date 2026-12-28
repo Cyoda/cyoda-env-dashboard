@@ -182,11 +182,15 @@
     "podAnnotations": {"$ref": "#/$defs/strings"},
     "podLabels": {
       "description": "Without the two labels by which the chart finds its pods.",
-      "$ref": "#/$defs/strings",
-      "properties": {
-        "app.kubernetes.io/name": false,
-        "app.kubernetes.io/instance": false
-      }
+      "allOf": [
+        {"$ref": "#/$defs/strings"},
+        {
+          "properties": {
+            "app.kubernetes.io/name": false,
+            "app.kubernetes.io/instance": false
+          }
+        }
+      ]
     },
     "nodeSelector": {"$ref": "#/$defs/strings"},
     "tolerations": {"type": "array"},

@@ -154,11 +154,19 @@ expect_has "the budget for three" "minAvailable: 1" "$(object replicas PodDisrup
 expect_has "the Deployment" "replicas: 3" "$(object replicas Deployment)"
 ok "only several replicas have a disruption budget"
 
-# notes <arguments of helm>... prints what an install says at its end.
+# notes <arguments of helm>... prints what an install says at its end. "helm
+# template" leaves that out, and in Helm 3 "helm install" asks a cluster even for
+# a dry run. So a copy of the chart renders it as part of an object.
+cp -R "$CHART" "$WORK/notes"
+mv "$WORK/notes/templates/NOTES.txt" "$WORK/notes/notes.txt"
+cat >"$WORK/notes/templates/notes.yaml" <<'YAML'
+kind: Notes
+text: |
+  {{- tpl (.Files.Get "notes.txt") . | nindent 2 }}
+YAML
 notes() {
   require_all
-  # No cluster is asked, also when the person who runs this has one.
-  KUBECONFIG=/dev/null helm install dashboard "$CHART" --dry-run=client "${ARGS[@]}" "$@" | sed -n '/^NOTES:/,$p'
+  helm template dashboard "$WORK/notes" --show-only templates/notes.yaml "${ARGS[@]}" "$@"
 }
 
 out=$(notes "${GATEWAY[@]}")
