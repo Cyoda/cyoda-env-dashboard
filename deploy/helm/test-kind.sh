@@ -10,8 +10,9 @@
 # provider and of cyoda-go are invented: the dashboard starts without them.
 #
 # It uses the kind cluster "dashboard-chart-test". If there is none, it creates
-# it and removes it at the end; otherwise it removes only what it put there. It
-# never reads or changes your own kubeconfig.
+# it and removes it at the end; otherwise it removes only what it put there, except
+# the public images that the cluster fetched. It never reads or changes your own
+# kubeconfig.
 #
 # Works with bash 3.2 (macOS) and later. Needs Docker, kind, kubectl, helm, curl
 # and openssl, and access to Docker Hub.
@@ -42,7 +43,7 @@ WORK=$(mktemp -d)
 export KUBECONFIG="$WORK/kubeconfig"
 
 CLUSTER=dashboard-chart-test
-# The oldest Kubernetes that the chart allows. CI names the same image.
+# The oldest Kubernetes that the chart allows, as built for kind 0.30.
 NODE_IMAGE=kindest/node:v1.31.12@sha256:0f5cc49c5e73c0c2bb6e2df56e7df189240d83cf94edfa30946482eb08ec57d2
 POSTGRES_IMAGE=postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
 VERSION="0.0.0-chart-test.$$"
@@ -50,8 +51,8 @@ TAG="ghcr.io/cyoda/cyoda-env-dashboard:$VERSION"
 SECRET=acme-dashboard
 DEPLOYMENT=dashboard-cyoda-env-dashboard
 
-created=""    # the cluster, if it is ours
 namespaces="" # those that we made
+loaded=""     # set when the image may be on the nodes
 forward=""    # the process of the port-forward
 
 in_dashboard() { kubectl --namespace dashboard "$@"; }
@@ -62,6 +63,24 @@ stop_forward() {
     wait "$forward" 2>/dev/null || true
   fi
   forward=""
+}
+
+# The cluster is ours if kind began to make it. It says so only after it has seen
+# that the name is free, so a cluster of somebody else is never taken for ours.
+is_ours() { grep -q '^Creating cluster ' "$WORK/create.log" 2>/dev/null; }
+
+# remove_image takes the image off the nodes. If a node had the same image before,
+# under another name, only our name goes.
+remove_image() {
+  local node id
+  for node in $(kind get nodes --name "$CLUSTER" 2>/dev/null); do
+    id=$(docker exec "$node" crictl inspecti --output go-template --template '{{.status.id}}' "$TAG" 2>/dev/null) || continue
+    docker exec "$node" ctr --namespace k8s.io images rm "$TAG" >/dev/null
+    if ! grep -qx "$id" "$WORK/images-$node"; then docker exec "$node" crictl rmi "$id" >/dev/null 2>&1; fi
+    if docker exec "$node" crictl inspecti "$TAG" >/dev/null 2>&1; then
+      printf 'warning: the image %s was not removed from %s\n' "$TAG" "$node" >&2
+    fi
+  done
 }
 
 # show_state prints what helps to understand a failure.
@@ -84,13 +103,16 @@ cleanup() {
   set +e
   stop_forward
   if [ "$status" -ne 0 ] && [ -n "$namespaces" ]; then show_state >&2; fi
-  if [ -n "$created" ]; then
+  if is_ours; then
     kind delete cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" >/dev/null 2>&1 ||
       printf 'warning: the cluster %s was not removed\n' "$CLUSTER" >&2
-  elif [ -n "$namespaces" ]; then
-    # shellcheck disable=SC2086 # one word for each namespace
-    kubectl delete namespace $namespaces --timeout 120s >/dev/null ||
-      printf 'warning: not all of these namespaces were removed: %s\n' "$namespaces" >&2
+  else
+    if [ -n "$namespaces" ]; then
+      # shellcheck disable=SC2086 # one word for each namespace
+      kubectl delete namespace $namespaces --timeout 120s >/dev/null ||
+        printf 'warning: not all of these namespaces were removed: %s\n' "$namespaces" >&2
+    fi
+    if [ -n "$loaded" ]; then remove_image; fi
   fi
   docker rmi "$TAG" >/dev/null 2>&1
   cd /
@@ -195,14 +217,18 @@ cd "$WORK"
 
 # --- the cluster -----------------------------------------------------------
 
-if kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
+clusters=$(kind get clusters 2>kind.log) || fail "the clusters cannot be listed" "$(cat kind.log)"
+if printf '%s\n' "$clusters" | grep -qx "$CLUSTER"; then
   kind get kubeconfig --name "$CLUSTER" >"$KUBECONFIG"
 else
-  created=yes
-  kind create cluster --name "$CLUSTER" --image "$NODE_IMAGE" --kubeconfig "$KUBECONFIG" --wait 120s
+  kind create cluster --name "$CLUSTER" --image "$NODE_IMAGE" --kubeconfig "$KUBECONFIG" --wait 120s \
+    >create.log 2>&1 || fail "the cluster cannot be made" "$(cat create.log)"
 fi
 chmod 600 "$KUBECONFIG"
 docker tag "$IMAGE" "$TAG"
+nodes=$(kind get nodes --name "$CLUSTER")
+for node in $nodes; do docker exec "$node" crictl images --quiet --no-trunc >"images-$node"; done
+loaded=yes
 kind load docker-image "$TAG" --name "$CLUSTER"
 
 # --- a Postgres with a certificate from an authority of its own ------------
@@ -324,7 +350,8 @@ helm test dashboard --namespace dashboard --timeout 2m >helm-test.log 2>&1 || fa
 expect_has "helm test" Succeeded "$(cat helm-test.log)"
 ok "helm test passes"
 
-in_dashboard port-forward "service/$DEPLOYMENT" "$PORT:80" >port-forward.log 2>&1 &
+# Not with in_dashboard: "$!" would be a shell around kubectl, and not kubectl.
+kubectl --namespace dashboard port-forward "service/$DEPLOYMENT" "$PORT:80" >port-forward.log 2>&1 &
 forward=$!
 status=$(curl -s --max-time 10 --retry 15 --retry-connrefused --retry-delay 1 \
   -o login.html -w '%{http_code} %{content_type}' "http://localhost:$PORT/login") ||
@@ -347,12 +374,23 @@ ok "new credentials reach the running pods"
 
 # --- a private certificate authority ---------------------------------------
 
+# from_guide <language> prints the first block in this language of the guide's
+# section "With Helm".
+from_guide() {
+  awk -v start="\`\`\`$1" '
+    /^### / { helm = ($0 == "### With Helm") }
+    inside && /^```$/ { exit }
+    inside { print }
+    helm && $0 == start { inside = 1 }' "$GUIDE"
+}
+
 # Now the certificate of Postgres is checked, so the new pods become ready only
-# if they accept the authority. The values are those of the guide.
-awk '/^### /{helm = ($0 == "### With Helm")} yaml && /^```$/{exit} yaml{print} helm && /^```yaml$/{yaml = 1}' \
-  "$GUIDE" >ca-values.yaml
+# if they accept the authority. Command and values are those of the guide.
+from_guide bash >ca.sh
+expect_has "the command in docs/installing.md" "create configmap" "$(cat ca.sh)"
+bash -e ca.sh >/dev/null
+from_guide yaml >ca-values.yaml
 expect_has "the values in docs/installing.md" SSL_CERT_DIR "$(cat ca-values.yaml)"
-in_dashboard create configmap acme-ca --from-file=acme-ca.crt >/dev/null
 (umask 077 && database_url verify-full >new/database-url)
 replace_file database-url=new/database-url
 helm upgrade dashboard "$CHART" --namespace dashboard --values values.yaml --values ca-values.yaml --wait --timeout 3m >/dev/null

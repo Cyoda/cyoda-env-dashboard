@@ -151,10 +151,11 @@ Then run `docker compose up -d --wait`.
 
 ### With Helm
 
-Put the certificate into a ConfigMap, in the namespace of the dashboard:
+Put the certificate into a ConfigMap, in the namespace of the dashboard, here
+`dashboard`:
 
 ```bash
-kubectl create configmap acme-ca --from-file=acme-ca.crt
+kubectl -n dashboard create configmap acme-ca --from-file=acme-ca.crt
 ```
 
 Add this to your values:
@@ -182,10 +183,10 @@ files. With Compose:
 docker compose up -d --wait --force-recreate cyoda-env-dashboard
 ```
 
-With Helm, using the name that `kubectl get deployments` shows:
+With Helm, using the name that `kubectl -n dashboard get deployments` shows:
 
 ```bash
-kubectl rollout restart deployment/<name>
+kubectl -n dashboard rollout restart deployment/<name>
 ```
 
 A missing certificate shows in these ways; the messages do not name it:

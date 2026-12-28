@@ -131,15 +131,14 @@ jobs:
         with:
           version: v4.1.4
 
-      # The node image is that of this version of kind, and of test-kind.sh.
-      - name: Make a cluster
+      # The script makes the cluster. Its node image is one that was made for this
+      # version of kind.
+      - name: Set up kind and kubectl
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           version: v0.30.0
           kubectl_version: v1.31.12
-          cluster_name: dashboard-chart-test
-          node_image: kindest/node:v1.31.12@sha256:0f5cc49c5e73c0c2bb6e2df56e7df189240d83cf94edfa30946482eb08ec57d2
-          wait: 120s
+          install_only: true
 
       - name: Install with Helm
         run: bash deploy/helm/test-kind.sh cyoda-env-dashboard:ci

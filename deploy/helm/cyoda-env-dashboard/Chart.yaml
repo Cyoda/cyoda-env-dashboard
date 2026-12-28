@@ -8,7 +8,9 @@ type: application
 version: 0.1.0
 # The version of the image. An image with this version must be released first.
 appVersion: "0.1.0"
-kubeVersion: ">=1.31.0"
+# The "-0" also admits versions with a suffix, such as v1.32.4-gke.1000. Helm
+# before 3.19 takes the suffixes of GKE and EKS for those of a pre-release.
+kubeVersion: ">=1.31.0-0"
 keywords:
   - cyoda
   - dashboard

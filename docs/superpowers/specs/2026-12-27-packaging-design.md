@@ -160,7 +160,8 @@ provider, cyoda-go, Postgres) differs everywhere. **[call]**
 
 - **For what is not foreseen:** `extraEnv`, as in cyoda-go's chart, and `extraVolumes` with `extraVolumeMounts`.
 
-`kubeVersion` is the same as in cyoda-go's chart. The chart starts at version `0.1.0`.
+`kubeVersion` is `>=1.31.0-0`. cyoda-go's chart has `>=1.31.0`, with which Helm 3.16 to 3.18 refuses the versions of
+GKE and EKS: it takes a suffix such as `-gke.1000` for that of a pre-release. The chart starts at version `0.1.0`.
 
 ## 9. Documentation
 

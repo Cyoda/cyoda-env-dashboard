@@ -177,6 +177,13 @@ out=$(notes "${NO_ROUTING[@]}" --set publicUrl=http://localhost:5190)
 expect_has "the notes without routing" "service/dashboard-cyoda-env-dashboard 5190:80" "$out"
 ok "the notes give the addresses for the provider, and the way in without routing"
 
+for version in v1.31.0 v1.32.4-gke.1000 v1.33.1-eks-abc123; do
+  render "kubernetes-$version" "${GATEWAY[@]}" --kube-version "$version"
+done
+require_all
+refused "Kubernetes 1.30" kubeVersion "${ARGS[@]}" "${GATEWAY[@]}" --kube-version v1.30.9
+ok "it is for Kubernetes 1.31 and later, also with the versions of GKE and EKS"
+
 # --- the pods --------------------------------------------------------------
 
 for kind in Deployment Pod; do # the Pod is that of "helm test"

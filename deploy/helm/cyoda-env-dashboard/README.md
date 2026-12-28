@@ -27,6 +27,11 @@ NetworkPolicy; if your cluster has some, allow these.
 
 ## 1. Secrets
 
+The environment
+[hands over three files](https://github.com/Cyoda/cyoda-env-dashboard/blob/main/docs/connecting-an-environment.md#3-the-files-to-hand-over).
+The values of `dashboard.env` are not secret and go into step 2. The other two are
+secrets.
+
 The chart never makes a Secret. It refers to one, or several, that you make. Four
 files go into it:
 
@@ -55,7 +60,19 @@ The namespace may enforce the "restricted" Pod Security Standard; the pods meet 
 
 ## 2. Values
 
-Put your values into a file `values.yaml`. This is all that is required:
+Put your values into a file `values.yaml`. Those of `dashboard.env` go here:
+
+| In `dashboard.env` | Value |
+| --- | --- |
+| `DASHBOARD_OIDC_CLIENT_ID` | `oidc.clientId` |
+| `DASHBOARD_OIDC_SCOPES`, if it is there | `oidc.scopes` |
+| `DASHBOARD_ACCESS_CLAIM` | `access.claim` |
+| `DASHBOARD_ACCESS_VALUE` | `access.value` |
+
+Also set `cyoda.issuer` if the `CYODA_JWT_ISSUER` of the cyoda-go instance is not
+`cyoda`. Otherwise cyoda-go refuses every request of the dashboard.
+
+This is all that is always required:
 
 ```yaml
 publicUrl: https://dashboard.acme.example
