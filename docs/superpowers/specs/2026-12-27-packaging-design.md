@@ -1,6 +1,6 @@
 # Packaging: a published image, Compose and a Helm chart
 
-**Status:** Draft, for Paul's approval
+**Status:** Approved by Paul, 2026-12-27
 **Date:** 2026-12-27
 
 Each decision is marked **[Paul]** (stated or confirmed by Paul) or **[call]** (the author's, open to
@@ -93,8 +93,8 @@ the version from the settings file.
 
 A version that was published is never replaced. A bad one is followed by the next number.
 
-A new `RELEASING.md` holds these steps and the one-time set-up, which Paul does: create the
-empty branch `gh-pages` and switch on GitHub Pages for it, and after the first release check that the package on ghcr.io is public.
+A new `RELEASING.md` holds these steps and the one-time set-up, the branch `gh-pages` with
+GitHub Pages switched on for it (done on 2026-12-27), and, for Paul, after the first release check that the package on ghcr.io is public.
 
 Workflows keep this repository's habits: actions pinned by commit, and each job with only the permissions it
 needs.
